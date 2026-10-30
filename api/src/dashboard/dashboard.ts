@@ -16,8 +16,8 @@ const GROUPS: Record<string, RequestStatus[]> = {
 export const STATUS_TH: Record<RequestStatus, string> = {
   DRAFT: 'ร่าง',
   PENDING_SAFETY: 'รอ จป. ประเมิน',
-  PENDING_APPROVAL: 'รออนุมัติ',
-  PENDING_HR: 'รอ HR รับทราบ',
+  PENDING_APPROVAL: 'รอหัวหน้าฝ่ายอนุมัติ',
+  PENDING_HR: 'รอผู้จัดการฝ่าย HR อนุมัติ',
   APPROVED: 'อนุมัติแล้ว',
   IN_PROGRESS: 'อยู่ในพื้นที่',
   COMPLETED: 'เสร็จสิ้น',

@@ -12,19 +12,19 @@ const KINDS = {
     title: 'ประเมินความเสี่ยง',
     subtitle: 'คำขอที่รอ จป. ประเมินระดับความเสี่ยงและกำหนดมาตรการควบคุม',
     query: 'status=PENDING_SAFETY',
-    done: 'status=PENDING_APPROVAL,PENDING_HR,APPROVED,IN_PROGRESS,COMPLETED,REJECTED',
-  },
-  approve: {
-    title: 'อนุมัติคำขอ',
-    subtitle: 'คำขอที่ผ่านการประเมินความเสี่ยงแล้ว รอผู้มีอำนาจพิจารณา',
-    query: 'status=PENDING_APPROVAL&approver=me',
-    done: 'status=PENDING_HR,APPROVED,IN_PROGRESS,COMPLETED,REJECTED&approver=me',
+    done: 'status=PENDING_HR,PENDING_APPROVAL,APPROVED,IN_PROGRESS,COMPLETED,REJECTED',
   },
   hr: {
-    title: 'HR รับทราบ / ออกบัตรผ่าน',
-    subtitle: 'คำขอที่อนุมัติแล้ว รอฝ่ายบริหารทรัพยากรมนุษย์รับทราบและออก QR Code',
+    title: 'อนุมัติ (ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล)',
+    subtitle: 'คำขอที่ จป. ประเมินความเสี่ยงแล้ว รอผู้จัดการฝ่าย HR ตรวจสอบ อนุมัติ / ไม่อนุมัติ',
     query: 'status=PENDING_HR',
-    done: 'status=APPROVED,IN_PROGRESS,COMPLETED',
+    done: 'status=PENDING_APPROVAL,APPROVED,IN_PROGRESS,COMPLETED,REJECTED',
+  },
+  approve: {
+    title: 'อนุมัติเข้าพื้นที่ (หัวหน้าฝ่าย)',
+    subtitle: 'คำขอของพนักงานในฝ่าย ที่ผู้จัดการฝ่าย HR อนุมัติแล้ว — อนุมัติแล้วระบบจะออก QR บัตรผ่าน',
+    query: 'status=PENDING_APPROVAL&approver=me',
+    done: 'status=APPROVED,IN_PROGRESS,COMPLETED,REJECTED,EXPIRED&approver=me',
   },
 };
 

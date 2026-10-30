@@ -74,7 +74,7 @@ export class ApproveDto {
 }
 
 export class HrReviewDto {
-  @IsIn(['ACKNOWLEDGE', 'RETURN']) decision: 'ACKNOWLEDGE' | 'RETURN';
+  @IsIn(['APPROVE', 'REJECT', 'RETURN']) decision: 'APPROVE' | 'REJECT' | 'RETURN';
   @IsOptional() @IsString() @MaxLength(2000) comment?: string;
 }
 

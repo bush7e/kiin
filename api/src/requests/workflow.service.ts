@@ -43,14 +43,13 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
-  /** ขั้นที่ 2: จป. ประเมินความเสี่ยง */
+  /** ขั้นที่ 2: จป. ประเมินความเสี่ยง → ส่งต่อผู้จัดการฝ่ายบริหารทรัพยากรบุคคล */
   async assess(user: AuthUser, id: number, dto: AssessDto) {
     const req = await this.load(id, 'PENDING_SAFETY');
     if (dto.result === 'RETURN' && !dto.summary?.trim()) {
       throw new BadRequestException('กรุณาระบุเหตุผลที่ส่งกลับแก้ไข');
     }
 
-    const approverId = dto.result === 'PASS' ? await this.pickApprover(req, dto.riskLevel) : null;
     await this.prisma.$transaction(async (tx) => {
       await tx.riskAssessment.updateMany({ where: { requestId: id }, data: { isCurrent: false } });
       await tx.riskAssessment.create({
@@ -64,105 +63,97 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
         },
       });
       await this.transition(tx, req, {
-        to: dto.result === 'PASS' ? 'PENDING_APPROVAL' : 'RETURNED',
+        to: dto.result === 'PASS' ? 'PENDING_HR' : 'RETURNED',
         step: 'SAFETY',
         action: dto.result === 'PASS' ? 'PASS' : 'RETURN',
         actorId: user.id,
         comment: dto.summary,
-        data: dto.result === 'PASS' ? { approver: approverId ? { connect: { id: approverId } } : { disconnect: true } } : {},
       });
     });
 
     if (dto.result === 'PASS') {
-      const msg = {
+      await this.notify.toRole('HR', {
         requestId: id,
-        type: 'NEED_APPROVE',
-        title: `คำขอ ${req.requestNo} รออนุมัติ`,
+        type: 'NEED_HR',
+        title: `คำขอ ${req.requestNo} รอผู้จัดการฝ่าย HR อนุมัติ`,
         message: `ผ่านการประเมินความเสี่ยง (ระดับ${RISK_TH[dto.riskLevel]})`,
-      };
-      if (approverId) await this.notify.toUsers([approverId], msg);
-      else await this.notify.toRole('APPROVER', msg);
+      });
     } else {
       await this.notifyReturned(req, 'จป.', dto.summary);
     }
   }
 
-  /** ขั้นที่ 3: ผู้มีอำนาจอนุมัติ */
+  /** ขั้นที่ 3: ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล อนุมัติ / ไม่อนุมัติ → ส่งต่อหัวหน้าฝ่ายของผู้ยื่นคำขอ */
+  async hrReview(user: AuthUser, id: number, dto: HrReviewDto) {
+    const req = await this.load(id, 'PENDING_HR');
+    this.requireReason(dto);
+
+    const approverId = dto.decision === 'APPROVE' ? await this.pickApprover(req) : null;
+    await this.prisma.$transaction((tx) =>
+      this.transition(tx, req, {
+        to: NEXT_STATUS[dto.decision]('PENDING_APPROVAL'),
+        step: 'HR',
+        action: dto.decision,
+        actorId: user.id,
+        comment: dto.comment,
+        data: dto.decision === 'APPROVE' ? { approver: approverId ? { connect: { id: approverId } } : { disconnect: true } } : {},
+      }),
+    );
+
+    if (dto.decision === 'APPROVE') {
+      const msg = {
+        requestId: id,
+        type: 'NEED_APPROVE',
+        title: `คำขอ ${req.requestNo} รอหัวหน้าฝ่ายอนุมัติเข้าพื้นที่`,
+        message: `${req.applicantOrg} — ${req.visitorCount} คน`,
+      };
+      if (approverId) await this.notify.toUsers([approverId], msg);
+      else await this.notify.toRole('APPROVER', msg);
+    } else if (dto.decision === 'REJECT') {
+      await this.notifyRejected(req, 'ผู้จัดการฝ่าย HR', dto.comment);
+    } else {
+      await this.notifyReturned(req, 'ผู้จัดการฝ่าย HR', dto.comment);
+    }
+  }
+
+  /** ขั้นที่ 4: หัวหน้าฝ่ายของผู้ยื่นคำขอ อนุมัติเข้าพื้นที่ → ออก QR ให้ผู้เข้าพื้นที่ทุกคน */
   async approve(user: AuthUser, id: number, dto: ApproveDto) {
     const req = await this.load(id, 'PENDING_APPROVAL');
     const isAssigned = req.approverId === user.id || (req.approverId === null && hasRole(user, 'APPROVER'));
     if (!isAssigned && !user.roles.includes('ADMIN')) {
       throw new ForbiddenException('คำขอนี้ไม่ได้อยู่ในความรับผิดชอบของคุณ');
     }
-    if (dto.decision !== 'APPROVE' && !dto.comment?.trim()) {
-      throw new BadRequestException('กรุณาระบุเหตุผล');
-    }
-
-    const to: RequestStatus = { APPROVE: 'PENDING_HR', REJECT: 'REJECTED', RETURN: 'RETURNED' }[dto.decision] as RequestStatus;
-    await this.prisma.$transaction((tx) =>
-      this.transition(tx, req, {
-        to,
-        step: 'APPROVER',
-        action: dto.decision,
-        actorId: user.id,
-        comment: dto.comment,
-        // Record who actually approved, in case another approver acted on an unassigned request.
-        data: { approver: { connect: { id: user.id } } },
-      }),
-    );
-
-    if (dto.decision === 'APPROVE') {
-      await this.notify.toRole('HR', {
-        requestId: id,
-        type: 'NEED_HR',
-        title: `คำขอ ${req.requestNo} อนุมัติแล้ว รอ HR ดำเนินการ`,
-        message: `${req.applicantOrg} — ${req.visitorCount} คน`,
-      });
-    } else if (dto.decision === 'REJECT') {
-      await this.notify.toUsers([req.requesterId], {
-        requestId: id,
-        type: 'REJECTED',
-        title: `คำขอ ${req.requestNo} ไม่ได้รับอนุมัติ`,
-        message: dto.comment ?? '',
-      });
-    } else {
-      await this.notifyReturned(req, 'ผู้อนุมัติ', dto.comment);
-    }
-  }
-
-  /** ขั้นที่ 4: HR รับทราบ ออก QR ให้ผู้เข้าพื้นที่ทุกคน */
-  async hrReview(user: AuthUser, id: number, dto: HrReviewDto) {
-    const req = await this.load(id, 'PENDING_HR');
-    if (dto.decision === 'RETURN' && !dto.comment?.trim()) {
-      throw new BadRequestException('กรุณาระบุเหตุผลที่ส่งกลับแก้ไข');
-    }
+    this.requireReason(dto);
 
     await this.prisma.$transaction(async (tx) => {
-      if (dto.decision === 'ACKNOWLEDGE') {
+      if (dto.decision === 'APPROVE') {
         const visitors = await tx.requestVisitor.findMany({ where: { requestId: id } });
         for (const v of visitors) {
           await tx.requestVisitor.update({ where: { id: v.id }, data: { qrToken: randomBytes(18).toString('base64url') } });
         }
       }
       await this.transition(tx, req, {
-        to: dto.decision === 'ACKNOWLEDGE' ? 'APPROVED' : 'RETURNED',
-        step: 'HR',
+        to: NEXT_STATUS[dto.decision]('APPROVED'),
+        step: 'APPROVER',
         action: dto.decision,
         actorId: user.id,
         comment: dto.comment,
-        data: dto.decision === 'ACKNOWLEDGE' ? { approvedAt: new Date() } : {},
+        // Record who actually decided, in case another approver acted on an unassigned request.
+        data: { approver: { connect: { id: user.id } }, ...(dto.decision === 'APPROVE' && { approvedAt: new Date() }) },
       });
     });
 
-    if (dto.decision === 'ACKNOWLEDGE') {
+    if (dto.decision === 'APPROVE') {
       await this.notify.toUsers([req.requesterId], {
         requestId: id,
         type: 'APPROVED',
         title: `คำขอ ${req.requestNo} ได้รับอนุญาตแล้ว`,
         message: 'ดาวน์โหลด QR Code ให้ผู้เข้าพื้นที่ใช้แสดงที่ป้อม รปภ.',
       });
+    } else if (dto.decision === 'REJECT') {
+      await this.notifyRejected(req, 'หัวหน้าฝ่าย', dto.comment);
     } else {
-      await this.notifyReturned(req, 'HR', dto.comment);
+      await this.notifyReturned(req, 'หัวหน้าฝ่าย', dto.comment);
     }
   }
 
@@ -217,18 +208,43 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     return req;
   }
 
-  /** Most specific matching rule wins: department + risk, then department, then risk, then catch-all. */
-  private async pickApprover(req: Request, riskLevel: RiskLevel) {
+  private requireReason(dto: { decision: string; comment?: string }) {
+    if (dto.decision !== 'APPROVE' && !dto.comment?.trim()) throw new BadRequestException('กรุณาระบุเหตุผล');
+  }
+
+  /**
+   * หัวหน้าฝ่ายของผู้ยื่นคำขอ. The most specific approval rule wins (department + risk, department, risk, catch-all);
+   * with no rule, an approver who belongs to the requester's own department. Null = any approver may act.
+   */
+  private async pickApprover(req: Request) {
+    const assessment = await this.prisma.riskAssessment.findFirst({ where: { requestId: req.id, isCurrent: true } });
+    const riskLevel = assessment?.riskLevel;
     const rules = await this.prisma.approvalRule.findMany({
       where: {
         OR: [{ departmentId: req.departmentId }, { departmentId: null }],
-        AND: [{ OR: [{ riskLevel }, { riskLevel: null }] }],
+        AND: [{ OR: [...(riskLevel ? [{ riskLevel }] : []), { riskLevel: null }] }],
         approver: { isActive: true },
       },
     });
     const score = (r: (typeof rules)[number]) => (r.departmentId ? 2 : 0) + (r.riskLevel ? 1 : 0);
     rules.sort((a, b) => score(b) - score(a) || b.priority - a.priority);
-    return rules[0]?.approverUserId ?? null;
+    if (rules[0]) return rules[0].approverUserId;
+
+    if (!req.departmentId) return null;
+    const head = await this.prisma.user.findFirst({
+      where: { isActive: true, departmentId: req.departmentId, roles: { some: { role: 'APPROVER' } } },
+      orderBy: { id: 'asc' },
+    });
+    return head?.id ?? null;
+  }
+
+  private notifyRejected(req: Request, by: string, comment?: string) {
+    return this.notify.toUsers([req.requesterId], {
+      requestId: req.id,
+      type: 'REJECTED',
+      title: `คำขอ ${req.requestNo} ไม่ได้รับอนุมัติ (โดย${by})`,
+      message: comment ?? '',
+    });
   }
 
   private notifyReturned(req: Request, by: string, comment?: string) {
@@ -242,3 +258,10 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
 }
 
 const RISK_TH: Record<RiskLevel, string> = { LOW: 'ต่ำ', MEDIUM: 'ปานกลาง', HIGH: 'สูง' };
+
+/** Where a decision sends the request; APPROVE moves on to the step-specific next status. */
+const NEXT_STATUS: Record<'APPROVE' | 'REJECT' | 'RETURN', (next: RequestStatus) => RequestStatus> = {
+  APPROVE: (next) => next,
+  REJECT: () => 'REJECTED',
+  RETURN: () => 'RETURNED',
+};

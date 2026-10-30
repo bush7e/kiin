@@ -23,12 +23,13 @@ export default function PrintFormPage({ params }: { params: Promise<{ id: string
   if (error) return <div className="p-6"><Alert>{error}</Alert></div>;
   if (!r || !master.data) return <Spinner />;
 
-  const last = (actions: string[]) => [...r.actions].reverse().find((a) => actions.includes(a.action));
+  const last = (step: string, actions: string[]) =>
+    [...r.actions].reverse().find((a) => a.step === step && actions.includes(a.action));
   const sign = {
-    requester: last(['SUBMIT', 'RESUBMIT']),
-    safety: last(['PASS']),
-    approver: last(['APPROVE']),
-    hr: last(['ACKNOWLEDGE']),
+    requester: last('REQUESTER', ['SUBMIT', 'RESUBMIT']),
+    safety: last('SAFETY', ['PASS']),
+    approver: last('APPROVER', ['APPROVE']),
+    hr: last('HR', ['APPROVE']),
   };
   const assessment = r.assessments[0];
 
@@ -101,8 +102,8 @@ export default function PrintFormPage({ params }: { params: Promise<{ id: string
           {[
             { title: 'ผู้ขออนุญาต', a: sign.requester, role: 'หน่วยงานที่ขออนุญาต' },
             { title: 'ผู้ประเมินความเสี่ยง', a: sign.safety, role: 'จป.' },
-            { title: 'ผู้อนุมัติ', a: sign.approver, role: '' },
-            { title: 'ฝ่ายบริหารทรัพยากรมนุษย์', a: sign.hr, role: '' },
+            { title: 'ผู้อนุมัติ', a: sign.approver, role: 'หัวหน้าฝ่าย' },
+            { title: 'ฝ่ายบริหารทรัพยากรมนุษย์', a: sign.hr, role: 'ผู้จัดการฝ่าย' },
           ].map((s) => (
             <div key={s.title} className="border border-black p-2">
               <div className="font-bold">{s.title}</div>

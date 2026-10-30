@@ -6,6 +6,7 @@ import {
   Calendar,
   CheckCircle2,
   ChevronRight,
+  ClipboardCheck,
   Clock,
   FilePlus2,
   FileText,
@@ -49,13 +50,13 @@ interface News {
   publishedAt: string;
 }
 
+// ตามขั้นตอน SD-50000-100: พนักงาน → จป. → ผู้จัดการฝ่าย HR → หัวหน้าฝ่ายของผู้ยื่น → รปภ.
 const STEPS = [
-  { icon: FileText, title: 'ผู้ขออนุญาต', desc: 'กรอกข้อมูลคำขอ แนบเอกสาร', color: 'bg-blue-100 text-blue-600' },
-  { icon: ShieldCheck, title: 'ผู้ประเมินความเสี่ยง (จป.)', desc: 'ประเมินความเสี่ยง และกำหนดมาตรการ', color: 'bg-cyan-100 text-cyan-600' },
-  { icon: CheckCircle2, title: 'ผู้มีสิทธิ์อนุมัติ', desc: 'พิจารณาอนุมัติตามอำนาจหน้าที่', color: 'bg-green-100 text-green-600' },
-  { icon: BadgeCheck, title: 'ฝ่ายบริหารทรัพยากรมนุษย์', desc: 'รับทราบ และออกบัตรผ่าน QR', color: 'bg-indigo-100 text-indigo-600' },
-  { icon: ScanLine, title: 'รปภ.', desc: 'ตรวจรายชื่อ บันทึกเวลาเข้า-ออก', color: 'bg-violet-100 text-violet-600' },
-  { icon: Flag, title: 'สิ้นสุด', desc: 'เข้าพื้นที่ได้อย่างปลอดภัย', color: 'bg-emerald-100 text-emerald-600' },
+  { icon: FileText, title: 'พนักงานยื่นคำขอ', desc: 'กรอกข้อมูลบุคคลภายนอกที่จะพาเข้า', color: 'bg-blue-100 text-blue-600' },
+  { icon: ShieldCheck, title: 'จป. ประเมินความเสี่ยง', desc: 'รับข้อมูลจากพนักงาน กำหนดมาตรการ', color: 'bg-cyan-100 text-cyan-600' },
+  { icon: BadgeCheck, title: 'ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล', desc: 'ตรวจสอบ อนุมัติ / ไม่อนุมัติ', color: 'bg-indigo-100 text-indigo-600' },
+  { icon: CheckCircle2, title: 'หัวหน้าฝ่ายของผู้ยื่นคำขอ', desc: 'ตรวจสอบ อนุมัติเข้าพื้นที่ (ออก QR)', color: 'bg-green-100 text-green-600' },
+  { icon: ScanLine, title: 'รปภ.', desc: 'ควบคุมการเข้า-ออก', color: 'bg-emerald-100 text-emerald-600' },
 ];
 
 const NEWS_ICON = { ANNOUNCE: Megaphone, GUIDELINE: FileText, WARNING: AlertTriangle };
@@ -73,7 +74,8 @@ export default function HomePage() {
   const quick: { href: string; label: string; icon: LucideIcon; color: string; show: boolean }[] = [
     { href: '/requests/new', label: 'ขออนุญาตเข้าพื้นที่', icon: FilePlus2, color: 'bg-blue-50 text-blue-700', show: hasRole('REQUESTER') },
     { href: '/tasks/assess', label: 'ประเมินความเสี่ยง', icon: ShieldCheck, color: 'bg-green-50 text-green-700', show: hasRole('SAFETY') },
-    { href: '/tasks/approve', label: 'อนุมัติคำขอ', icon: BadgeCheck, color: 'bg-amber-50 text-amber-700', show: hasRole('APPROVER') },
+    { href: '/tasks/hr', label: 'อนุมัติ (HR)', icon: ClipboardCheck, color: 'bg-indigo-50 text-indigo-700', show: hasRole('HR') },
+    { href: '/tasks/approve', label: 'อนุมัติเข้าพื้นที่', icon: BadgeCheck, color: 'bg-amber-50 text-amber-700', show: hasRole('APPROVER') },
     { href: '/gate', label: 'ตรวจเข้า-ออก', icon: ScanLine, color: 'bg-violet-50 text-violet-700', show: hasRole('SECURITY', 'HR') },
     { href: '/requests', label: 'ติดตามสถานะ', icon: Search, color: 'bg-purple-50 text-purple-700', show: hasRole('REQUESTER', 'SAFETY', 'APPROVER', 'HR') },
     { href: '/reports', label: 'รายงาน', icon: BarChart3, color: 'bg-pink-50 text-pink-700', show: hasRole('HR', 'SAFETY', 'APPROVER') },
@@ -113,7 +115,7 @@ export default function HomePage() {
         )}
 
         <Card title="ขั้นตอนการขออนุญาตเข้าพื้นที่" icon={<Flag className="h-5 w-5 text-brand-600" />}>
-          <ol className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+          <ol className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
             {STEPS.map((st, i) => (
               <li key={st.title} className="relative text-center">
                 <div className={cx('mx-auto flex h-14 w-14 items-center justify-center rounded-full', st.color)}>

@@ -160,29 +160,26 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
 
         <div className="space-y-5">
           {r.status === 'PENDING_SAFETY' && hasRole('SAFETY') && <AssessPanel r={r} onDone={after} />}
-          {r.status === 'PENDING_APPROVAL' && hasRole('APPROVER') && (r.approverId === null || r.approverId === user.id || hasRole('ADMIN')) && (
+          {r.status === 'PENDING_HR' && hasRole('HR') && (
             <DecisionPanel
-              title="พิจารณาอนุมัติ"
-              path={`/requests/${r.id}/approve`}
-              options={[
-                { decision: 'APPROVE', label: 'อนุมัติ', variant: 'success', icon: CheckCircle2 },
-                { decision: 'REJECT', label: 'ไม่อนุมัติ', variant: 'danger', icon: XCircle, needsComment: true },
-                { decision: 'RETURN', label: 'ส่งกลับแก้ไข', variant: 'warning', icon: RotateCcw, needsComment: true },
-              ]}
+              title="ผู้จัดการฝ่าย HR พิจารณา"
+              hint="เมื่ออนุมัติ คำขอจะส่งต่อให้หัวหน้าฝ่ายของผู้ยื่นคำขออนุมัติเข้าพื้นที่"
+              path={`/requests/${r.id}/hr-review`}
+              options={DECISIONS}
               onDone={after}
             />
           )}
-          {r.status === 'PENDING_HR' && hasRole('HR') && (
+          {r.status === 'PENDING_APPROVAL' && hasRole('APPROVER') && (r.approverId === null || r.approverId === user.id || hasRole('ADMIN')) && (
             <DecisionPanel
-              title="HR รับทราบ / ออกบัตรผ่าน"
-              hint="เมื่อกดรับทราบ ระบบจะออก QR Code ให้ผู้เข้าพื้นที่ทุกคน"
-              path={`/requests/${r.id}/hr-review`}
-              options={[
-                { decision: 'ACKNOWLEDGE', label: 'รับทราบ', variant: 'success', icon: CheckCircle2 },
-                { decision: 'RETURN', label: 'ส่งกลับแก้ไข', variant: 'warning', icon: RotateCcw, needsComment: true },
-              ]}
+              title="หัวหน้าฝ่ายอนุมัติเข้าพื้นที่"
+              hint="เมื่ออนุมัติ ระบบจะออก QR Code บัตรผ่านให้ผู้เข้าพื้นที่ทุกคน"
+              path={`/requests/${r.id}/approve`}
+              options={DECISIONS}
               onDone={after}
             />
+          )}
+          {r.status === 'PENDING_APPROVAL' && r.approver && (
+            <Alert kind="info">รอ <b>{r.approver.fullName}</b> ({r.approver.position ?? 'หัวหน้าฝ่าย'}) อนุมัติเข้าพื้นที่</Alert>
           )}
           <Progress status={r.status} />
           <Card title="ประวัติการดำเนินการ" icon={<Clock className="h-5 w-5 text-brand-600" />}>
@@ -217,12 +214,19 @@ function Info({ label, wide, children }: { label: string; wide?: boolean; childr
   );
 }
 
+const DECISIONS: DecisionOption[] = [
+  { decision: 'APPROVE', label: 'อนุมัติ', variant: 'success', icon: CheckCircle2 },
+  { decision: 'REJECT', label: 'ไม่อนุมัติ', variant: 'danger', icon: XCircle, needsComment: true },
+  { decision: 'RETURN', label: 'ส่งกลับแก้ไข', variant: 'warning', icon: RotateCcw, needsComment: true },
+];
+
+// REJECTED is left out of "done" for later steps; the timeline shows who rejected it.
 const PROGRESS: { label: string; done: RequestStatus[]; current: RequestStatus[] }[] = [
-  { label: 'ส่งคำขอ', done: ['PENDING_SAFETY', 'PENDING_APPROVAL', 'PENDING_HR', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED', 'EXPIRED'], current: ['DRAFT', 'RETURNED'] },
-  { label: 'จป. ประเมินความเสี่ยง', done: ['PENDING_APPROVAL', 'PENDING_HR', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED', 'EXPIRED'], current: ['PENDING_SAFETY'] },
-  { label: 'ผู้มีอำนาจอนุมัติ', done: ['PENDING_HR', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_APPROVAL'] },
-  { label: 'HR รับทราบ ออกบัตรผ่าน', done: ['APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_HR'] },
-  { label: 'รปภ. ตรวจเข้า-ออก', done: ['COMPLETED'], current: ['APPROVED', 'IN_PROGRESS'] },
+  { label: 'พนักงานยื่นคำขอ', done: ['PENDING_SAFETY', 'PENDING_HR', 'PENDING_APPROVAL', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED', 'EXPIRED'], current: ['DRAFT', 'RETURNED'] },
+  { label: 'จป. ประเมินความเสี่ยง', done: ['PENDING_HR', 'PENDING_APPROVAL', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_SAFETY'] },
+  { label: 'ผู้จัดการฝ่าย HR อนุมัติ', done: ['PENDING_APPROVAL', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_HR'] },
+  { label: 'หัวหน้าฝ่ายอนุมัติเข้าพื้นที่', done: ['APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_APPROVAL'] },
+  { label: 'รปภ. ควบคุมการเข้า-ออก', done: ['COMPLETED'], current: ['APPROVED', 'IN_PROGRESS'] },
 ];
 
 function Progress({ status }: { status: RequestStatus }) {

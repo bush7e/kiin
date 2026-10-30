@@ -94,14 +94,15 @@ async function main() {
     });
 
   const admin = await user('E0001', 'admin', 'ผู้ดูแลระบบ', 'ผู้ดูแลระบบ', hrDept.id, ['ADMIN']);
-  const hr = await user('E0002', 'hr', 'นางสาวสมใจ ใจดี', 'เจ้าหน้าที่บริหารทรัพยากรมนุษย์', hrDept.id, ['HR', 'REQUESTER']);
+  const hr = await user('E0002', 'hr', 'นางสาวสมใจ ใจดี', 'ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล', hrDept.id, ['HR', 'REQUESTER']);
   const safety = await user('E0003', 'safety', 'นายปลอดภัย มั่นคง', 'เจ้าหน้าที่ความปลอดภัยวิชาชีพ (จป.)', safetyDept.id, ['SAFETY']);
-  const approver = await user('E0004', 'approver', 'นายอนุมัติ เห็นชอบ', 'ผู้จัดการโรงงาน', prodDept.id, ['APPROVER']);
+  const approver = await user('E0004', 'approver', 'นายอนุมัติ เห็นชอบ', 'ผู้จัดการฝ่ายวิศวกรรมและซ่อมบำรุง', engDept.id, ['APPROVER']);
   const requester = await user('E0005', 'requester', 'นายวิศวะ ซ่อมเก่ง', 'วิศวกรซ่อมบำรุง', engDept.id, ['REQUESTER']);
   const guard = await user('E0006', 'guard', 'นายเฝ้าประตู ตรวจดี', 'เจ้าหน้าที่รักษาความปลอดภัย', secDept.id, ['SECURITY']);
   void admin;
 
-  await prisma.approvalRule.create({ data: { approverUserId: approver.id } });
+  // หัวหน้าฝ่ายของผู้ยื่นคำขอ: requests from ENG go to the ENG manager.
+  await prisma.approvalRule.create({ data: { departmentId: engDept.id, approverUserId: approver.id } });
 
   await prisma.news.createMany({
     data: [
@@ -118,7 +119,7 @@ async function main() {
   }[] = [
     { org: 'บริษัท ซัพพลาย จำกัด', name: 'นายวรพล แสงดี', purpose: 'ติดตั้งอุปกรณ์ระบบไฟฟ้า', type: 4, area: [2], offset: 0, status: 'PENDING_SAFETY', visitors: [['นายวรพล แสงดี', 'ช่างไฟฟ้า', 'กข 1234 สุรินทร์'], ['นายสมชาย ใจเย็น', 'ผู้ช่วยช่าง']] },
     { org: 'บริษัท คลีน เซอร์วิส จำกัด', name: 'น.ส.กมลวรรณ มีนา', purpose: 'ทำความสะอาดถังเก็บสารเคมี', type: 4, area: [4], offset: 0, status: 'APPROVED', visitors: [['น.ส.กมลวรรณ มีนา', 'หัวหน้างาน', '1กก 5678 กรุงเทพมหานคร'], ['นายประเสริฐ ดีงาม', 'พนักงาน'], ['นายสุนทร ขยัน', 'พนักงาน']] },
-    { org: 'บริษัท เอ็นไวรอนเมนท์ จำกัด', name: 'นายกิตติพงษ์ วัฒนกุล', purpose: 'เก็บตัวอย่างน้ำทิ้ง', type: 3, area: [7], offset: 1, status: 'PENDING_APPROVAL', visitors: [['นายกิตติพงษ์ วัฒนกุล', 'นักวิทยาศาสตร์']] },
+    { org: 'บริษัท เอ็นไวรอนเมนท์ จำกัด', name: 'นายกิตติพงษ์ วัฒนกุล', purpose: 'เก็บตัวอย่างน้ำทิ้ง', type: 3, area: [7], offset: 1, status: 'PENDING_HR', visitors: [['นายกิตติพงษ์ วัฒนกุล', 'นักวิทยาศาสตร์']] },
     { org: 'บริษัท ทีเค เซอร์วิส', name: 'น.ส.สุภาวดี รัตนกุล', purpose: 'ซ่อมบำรุงเครื่องจักร', type: 4, area: [3], offset: -2, status: 'REJECTED', visitors: [['น.ส.สุภาวดี รัตนกุล', 'วิศวกร']] },
     { org: 'บริษัท กรีน ดีไซน์ จำกัด', name: 'นายวิทยา ศรีสุข', purpose: 'เข้าประชุมนำเสนองาน', type: 4, area: [1], offset: -5, status: 'CANCELLED', visitors: [['นายวิทยา ศรีสุข', 'ผู้จัดการ']] },
     { org: 'สำนักงานอุตสาหกรรมจังหวัดสุรินทร์', name: 'นายรัฐ ราชการ', purpose: 'ตรวจติดตามการปฏิบัติตามกฎหมาย', type: 0, area: [0, 2], offset: -20, status: 'COMPLETED', visitors: [['นายรัฐ ราชการ', 'นักวิชาการอุตสาหกรรม'], ['น.ส.ใจดี ตรวจสอบ', 'เจ้าพนักงาน']] },
@@ -134,7 +135,7 @@ async function main() {
     const visitDate = day(s.offset);
     const created = new Date(visitDate.getTime() - 3 * 86400000);
     const reached = (st: RequestStatus) => {
-      const order: RequestStatus[] = ['PENDING_SAFETY', 'PENDING_APPROVAL', 'PENDING_HR', 'APPROVED', 'IN_PROGRESS', 'COMPLETED'];
+      const order: RequestStatus[] = ['PENDING_SAFETY', 'PENDING_HR', 'PENDING_APPROVAL', 'APPROVED', 'IN_PROGRESS', 'COMPLETED'];
       return order.indexOf(s.status) >= order.indexOf(st);
     };
     const approved = reached('APPROVED');
@@ -177,7 +178,7 @@ async function main() {
     const actions: { step: 'REQUESTER' | 'SAFETY' | 'APPROVER' | 'HR' | 'SYSTEM'; action: any; to: RequestStatus; actorId: number | null; comment?: string }[] = [
       { step: 'REQUESTER', action: 'SUBMIT', to: 'PENDING_SAFETY', actorId: requester.id },
     ];
-    if (reached('PENDING_APPROVAL') || s.status === 'REJECTED') {
+    if (reached('PENDING_HR') || s.status === 'REJECTED') {
       await prisma.riskAssessment.create({
         data: {
           requestId: req.id,
@@ -189,11 +190,11 @@ async function main() {
           measures: { create: [0, 2, 3].map((i) => ({ measureId: measures[i].id })) },
         },
       });
-      actions.push({ step: 'SAFETY', action: 'PASS', to: 'PENDING_APPROVAL', actorId: safety.id });
+      actions.push({ step: 'SAFETY', action: 'PASS', to: 'PENDING_HR', actorId: safety.id });
     }
+    if (reached('PENDING_APPROVAL') || s.status === 'REJECTED') actions.push({ step: 'HR', action: 'APPROVE', to: 'PENDING_APPROVAL', actorId: hr.id });
     if (s.status === 'REJECTED') actions.push({ step: 'APPROVER', action: 'REJECT', to: 'REJECTED', actorId: approver.id, comment: 'ช่วงนี้อยู่ระหว่างฤดูหีบ ไม่สะดวกให้เข้าพื้นที่' });
-    if (reached('PENDING_HR')) actions.push({ step: 'APPROVER', action: 'APPROVE', to: 'PENDING_HR', actorId: approver.id });
-    if (approved) actions.push({ step: 'HR', action: 'ACKNOWLEDGE', to: 'APPROVED', actorId: hr.id });
+    if (approved) actions.push({ step: 'APPROVER', action: 'APPROVE', to: 'APPROVED', actorId: approver.id });
     if (s.status === 'COMPLETED') actions.push({ step: 'SYSTEM', action: 'COMPLETE', to: 'COMPLETED', actorId: null });
     if (s.status === 'CANCELLED') actions.push({ step: 'REQUESTER', action: 'CANCEL', to: 'CANCELLED', actorId: requester.id, comment: 'เลื่อนการประชุม' });
 

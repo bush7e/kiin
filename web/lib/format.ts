@@ -3,8 +3,8 @@ import type { RequestStatus, RiskLevel, RoleCode } from './types';
 export const STATUS_LABEL: Record<RequestStatus, string> = {
   DRAFT: 'ร่าง',
   PENDING_SAFETY: 'รอ จป. ประเมิน',
-  PENDING_APPROVAL: 'รออนุมัติ',
-  PENDING_HR: 'รอ HR รับทราบ',
+  PENDING_HR: 'รอผู้จัดการฝ่าย HR อนุมัติ',
+  PENDING_APPROVAL: 'รอหัวหน้าฝ่ายอนุมัติ',
   APPROVED: 'อนุมัติแล้ว',
   IN_PROGRESS: 'อยู่ในพื้นที่',
   COMPLETED: 'เสร็จสิ้น',
@@ -38,8 +38,8 @@ export const RISK_STYLE: Record<RiskLevel, string> = {
 export const ROLE_LABEL: Record<RoleCode, string> = {
   REQUESTER: 'ผู้ขออนุญาต',
   SAFETY: 'จป. (ผู้ประเมินความเสี่ยง)',
-  APPROVER: 'ผู้อนุมัติ',
-  HR: 'ฝ่ายบริหารทรัพยากรมนุษย์',
+  APPROVER: 'หัวหน้าฝ่าย (ผู้อนุมัติเข้าพื้นที่)',
+  HR: 'ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล',
   SECURITY: 'รปภ.',
   ADMIN: 'ผู้ดูแลระบบ',
 };
@@ -52,14 +52,13 @@ export const ACTION_LABEL: Record<string, string> = {
   APPROVE: 'อนุมัติ',
   REJECT: 'ไม่อนุมัติ',
   RETURN: 'ส่งกลับแก้ไข',
-  ACKNOWLEDGE: 'HR รับทราบ ออกบัตรผ่าน',
   CANCEL: 'ยกเลิกคำขอ',
   ENTER: 'เริ่มเข้าพื้นที่',
   EXPIRE: 'หมดอายุ',
   COMPLETE: 'ปิดคำขอ',
 };
 
-export const STEP_LABEL = { REQUESTER: 'ผู้ขออนุญาต', SAFETY: 'จป.', APPROVER: 'ผู้อนุมัติ', HR: 'HR', SYSTEM: 'ระบบ' };
+export const STEP_LABEL = { REQUESTER: 'ผู้ขออนุญาต', SAFETY: 'จป.', APPROVER: 'หัวหน้าฝ่าย', HR: 'ผู้จัดการฝ่าย HR', SYSTEM: 'ระบบ' };
 
 /** Date-only values come back as UTC midnight; format them without shifting the day. */
 export function fmtDate(value: string | null | undefined, month: 'short' | 'long' = 'short') {
