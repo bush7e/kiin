@@ -1,10 +1,12 @@
-import { Body, Controller, Get, HttpCode, Post, Res, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Post, Res, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { IsString, MinLength } from 'class-validator';
 import { Response } from 'express';
 import { AUTH_COOKIE, AuthUser, CurrentUser, Public } from '../common/auth';
+import { HrmService } from '../common/hrm.service';
 import { PrismaService } from '../common/prisma.service';
+import { syncEmployee } from './employees';
 
 class LoginDto {
   @IsString() username: string;
@@ -23,18 +25,14 @@ export class AuthController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
+    private readonly hrm: HrmService,
   ) {}
 
   @Public()
   @Post('login')
   @HttpCode(200)
   async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response) {
-    const user = await this.prisma.user.findUnique({
-      where: { username: dto.username.trim() },
-      include: { roles: true },
-    });
-    const ok = user?.isActive && user.passwordHash && (await bcrypt.compare(dto.password, user.passwordHash));
-    if (!user || !ok) throw new UnauthorizedException('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+    const user = await this.authenticate(dto.username.trim(), dto.password);
 
     const payload: AuthUser = {
       id: user.id,
@@ -60,6 +58,32 @@ export class AuthController {
     res.clearCookie(AUTH_COOKIE);
   }
 
+  /**
+   * Local accounts (admin, outsourced guards…) have a password hash and are checked here;
+   * everyone else is an employee checked live against CyberHRM (PersonCode + Pws) and synced.
+   */
+  private async authenticate(username: string, password: string) {
+    const invalid = new UnauthorizedException('รหัสพนักงาน / ชื่อผู้ใช้ หรือรหัสผ่านไม่ถูกต้อง');
+    const local = await this.prisma.user.findUnique({ where: { username }, include: { roles: true } });
+
+    if (local?.passwordHash) {
+      if (!(await bcrypt.compare(password, local.passwordHash))) throw invalid;
+      if (!local.isActive) throw new UnauthorizedException('บัญชีนี้ถูกปิดใช้งาน กรุณาติดต่อผู้ดูแลระบบ');
+      return local;
+    }
+    if (!this.hrm.enabled) throw invalid;
+
+    const result = await this.hrm.verify(username, password);
+    if (result.status === 'resigned') {
+      if (local) await this.prisma.user.update({ where: { id: local.id }, data: { isActive: false } });
+      throw new UnauthorizedException('พนักงานพ้นสภาพแล้ว ไม่สามารถเข้าใช้งานได้');
+    }
+    if (result.status !== 'ok') throw invalid;
+    const user = await syncEmployee(this.prisma, result.employee);
+    if (!user.isActive) throw new UnauthorizedException('บัญชีนี้ถูกปิดใช้งาน กรุณาติดต่อผู้ดูแลระบบ');
+    return user;
+  }
+
   @Get('me')
   async me(@CurrentUser() auth: AuthUser) {
     const user = await this.prisma.user.findUniqueOrThrow({
@@ -75,6 +99,7 @@ export class AuthController {
       phone: user.phone,
       department: user.department,
       roles: user.roles.map((r) => r.role),
+      source: user.passwordHash ? 'LOCAL' : 'HRM',
     };
   }
 
@@ -82,7 +107,8 @@ export class AuthController {
   @HttpCode(204)
   async changePassword(@CurrentUser() auth: AuthUser, @Body() dto: ChangePasswordDto) {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: auth.id } });
-    if (!user.passwordHash || !(await bcrypt.compare(dto.currentPassword, user.passwordHash))) {
+    if (!user.passwordHash) throw new BadRequestException('บัญชีพนักงานใช้รหัสผ่านของระบบ HR กรุณาเปลี่ยนรหัสผ่านที่ CyberHRM');
+    if (!(await bcrypt.compare(dto.currentPassword, user.passwordHash))) {
       throw new UnauthorizedException('รหัสผ่านปัจจุบันไม่ถูกต้อง');
     }
     await this.prisma.user.update({

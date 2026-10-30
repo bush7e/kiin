@@ -4,6 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { AdminController, MasterController } from './admin/admin';
 import { AuthController } from './auth/auth.controller';
 import { AuthGuard } from './common/auth';
+import { HrmService } from './common/hrm.service';
 import { PrismaModule } from './common/prisma.service';
 import { DocumentsController, NewsController } from './content/content';
 import { DashboardController, DashboardService } from './dashboard/dashboard';
@@ -31,6 +32,7 @@ import { WorkflowService } from './requests/workflow.service';
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },
+    HrmService,
     NotificationsService,
     RequestsService,
     WorkflowService,

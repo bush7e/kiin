@@ -1,6 +1,6 @@
 'use client';
 
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Alert, Button, Card, cx, Empty, Field, Modal, PageHeader, Spinner, Table } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
@@ -152,6 +152,7 @@ interface UserRow {
   isActive: boolean;
   lastLoginAt: string | null;
   roles: { role: RoleCode }[];
+  source: 'HRM' | 'LOCAL';
 }
 
 const ALL_ROLES: RoleCode[] = ['REQUESTER', 'SAFETY', 'APPROVER', 'HR', 'SECURITY', 'ADMIN'];
@@ -163,6 +164,8 @@ function UsersTab() {
   const depts = useApi<{ id: number; name: string }[]>('/admin/master/departments');
   const [editing, setEditing] = useState<(Partial<UserRow> & { password?: string; roleCodes: RoleCode[] }) | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const fromHrm = editing?.source === 'HRM';
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -190,7 +193,24 @@ function UsersTab() {
   }
 
   return (
-    <Card actions={isAdmin && <Button size="sm" onClick={() => { setError(null); setEditing({ isActive: true, roleCodes: ['REQUESTER'] }); }}><Plus className="h-4 w-4" /> เพิ่มผู้ใช้</Button>}>
+    <Card
+      actions={isAdmin && (
+        <div className="flex gap-2">
+          <Button size="sm" onClick={() => setImporting(true)}><Search className="h-4 w-4" /> เพิ่มพนักงานจาก HR</Button>
+          <Button size="sm" variant="outline" onClick={() => { setError(null); setEditing({ isActive: true, roleCodes: ['REQUESTER'], source: 'LOCAL' }); }}>
+            <Plus className="h-4 w-4" /> บัญชีภายใน
+          </Button>
+        </div>
+      )}
+    >
+      {isAdmin && (
+        <div className="mb-3">
+          <Alert kind="info">
+            พนักงาน login ด้วยรหัสพนักงานและรหัสผ่านของ CyberHRM ได้เลย (ได้สิทธิ์ผู้ขออนุญาตอัตโนมัติ) — ใช้ “เพิ่มพนักงานจาก HR” เพื่อกำหนดสิทธิ์ จป. / HR / หัวหน้าฝ่าย / รปภ. ล่วงหน้า
+            ส่วน “บัญชีภายใน” สำหรับคนที่ไม่มีในระบบ HR เช่น รปภ. บริษัทภายนอก
+          </Alert>
+        </div>
+      )}
       {!isAdmin && <div className="mb-3"><Alert kind="info">ดูได้อย่างเดียว — การเพิ่ม/แก้ไขผู้ใช้และสิทธิ์ทำได้เฉพาะผู้ดูแลระบบ</Alert></div>}
       {!data ? <Spinner /> : (
         <Table head={['รหัส', 'ชื่อ - สกุล', 'ชื่อผู้ใช้', 'หน่วยงาน', 'สิทธิ์', 'เข้าใช้ล่าสุด', '']}>
@@ -198,7 +218,12 @@ function UsersTab() {
             <tr key={u.id} className={cx(!u.isActive && 'text-slate-400')}>
               <td className="px-3 py-2.5">{u.employeeCode}</td>
               <td className="px-3 py-2.5">{u.fullName}<div className="text-xs text-slate-500">{u.position}</div></td>
-              <td className="px-3 py-2.5">{u.username}</td>
+              <td className="px-3 py-2.5">
+                {u.username}
+                <span className={cx('ml-2 rounded px-1.5 py-0.5 text-[10px] font-semibold', u.source === 'HRM' ? 'bg-green-50 text-green-700' : 'bg-slate-100 text-slate-600')}>
+                  {u.source === 'HRM' ? 'HR' : 'ภายใน'}
+                </span>
+              </td>
               <td className="px-3 py-2.5">{u.department?.name ?? '-'}</td>
               <td className="px-3 py-2.5">
                 <div className="flex flex-wrap gap-1">{u.roles.map((r) => <span key={r.role} className="rounded bg-brand-50 px-1.5 py-0.5 text-xs text-brand-700">{ROLE_LABEL[r.role]}</span>)}</div>
@@ -214,21 +239,24 @@ function UsersTab() {
       <Modal open={!!editing} title={editing?.id ? 'แก้ไขผู้ใช้' : 'เพิ่มผู้ใช้'} onClose={() => setEditing(null)} wide>
         {editing && (
           <form onSubmit={save} className="grid gap-3 sm:grid-cols-2">
-            <Field label="รหัสพนักงาน" required><input className="input" value={editing.employeeCode ?? ''} onChange={(e) => setEditing({ ...editing, employeeCode: e.target.value })} required /></Field>
-            <Field label="ชื่อผู้ใช้ (สำหรับเข้าระบบ)" required><input className="input" value={editing.username ?? ''} onChange={(e) => setEditing({ ...editing, username: e.target.value })} required /></Field>
-            <Field label="ชื่อ - สกุล" required><input className="input" value={editing.fullName ?? ''} onChange={(e) => setEditing({ ...editing, fullName: e.target.value })} required /></Field>
-            <Field label="ตำแหน่ง"><input className="input" value={editing.position ?? ''} onChange={(e) => setEditing({ ...editing, position: e.target.value })} /></Field>
+            {fromHrm && <div className="sm:col-span-2"><Alert kind="info">ข้อมูลพนักงานและรหัสผ่านมาจาก CyberHRM (อัปเดตทุกครั้งที่ login) — แก้ไขได้เฉพาะสิทธิ์และการเปิด/ปิดบัญชี</Alert></div>}
+            <Field label="รหัสพนักงาน" required><input className="input" disabled={fromHrm} value={editing.employeeCode ?? ''} onChange={(e) => setEditing({ ...editing, employeeCode: e.target.value })} required /></Field>
+            <Field label="ชื่อผู้ใช้ (สำหรับเข้าระบบ)" required><input className="input" disabled={fromHrm} value={editing.username ?? ''} onChange={(e) => setEditing({ ...editing, username: e.target.value })} required /></Field>
+            <Field label="ชื่อ - สกุล" required><input className="input" disabled={fromHrm} value={editing.fullName ?? ''} onChange={(e) => setEditing({ ...editing, fullName: e.target.value })} required /></Field>
+            <Field label="ตำแหน่ง"><input className="input" disabled={fromHrm} value={editing.position ?? ''} onChange={(e) => setEditing({ ...editing, position: e.target.value })} /></Field>
             <Field label="หน่วยงาน">
-              <select className="input" value={editing.departmentId ?? ''} onChange={(e) => setEditing({ ...editing, departmentId: e.target.value ? Number(e.target.value) : null })}>
+              <select className="input" disabled={fromHrm} value={editing.departmentId ?? ''} onChange={(e) => setEditing({ ...editing, departmentId: e.target.value ? Number(e.target.value) : null })}>
                 <option value="">-</option>
                 {depts.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
             </Field>
-            <Field label="อีเมล"><input type="email" className="input" value={editing.email ?? ''} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /></Field>
-            <Field label="เบอร์โทร"><input className="input" value={editing.phone ?? ''} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></Field>
-            <Field label={editing.id ? 'รหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน)' : 'รหัสผ่าน'} required={!editing.id} hint="อย่างน้อย 8 ตัวอักษร">
-              <input type="password" className="input" value={editing.password ?? ''} onChange={(e) => setEditing({ ...editing, password: e.target.value })} required={!editing.id} minLength={8} autoComplete="new-password" />
-            </Field>
+            <Field label="อีเมล"><input type="email" className="input" disabled={fromHrm} value={editing.email ?? ''} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /></Field>
+            <Field label="เบอร์โทร"><input className="input" disabled={fromHrm} value={editing.phone ?? ''} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></Field>
+            {!fromHrm && (
+              <Field label={editing.id ? 'รหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน)' : 'รหัสผ่าน'} required={!editing.id} hint="อย่างน้อย 8 ตัวอักษร">
+                <input type="password" className="input" value={editing.password ?? ''} onChange={(e) => setEditing({ ...editing, password: e.target.value })} required={!editing.id} minLength={8} autoComplete="new-password" />
+              </Field>
+            )}
             <div className="sm:col-span-2">
               <span className="mb-1.5 block text-sm font-medium text-slate-700">สิทธิ์การใช้งาน</span>
               <div className="grid gap-2 sm:grid-cols-3">
@@ -247,6 +275,7 @@ function UsersTab() {
           </form>
         )}
       </Modal>
+      <HrmImportModal open={importing} onClose={() => setImporting(false)} onDone={reload} />
     </Card>
   );
 }
@@ -402,5 +431,96 @@ function NewsTab() {
         )}
       </Modal>
     </Card>
+  );
+}
+
+// ---------- import employees from CyberHRM ----------
+
+interface HrmEmployee {
+  code: string;
+  fullName: string;
+  position: string | null;
+  divisionName: string | null;
+  userId: number | null;
+  roles: RoleCode[];
+}
+
+function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
+  const [q, setQ] = useState('');
+  const [rows, setRows] = useState<HrmEmployee[] | null>(null);
+  const [picked, setPicked] = useState<Record<string, RoleCode[]>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
+
+  async function search(e: FormEvent) {
+    e.preventDefault();
+    setBusy('search');
+    setMessage(null);
+    try {
+      const found = await api<HrmEmployee[]>(`/admin/hrm/employees?q=${encodeURIComponent(q.trim())}`);
+      setRows(found);
+      setPicked(Object.fromEntries(found.map((x) => [x.code, x.roles.length ? x.roles : (['REQUESTER'] as RoleCode[])])));
+    } catch (err) {
+      setMessage({ kind: 'error', text: (err as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function save(emp: HrmEmployee) {
+    const roles = picked[emp.code] ?? [];
+    if (!roles.length) return setMessage({ kind: 'error', text: 'เลือกสิทธิ์อย่างน้อย 1 อย่าง' });
+    setBusy(emp.code);
+    setMessage(null);
+    try {
+      const u = await api<{ id: number }>('/admin/hrm/employees', { body: { code: emp.code, roles } });
+      setRows((rs) => rs?.map((x) => (x.code === emp.code ? { ...x, userId: u.id, roles } : x)) ?? null);
+      setMessage({ kind: 'success', text: `บันทึกสิทธิ์ของ ${emp.fullName} แล้ว` });
+      onDone();
+    } catch (err) {
+      setMessage({ kind: 'error', text: (err as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const toggle = (code: string, role: RoleCode, on: boolean) =>
+    setPicked((p) => ({ ...p, [code]: on ? [...(p[code] ?? []), role] : (p[code] ?? []).filter((r) => r !== role) }));
+
+  return (
+    <Modal open={open} title="เพิ่มพนักงานจากระบบ HR (CyberHRM)" onClose={onClose} wide>
+      <form onSubmit={search} className="flex gap-2">
+        <input className="input" placeholder="พิมพ์รหัสพนักงาน หรือชื่อ-นามสกุล" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+        <Button type="submit" loading={busy === 'search'}><Search className="h-4 w-4" /> ค้นหา</Button>
+      </form>
+      {message && <div className="mt-3"><Alert kind={message.kind}>{message.text}</Alert></div>}
+      {rows && !rows.length && <Empty>ไม่พบพนักงานที่ยังทำงานอยู่</Empty>}
+      {rows && rows.length > 0 && (
+        <ul className="mt-4 space-y-3">
+          {rows.map((emp) => (
+            <li key={emp.code} className="rounded-lg border border-slate-200 p-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div className="font-semibold text-navy-800">{emp.fullName} <span className="font-normal text-slate-500">· {emp.code}</span></div>
+                  <div className="text-sm text-slate-600">{emp.position ?? '-'}{emp.divisionName && ` · ฝ่าย${emp.divisionName}`}</div>
+                </div>
+                {emp.userId && <span className="rounded bg-green-50 px-2 py-0.5 text-xs font-medium text-green-700">มีในระบบแล้ว</span>}
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                {ALL_ROLES.map((r) => (
+                  <label key={r} className="flex items-center gap-1.5 text-sm">
+                    <input type="checkbox" checked={picked[emp.code]?.includes(r) ?? false} onChange={(e) => toggle(emp.code, r, e.target.checked)} />
+                    {ROLE_LABEL[r]}
+                  </label>
+                ))}
+                <Button size="sm" className="ml-auto" loading={busy === emp.code} disabled={!!busy} onClick={() => save(emp)}>
+                  {emp.userId ? 'บันทึกสิทธิ์' : 'เพิ่มเป็นผู้ใช้'}
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Modal>
   );
 }

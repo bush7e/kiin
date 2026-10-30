@@ -33,10 +33,10 @@ function LoginForm() {
     <form onSubmit={submit} className="space-y-4">
       {error && <Alert>{error}</Alert>}
       <label className="block">
-        <span className="mb-1 block text-sm font-medium text-slate-700">ชื่อผู้ใช้</span>
+        <span className="mb-1 block text-sm font-medium text-slate-700">รหัสพนักงาน</span>
         <div className="relative">
           <User className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <input className="input pl-9" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required />
+          <input className="input pl-9" placeholder="เช่น 12345" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required />
         </div>
       </label>
       <label className="block">
@@ -68,7 +68,7 @@ export default function LoginPage() {
         <div className="p-8 sm:p-10">
           <Brand />
           <h1 className="mt-8 text-xl font-bold text-navy-800">เข้าสู่ระบบ</h1>
-          <p className="mb-6 mt-1 text-sm text-slate-500">ใช้บัญชีพนักงานของบริษัท</p>
+          <p className="mb-6 mt-1 text-sm text-slate-500">ใช้รหัสพนักงานและรหัสผ่านเดียวกับระบบ HR (CyberHRM)</p>
           <Suspense>
             <LoginForm />
           </Suspense>

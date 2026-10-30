@@ -9,6 +9,7 @@ import {
   ParseIntPipe,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
 import { Prisma, RiskLevel, RoleCode } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
@@ -23,7 +24,9 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { syncEmployee } from '../auth/employees';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
+import { HrmService } from '../common/hrm.service';
 import { PrismaService } from '../common/prisma.service';
 import { activeRiskCriteria } from '../requests/risk';
 
@@ -51,6 +54,11 @@ class UserDto {
   @IsArray() @IsIn(ROLE_CODES, { each: true }) roles: RoleCode[];
   /** Required when creating; optional on update (blank = keep current). */
   @IsOptional() @IsString() @MinLength(8, { message: 'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร' }) password?: string;
+}
+
+class ImportEmployeeDto {
+  @IsString() @MinLength(1) code: string;
+  @IsArray() @IsIn(ROLE_CODES, { each: true }) roles: RoleCode[];
 }
 
 class RuleDto {
@@ -106,7 +114,10 @@ export class MasterController {
 @Controller('admin')
 @Roles('HR')
 export class AdminController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly hrm: HrmService,
+  ) {}
 
   // ----- master data -----
 
@@ -146,8 +157,41 @@ export class AdminController {
   // ----- users -----
 
   @Get('users')
-  users() {
-    return this.prisma.user.findMany({ select: userSelect, orderBy: { id: 'asc' } });
+  async users() {
+    const rows = await this.prisma.user.findMany({ select: { ...userSelect, passwordHash: true }, orderBy: { id: 'asc' } });
+    // HRM = employee who logs in with CyberHRM; LOCAL = account with a password kept in this system.
+    return rows.map(({ passwordHash, ...u }) => ({ ...u, source: passwordHash ? 'LOCAL' : 'HRM' }));
+  }
+
+  /** ค้นหาพนักงานจาก CyberHRM เพื่อเพิ่มเป็นผู้ใช้และกำหนดสิทธิ์ ก่อนที่เขาจะ login ครั้งแรก */
+  @Get('hrm/employees')
+  @Roles('ADMIN')
+  async searchEmployees(@Query('q') q = '') {
+    if (q.trim().length < 2) throw new BadRequestException('พิมพ์รหัสพนักงานหรือชื่ออย่างน้อย 2 ตัวอักษร');
+    const employees = await this.hrm.search(q);
+    const users = await this.prisma.user.findMany({
+      where: { employeeCode: { in: employees.map((e) => e.code) } },
+      select: { id: true, employeeCode: true, roles: { select: { role: true } } },
+    });
+    return employees.map((e) => {
+      const u = users.find((x) => x.employeeCode === e.code);
+      return { ...e, userId: u?.id ?? null, roles: u?.roles.map((r) => r.role) ?? [] };
+    });
+  }
+
+  @Post('hrm/employees')
+  @Roles('ADMIN')
+  async importEmployee(@CurrentUser() user: AuthUser, @Body() dto: ImportEmployeeDto) {
+    const emp = await this.hrm.findActive(dto.code);
+    if (!emp) throw new BadRequestException('ไม่พบพนักงานรหัสนี้ หรือพนักงานพ้นสภาพแล้ว');
+    const row = await this.prisma.$transaction(async (tx) => {
+      const u = await syncEmployee(tx, emp, dto.roles);
+      await tx.userRole.deleteMany({ where: { userId: u.id } });
+      await tx.userRole.createMany({ data: dto.roles.map((role) => ({ userId: u.id, role })) });
+      return tx.user.update({ where: { id: u.id }, data: { isActive: true }, select: userSelect });
+    });
+    await this.audit(user, 'user', row.id, 'IMPORT_HRM', null, row);
+    return row;
   }
 
   @Post('users')
@@ -172,20 +216,23 @@ export class AdminController {
     if (id === user.id && !dto.roles.includes('ADMIN') && user.roles.includes('ADMIN')) {
       throw new BadRequestException('ไม่สามารถถอดสิทธิ์ผู้ดูแลระบบของตัวเองได้');
     }
-    const before = await this.prisma.user.findUniqueOrThrow({ where: { id }, select: userSelect });
+    const before = await this.prisma.user.findUniqueOrThrow({ where: { id }, select: { ...userSelect, passwordHash: true } });
+    const isHrm = !before.passwordHash;
     const row = await this.prisma.$transaction(async (tx) => {
       await tx.userRole.deleteMany({ where: { userId: id } });
       return tx.user.update({
         where: { id },
         data: {
-          ...this.userFields(dto),
-          ...(dto.password && { passwordHash: await bcrypt.hash(dto.password, 10) }),
+          // Employee profile and password belong to CyberHRM; only roles and the active flag are edited here.
+          ...(isHrm ? { isActive: dto.isActive ?? true } : this.userFields(dto)),
+          ...(!isHrm && dto.password && { passwordHash: await bcrypt.hash(dto.password, 10) }),
           roles: { create: dto.roles.map((role) => ({ role })) },
         },
         select: userSelect,
       });
     });
-    await this.audit(user, 'user', id, 'UPDATE', before, row);
+    const { passwordHash: _hash, ...beforeSafe } = before;
+    await this.audit(user, 'user', id, 'UPDATE', beforeSafe, row);
     return row;
   }
 

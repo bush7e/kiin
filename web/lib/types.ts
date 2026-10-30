@@ -22,6 +22,8 @@ export interface Me {
   phone: string | null;
   department: { id: number; name: string } | null;
   roles: RoleCode[];
+  /** HRM = employee signing in with CyberHRM; LOCAL = account kept in this system. */
+  source: 'HRM' | 'LOCAL';
 }
 
 export interface Named {
