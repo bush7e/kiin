@@ -12,7 +12,6 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
-import { RISK_CRITERIA, RiskCriterionKey } from './risk';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -63,7 +62,8 @@ export class AttachmentMetaDto {
 }
 
 export class RiskItemDto {
-  @IsIn(RISK_CRITERIA.map((c) => c.key)) key: RiskCriterionKey;
+  /** RiskCriterion.code; checked against the active criteria when assessing. */
+  @IsString() @MaxLength(50) key: string;
   @IsIn(['LOW', 'MEDIUM', 'HIGH']) level: 'LOW' | 'MEDIUM' | 'HIGH';
   @IsOptional() @IsString() @MaxLength(500) note?: string;
 }

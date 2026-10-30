@@ -162,7 +162,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
                   <Table head={['หัวข้อประเมิน', 'ระดับความเสี่ยง', 'หมายเหตุ']}>
                     {assessment.items.map((it) => (
                       <tr key={it.key}>
-                        <td className="px-3 py-2">{criteria?.find((c) => c.key === it.key)?.label ?? it.key}</td>
+                        <td className="px-3 py-2">{it.label ?? criteria?.find((c) => c.key === it.key)?.label ?? it.key}</td>
                         <td className="px-3 py-2"><RiskBadge level={it.level} /></td>
                         <td className="px-3 py-2 text-slate-600">{it.note || '-'}</td>
                       </tr>

@@ -14,7 +14,7 @@ import { parseDateOnly, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
 import { NotificationsService } from '../notifications/notifications';
 import { ApproveDto, AssessDto, HrReviewDto } from './dto';
-import { overallRisk, RISK_CRITERIA } from './risk';
+import { activeRiskCriteria, overallRisk } from './risk';
 
 interface Transition {
   to: RequestStatus;
@@ -47,12 +47,21 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
   /** ขั้นที่ 2: จป. ประเมินความเสี่ยงรายหัวข้อ → ส่งต่อผู้จัดการฝ่ายบริหารทรัพยากรบุคคล (หรือบันทึกฉบับร่าง) */
   async assess(user: AuthUser, id: number, dto: AssessDto) {
     const req = await this.load(id, 'PENDING_SAFETY');
+    const criteria = await activeRiskCriteria(this.prisma);
+    const unknown = dto.items.filter((i) => !criteria.some((c) => c.key === i.key));
+    if (unknown.length) throw new BadRequestException('หัวข้อประเมินมีการเปลี่ยนแปลง กรุณารีเฟรชหน้า');
     const riskLevel = overallRisk(dto.items);
     const data = {
       requestId: id,
       assessorId: user.id,
       riskLevel,
-      items: dto.items.map((i) => ({ key: i.key, level: i.level, note: i.note?.trim() || undefined })),
+      // Keep the label as it was at assessment time, so renaming a criterion later does not rewrite history.
+      items: dto.items.map((i) => ({
+        key: i.key,
+        label: criteria.find((c) => c.key === i.key)!.label,
+        level: i.level,
+        note: i.note?.trim() || undefined,
+      })),
       summary: dto.summary?.trim() || null,
       conditions: dto.conditions?.trim() || null,
     };
@@ -74,7 +83,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (!dto.result) throw new BadRequestException('กรุณาเลือกผลการประเมิน');
-    const missing = RISK_CRITERIA.filter((c) => !dto.items.some((i) => i.key === c.key));
+    const missing = criteria.filter((c) => !dto.items.some((i) => i.key === c.key));
     if (missing.length && dto.result !== 'RETURN') {
       throw new BadRequestException(`กรุณาประเมินให้ครบทุกหัวข้อ (ยังขาด: ${missing.map((c) => c.label).join(', ')})`);
     }

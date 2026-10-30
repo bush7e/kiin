@@ -41,6 +41,8 @@ export type AssessmentResult = 'PASS' | 'CONDITIONAL' | 'REJECT' | 'RETURN';
 
 export interface RiskItem {
   key: string;
+  /** Criterion name when it was assessed (absent on older records). */
+  label?: string;
   level: RiskLevel;
   note?: string;
 }

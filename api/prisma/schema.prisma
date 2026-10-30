@@ -188,6 +188,18 @@ model ControlMeasure {
   @@map("control_measures")
 }
 
+/// หัวข้อการประเมินความเสี่ยงของ จป. — HR edits these in ตั้งค่าระบบ
+model RiskCriterion {
+  id        Int     @id @default(autoincrement())
+  /// Stable id stored in risk_assessments.items, so renaming keeps old assessments readable
+  code      String  @unique
+  name      String
+  sortOrder Int     @default(0)
+  isActive  Boolean @default(true)
+
+  @@map("risk_criteria")
+}
+
 model ApprovalRule {
   id             Int         @id @default(autoincrement())
   departmentId   Int?
@@ -326,7 +338,7 @@ model RiskAssessment {
   assessor   User                    @relation(fields: [assessorId], references: [id])
   riskLevel  RiskLevel
   summary    String?
-  /// [{ key, level, note }] one per risk criterion; see RISK_CRITERIA in the API
+  /// [{ key, label, level, note }] one per risk criterion; key = RiskCriterion.code, label = name at assessment time
   items      Json?
   /// เงื่อนไข / หมายเหตุเพิ่มเติม shown to HR, approver, guard and on the pass
   conditions String?

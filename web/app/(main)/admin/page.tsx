@@ -14,6 +14,7 @@ const TABS = [
   ['visitor-types', 'ประเภทบุคคลภายนอก'],
   ['areas', 'พื้นที่'],
   ['measures', 'มาตรการควบคุม'],
+  ['risk-criteria', 'หัวข้อประเมินความเสี่ยง'],
   ['rules', 'หัวหน้าฝ่าย (สายอนุมัติ)'],
   ['news', 'ข่าวสาร'],
 ] as const;
@@ -37,6 +38,13 @@ export default function AdminPage() {
       {tab === 'visitor-types' && <MasterTab entity="visitor-types" extra={['sortOrder', 'requiresOtherText']} />}
       {tab === 'areas' && <MasterTab entity="areas" extra={['defaultRiskLevel']} />}
       {tab === 'measures' && <MasterTab entity="measures" extra={[]} />}
+      {tab === 'risk-criteria' && (
+        <MasterTab
+          entity="risk-criteria"
+          extra={['sortOrder']}
+          note="หัวข้อที่ จป. ต้องให้ระดับความเสี่ยงในหน้าประเมินความเสี่ยง เรียงตามลำดับ — ใช้ “ปิดใช้งาน” แทนการลบ คำขอที่ประเมินไปแล้วจะยังแสดงชื่อหัวข้อเดิม"
+        />
+      )}
       {tab === 'rules' && <RulesTab />}
       {tab === 'news' && <NewsTab />}
     </>
@@ -57,7 +65,7 @@ interface MasterRow {
 }
 const EXTRA_LABEL: Record<Extra, string> = { code: 'รหัส', sortOrder: 'ลำดับ', requiresOtherText: 'ต้องระบุเพิ่ม', defaultRiskLevel: 'ความเสี่ยงตั้งต้น' };
 
-function MasterTab({ entity, extra }: { entity: string; extra: Extra[] }) {
+function MasterTab({ entity, extra, note }: { entity: string; extra: Extra[]; note?: string }) {
   const { data, reload } = useApi<MasterRow[]>(`/admin/master/${entity}`);
   const [editing, setEditing] = useState<Partial<MasterRow> | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -88,6 +96,7 @@ function MasterTab({ entity, extra }: { entity: string; extra: Extra[] }) {
 
   return (
     <Card actions={<Button size="sm" onClick={() => { setError(null); setEditing({ isActive: true }); }}><Plus className="h-4 w-4" /> เพิ่ม</Button>}>
+      {note && <div className="mb-3"><Alert kind="info">{note}</Alert></div>}
       {!data ? <Spinner /> : (
         <Table head={['ชื่อ', ...extra.map((k) => EXTRA_LABEL[k]), 'สถานะ', '']}>
           {data.map((row) => (

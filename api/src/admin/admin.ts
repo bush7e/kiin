@@ -25,7 +25,7 @@ import {
 } from 'class-validator';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { PrismaService } from '../common/prisma.service';
-import { RISK_CRITERIA } from '../requests/risk';
+import { activeRiskCriteria } from '../requests/risk';
 
 const ROLE_CODES = Object.values(RoleCode);
 const RISK_LEVELS = Object.values(RiskLevel);
@@ -66,6 +66,7 @@ const MASTER = {
   'visitor-types': { model: 'visitorType', fields: ['name', 'isActive', 'requiresOtherText', 'sortOrder'] },
   areas: { model: 'area', fields: ['name', 'isActive', 'defaultRiskLevel'] },
   measures: { model: 'controlMeasure', fields: ['name', 'isActive'] },
+  'risk-criteria': { model: 'riskCriterion', fields: ['name', 'isActive', 'sortOrder'] },
 } as const;
 type MasterKey = keyof typeof MASTER;
 
@@ -91,13 +92,14 @@ export class MasterController {
 
   @Get()
   async all() {
-    const [departments, visitorTypes, areas, measures] = await Promise.all([
+    const [departments, visitorTypes, areas, measures, riskCriteria] = await Promise.all([
       this.prisma.department.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }),
       this.prisma.visitorType.findMany({ where: { isActive: true }, orderBy: { sortOrder: 'asc' } }),
       this.prisma.area.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }),
       this.prisma.controlMeasure.findMany({ where: { isActive: true }, orderBy: { id: 'asc' } }),
+      activeRiskCriteria(this.prisma),
     ]);
-    return { departments, visitorTypes, areas, measures, riskCriteria: RISK_CRITERIA };
+    return { departments, visitorTypes, areas, measures, riskCriteria };
   }
 }
 
@@ -119,6 +121,8 @@ export class AdminController {
     const { model, fields } = this.master(entity);
     const data = this.pick(dto, fields);
     if (model === 'department' && !data.code) throw new BadRequestException('กรุณาระบุรหัสหน่วยงาน');
+    // Criteria get a generated, never-changing code; assessments store it instead of the editable name.
+    if (model === 'riskCriterion') data.code = `c${Date.now().toString(36)}`;
     const row = await (this.prisma[model] as any).create({ data });
     await this.audit(user, model, row.id, 'CREATE', null, row);
     return row;
