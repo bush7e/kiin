@@ -5,6 +5,11 @@ export function todayBkk(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
 }
 
+/** Current time in Thailand as HH:mm. */
+export function timeBkk(): string {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date());
+}
+
 /** Current Buddhist-era year in Thailand, e.g. 2569. */
 export function yearBe(): number {
   return Number(todayBkk().slice(0, 4)) + 543;

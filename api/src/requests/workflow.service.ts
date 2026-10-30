@@ -120,6 +120,11 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
         title: `คำขอ ${req.requestNo} รอผู้จัดการฝ่าย HR อนุมัติ`,
         message: `จป. ${result === 'CONDITIONAL' ? 'อนุญาตแบบมีเงื่อนไข' : 'อนุญาต'} (ความเสี่ยง${RISK_TH[riskLevel]})`,
       });
+      await this.notifyProgress(
+        req,
+        `คำขอ ${req.requestNo} ผ่านการประเมินความเสี่ยงแล้ว`,
+        `${result === 'CONDITIONAL' ? `อนุญาตแบบมีเงื่อนไข: ${data.conditions} — ` : ''}รอผู้จัดการฝ่าย HR อนุมัติ`,
+      );
     } else if (result === 'REJECT') {
       await this.notifyRejected(req, 'จป.', reason);
     } else {
@@ -161,6 +166,12 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
       };
       if (approverId) await this.notify.toUsers([approverId], msg);
       else await this.notify.toRole('APPROVER', msg);
+      const head = approverId ? await this.prisma.user.findUnique({ where: { id: approverId }, select: { fullName: true } }) : null;
+      await this.notifyProgress(
+        req,
+        `คำขอ ${req.requestNo} ผู้จัดการฝ่าย HR อนุมัติแล้ว`,
+        `รอ${head ? ` ${head.fullName}` : 'หัวหน้าฝ่าย'} อนุมัติเข้าพื้นที่`,
+      );
     } else if (dto.decision === 'REJECT') {
       await this.notifyRejected(req, 'ผู้จัดการฝ่าย HR', dto.comment);
     } else {
@@ -247,6 +258,11 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
             comment: done ? 'ปิดคำขออัตโนมัติหลังสิ้นสุดวันเข้าพื้นที่' : 'ไม่มีผู้เข้าพื้นที่ภายในวันที่อนุญาต',
           }),
         );
+        await this.notifyProgress(
+          req,
+          done ? `คำขอ ${req.requestNo} เสร็จสิ้นแล้ว` : `คำขอ ${req.requestNo} หมดอายุ`,
+          done ? 'ระบบปิดคำขอหลังสิ้นสุดวันที่อนุญาต' : 'ไม่มีผู้เข้าพื้นที่ภายในวันที่ได้รับอนุญาต',
+        );
       }
     } catch (e) {
       this.logger.error('closeOverdue failed', e as Error);
@@ -288,6 +304,11 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
       orderBy: { id: 'asc' },
     });
     return head?.id ?? null;
+  }
+
+  /** Keeps the requester informed each time their request moves forward. */
+  notifyProgress(req: Pick<Request, 'id' | 'requesterId'>, title: string, message: string) {
+    return this.notify.toUsers([req.requesterId], { requestId: req.id, type: 'PROGRESS', title, message });
   }
 
   private notifyRejected(req: Request, by: string, comment?: string) {

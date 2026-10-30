@@ -160,6 +160,12 @@ export class RequestsService {
       title: `คำขอ ${req.requestNo} รอประเมินความเสี่ยง`,
       message: `${req.applicantOrg} — ${req.purpose.slice(0, 80)}`,
     });
+    await this.notify.toUsers([req.requesterId], {
+      requestId: id,
+      type: 'PROGRESS',
+      title: `${resubmit ? 'ส่งคำขออีกครั้ง' : 'ส่งคำขอ'} ${req.requestNo} แล้ว`,
+      message: 'รอ จป. ประเมินความเสี่ยง',
+    });
   }
 
   async cancel(user: AuthUser, id: number, reason: string) {

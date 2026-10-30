@@ -177,10 +177,18 @@ function Notifications() {
   const [data, setData] = useState<{ items: Notification[]; unread: number }>({ items: [], unread: 0 });
   const ref = useRef<HTMLDivElement>(null);
 
+  const pathname = usePathname();
+  const { refreshTasks } = useAuth();
   const load = () => api<typeof data>('/notifications').then(setData).catch(() => undefined);
+
+  // Refresh the bell and sidebar badges on every page change, not just on the timer.
   useEffect(() => {
     void load();
-    const t = setInterval(load, 60_000);
+    refreshTasks();
+  }, [pathname, refreshTasks]);
+
+  useEffect(() => {
+    const t = setInterval(load, 30_000);
     const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
     document.addEventListener('mousedown', close);
     return () => {

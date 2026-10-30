@@ -14,7 +14,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
-import { dateOnly, parseDateOnly, todayBkk } from '../common/dates';
+import { dateOnly, parseDateOnly, timeBkk, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
 import { WorkflowService } from '../requests/workflow.service';
 
@@ -121,6 +121,7 @@ export class GateService {
     if (reason) throw new BadRequestException(reason);
     if (visitor.gateStatus === 'INSIDE') throw new BadRequestException('บุคคลนี้บันทึกเข้าพื้นที่แล้ว');
 
+    const first = visitor.request.status === 'APPROVED';
     await this.prisma.$transaction(async (tx) => {
       await tx.requestVisitor.update({ where: { id: visitorId }, data: { gateStatus: 'INSIDE' } });
       await tx.gateLog.create({ data: this.log(user, visitor, 'IN', dto) });
@@ -134,13 +135,20 @@ export class GateService {
         });
       }
     });
+    if (first) {
+      await this.workflow.notifyProgress(
+        visitor.request,
+        `คำขอ ${visitor.request.requestNo} ผู้เข้าพื้นที่เข้าโรงงานแล้ว`,
+        `${visitor.fullName} ผ่านป้อม รปภ.${dto.gateName ? ` (${dto.gateName})` : ''} เวลา ${timeBkk()} น.`,
+      );
+    }
   }
 
   async checkOut(user: AuthUser, visitorId: number, dto: GateActionDto) {
     const visitor = await this.visitorWithRequest(visitorId);
     if (visitor.gateStatus !== 'INSIDE') throw new BadRequestException('บุคคลนี้ยังไม่ได้บันทึกเข้าพื้นที่');
 
-    await this.prisma.$transaction(async (tx) => {
+    const completed = await this.prisma.$transaction(async (tx) => {
       await tx.requestVisitor.update({ where: { id: visitorId }, data: { gateStatus: 'LEFT' } });
       await tx.gateLog.create({ data: this.log(user, visitor, 'OUT', dto) });
       const remaining = await tx.requestVisitor.count({
@@ -155,8 +163,17 @@ export class GateService {
           actorId: user.id,
           comment: 'ผู้เข้าพื้นที่ออกครบทุกคนแล้ว',
         });
+        return true;
       }
+      return false;
     });
+    if (completed) {
+      await this.workflow.notifyProgress(
+        visitor.request,
+        `คำขอ ${visitor.request.requestNo} เสร็จสิ้นแล้ว`,
+        `ผู้เข้าพื้นที่ออกจากโรงงานครบทุกคน เวลา ${timeBkk()} น.`,
+      );
+    }
   }
 
   private async visitorWithRequest(id: number) {
