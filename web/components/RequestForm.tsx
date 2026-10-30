@@ -1,6 +1,6 @@
 'use client';
 
-import { Paperclip, Plus, Save, Send, Trash2, UserCheck } from 'lucide-react';
+import { FileText, Plus, Save, Send, Trash2, UploadCloud, UserCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, useApi } from '@/lib/api';
@@ -21,6 +21,8 @@ interface PendingFile {
   docNo: string;
   docDate: string;
 }
+
+const MAX_FILE = 10 * 1024 * 1024;
 
 const emptyVisitor = (): VisitorRow => ({ fullName: '', position: '', vehiclePlate: '' });
 
@@ -71,6 +73,16 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   );
   const [attachments, setAttachments] = useState(existing?.attachments ?? []);
   const [pending, setPending] = useState<PendingFile[]>([]);
+  const [dragging, setDragging] = useState(false);
+  // Kept apart from `error` so the form-edit effect below doesn't wipe it as the file list changes.
+  const [fileError, setFileError] = useState<string | null>(null);
+  const fileCount = attachments.length + pending.length;
+
+  function addFiles(files: File[]) {
+    const tooBig = files.filter((x) => x.size > MAX_FILE);
+    setFileError(tooBig.length ? `ไฟล์ใหญ่เกิน 10 MB: ${tooBig.map((x) => x.name).join(', ')}` : null);
+    setPending((ps) => [...ps, ...files.filter((x) => x.size <= MAX_FILE).map((file) => ({ file, docSubject: '', docNo: '', docDate: '' }))]);
+  }
 
   // A message from the last submit attempt is stale once the user edits the form.
   useEffect(() => setError(null), [f, areaIds, visitors, pending, hostConfirmed]);
@@ -88,15 +100,13 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
     if (!f.visitorTypeId) return setError('กรุณาเลือกประเภทบุคคลภายนอก (ส่วนที่ 3)');
     if (mode === 'submit' && !hostConfirmed) return setError('กรุณาติ๊กรับรองว่าคุณเป็นผู้พาบุคคลภายนอกเข้าพื้นที่ (ด้านล่าง)');
     if (mode === 'submit' && !areaIds.length) return setError('กรุณาเลือกพื้นที่ที่จะเข้าอย่างน้อย 1 พื้นที่');
-    if (mode === 'submit' && f.hasAttachment && !attachments.length && !pending.length) {
-      return setError('ระบุว่ามีเอกสารแนบ กรุณาแนบไฟล์');
-    }
     const rows = visitors.filter((v) => v.fullName.trim());
     if (!rows.length) return setError('กรุณากรอกรายชื่อผู้เข้าพื้นที่อย่างน้อย 1 คน');
 
     setSaving(mode);
     try {
-      const body = { ...f, areaIds, visitors: rows };
+      // "เอกสารแนบ มี/ไม่มี" on the FM form follows the files actually attached.
+      const body = { ...f, hasAttachment: attachments.length + pending.length > 0, areaIds, visitors: rows };
       const saved = existing
         ? await api<{ id: number }>(`/requests/${existing.id}`, { method: 'PUT', body })
         : await api<{ id: number }>('/requests', { body });
@@ -216,42 +226,56 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
         </div>
 
         <div className="mt-6">
-          <span className="mb-2 block text-sm font-medium text-slate-700">เอกสารแนบ</span>
-          <div className="flex gap-6 text-sm">
-            <label className="flex items-center gap-2"><input type="radio" checked={!f.hasAttachment} onChange={() => set('hasAttachment', false)} /> ไม่มี</label>
-            <label className="flex items-center gap-2"><input type="radio" checked={f.hasAttachment} onChange={() => set('hasAttachment', true)} /> มี</label>
+          <div className="mb-2 flex items-baseline justify-between gap-2">
+            <h3 className="font-semibold text-navy-800">
+              แนบเอกสารประกอบ <span className="text-sm font-normal text-slate-500">(ถ้ามี เช่น หนังสือขออนุญาต ใบรับรองพนักงาน แผนงาน รายการเครื่องมือ)</span>
+            </h3>
+            <span className="text-xs text-slate-500">{fileCount ? `แนบแล้ว ${fileCount} ไฟล์` : 'ยังไม่มีไฟล์แนบ'}</span>
           </div>
-          {f.hasAttachment && (
-            <div className="mt-3 space-y-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
+          <label
+            onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => { e.preventDefault(); setDragging(false); addFiles(Array.from(e.dataTransfer.files)); }}
+            className={cx(
+              'flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed px-4 py-6 text-center transition',
+              dragging ? 'border-brand-500 bg-brand-50' : 'border-brand-200 bg-slate-50 hover:bg-brand-50',
+            )}
+          >
+            <UploadCloud className="h-9 w-9 text-brand-500" />
+            <span className="text-sm font-medium text-brand-700">คลิกหรือลากไฟล์มาวางที่นี่ เพื่อแนบเอกสาร</span>
+            <span className="text-xs text-slate-500">รองรับ PDF, JPG, PNG, Word, Excel (ไม่เกิน 10 MB ต่อไฟล์)</span>
+            <input type="file" className="hidden" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx"
+              onChange={(e) => { addFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
+          </label>
+          {fileError && <p className="mt-2 text-sm text-red-600">{fileError}</p>}
+
+          {fileCount > 0 && (
+            <ul className="mt-3 space-y-2">
               {attachments.map((a) => (
-                <div key={a.id} className="flex items-center gap-3 rounded-md bg-white px-3 py-2 text-sm ring-1 ring-slate-200">
-                  <Paperclip className="h-4 w-4 text-slate-400" />
-                  <span className="flex-1 truncate">{a.fileName} <span className="text-slate-400">({fileSize(a.fileSize)})</span></span>
-                  <span className="text-xs text-slate-500">{[a.docSubject, a.docNo && `เลขที่ ${a.docNo}`].filter(Boolean).join(' · ')}</span>
-                  <button type="button" onClick={() => removeExisting(a.id)} className="text-red-500"><Trash2 className="h-4 w-4" /></button>
-                </div>
+                <li key={a.id} className="flex items-center gap-3 rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-slate-200">
+                  <FileText className="h-5 w-5 shrink-0 text-red-500" />
+                  <span className="min-w-0 flex-1 truncate">{a.fileName}</span>
+                  <span className="hidden text-xs text-slate-500 sm:inline">{[a.docSubject, a.docNo && `เลขที่ ${a.docNo}`].filter(Boolean).join(' · ')}</span>
+                  <span className="text-xs text-slate-400">{fileSize(a.fileSize)}</span>
+                  <button type="button" onClick={() => removeExisting(a.id)} className="rounded p-1 text-red-500 hover:bg-red-50" aria-label="ลบไฟล์"><Trash2 className="h-4 w-4" /></button>
+                </li>
               ))}
               {pending.map((p, i) => (
-                <div key={i} className="grid items-end gap-2 rounded-md bg-white p-3 ring-1 ring-slate-200 md:grid-cols-[1fr_1fr_140px_150px_auto]">
-                  <div className="truncate text-sm"><Paperclip className="mr-1 inline h-4 w-4 text-slate-400" />{p.file.name}</div>
-                  <input className="input" placeholder="ระบุเรื่อง" value={p.docSubject} onChange={(e) => setPending((ps) => ps.map((x, j) => (j === i ? { ...x, docSubject: e.target.value } : x)))} />
-                  <input className="input" placeholder="เลขที่เอกสาร" value={p.docNo} onChange={(e) => setPending((ps) => ps.map((x, j) => (j === i ? { ...x, docNo: e.target.value } : x)))} />
-                  <input type="date" className="input" title="ลงวันที่" value={p.docDate} onChange={(e) => setPending((ps) => ps.map((x, j) => (j === i ? { ...x, docDate: e.target.value } : x)))} />
-                  <button type="button" onClick={() => setPending((ps) => ps.filter((_, j) => j !== i))} className="p-2 text-red-500"><Trash2 className="h-4 w-4" /></button>
-                </div>
+                <li key={i} className="rounded-lg bg-white p-3 ring-1 ring-slate-200">
+                  <div className="flex items-center gap-3 text-sm">
+                    <FileText className="h-5 w-5 shrink-0 text-red-500" />
+                    <span className="min-w-0 flex-1 truncate">{p.file.name}</span>
+                    <span className="text-xs text-slate-400">{fileSize(p.file.size)}</span>
+                    <button type="button" onClick={() => setPending((ps) => ps.filter((_, j) => j !== i))} className="rounded p-1 text-red-500 hover:bg-red-50" aria-label="ลบไฟล์"><Trash2 className="h-4 w-4" /></button>
+                  </div>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_160px_160px]">
+                    <input className="input" placeholder="ระบุเรื่อง (ไม่บังคับ)" value={p.docSubject} onChange={(e) => setPending((ps) => ps.map((x, j) => (j === i ? { ...x, docSubject: e.target.value } : x)))} />
+                    <input className="input" placeholder="เลขที่เอกสาร" value={p.docNo} onChange={(e) => setPending((ps) => ps.map((x, j) => (j === i ? { ...x, docNo: e.target.value } : x)))} />
+                    <input type="date" className="input" title="ลงวันที่" value={p.docDate} onChange={(e) => setPending((ps) => ps.map((x, j) => (j === i ? { ...x, docDate: e.target.value } : x)))} />
+                  </div>
+                </li>
               ))}
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50">
-                <Plus className="h-4 w-4" /> เลือกไฟล์ (PDF, รูปภาพ, Word, Excel ไม่เกิน 10 MB)
-                <input type="file" className="hidden" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx"
-                  onChange={(e) => {
-                    const files = Array.from(e.target.files ?? []);
-                    const tooBig = files.find((x) => x.size > 10 * 1024 * 1024);
-                    if (tooBig) setError(`ไฟล์ ${tooBig.name} ใหญ่เกิน 10 MB`);
-                    setPending((ps) => [...ps, ...files.filter((x) => x.size <= 10 * 1024 * 1024).map((file) => ({ file, docSubject: '', docNo: '', docDate: '' }))]);
-                    e.target.value = '';
-                  }} />
-              </label>
-            </div>
+            </ul>
           )}
         </div>
       </Section>
