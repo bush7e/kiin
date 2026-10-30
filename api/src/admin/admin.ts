@@ -25,6 +25,7 @@ import {
 } from 'class-validator';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { PrismaService } from '../common/prisma.service';
+import { RISK_CRITERIA } from '../requests/risk';
 
 const ROLE_CODES = Object.values(RoleCode);
 const RISK_LEVELS = Object.values(RiskLevel);
@@ -96,7 +97,7 @@ export class MasterController {
       this.prisma.area.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }),
       this.prisma.controlMeasure.findMany({ where: { isActive: true }, orderBy: { id: 'asc' } }),
     ]);
-    return { departments, visitorTypes, areas, measures };
+    return { departments, visitorTypes, areas, measures, riskCriteria: RISK_CRITERIA };
   }
 }
 

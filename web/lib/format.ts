@@ -35,6 +35,13 @@ export const RISK_STYLE: Record<RiskLevel, string> = {
   HIGH: 'bg-red-50 text-red-700 ring-red-200',
 };
 
+export const RESULT_LABEL = {
+  PASS: 'อนุญาตเข้าพื้นที่ได้',
+  CONDITIONAL: 'อนุญาตแบบมีเงื่อนไข',
+  REJECT: 'ไม่อนุญาต',
+  RETURN: 'ส่งกลับแก้ไข',
+} as const;
+
 export const ROLE_LABEL: Record<RoleCode, string> = {
   REQUESTER: 'ผู้ขออนุญาต',
   SAFETY: 'จป. (ผู้ประเมินความเสี่ยง)',

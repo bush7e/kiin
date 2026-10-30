@@ -33,7 +33,7 @@ const gateRequestInclude = {
   visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, vehiclePlate: true, gateStatus: true } },
   assessments: {
     where: { isCurrent: true },
-    select: { riskLevel: true, measures: { select: { measure: { select: { name: true } } } } },
+    select: { riskLevel: true, result: true, conditions: true, measures: { select: { measure: { select: { name: true } } } } },
   },
 } satisfies Prisma.RequestInclude;
 
@@ -197,6 +197,7 @@ export class GateService {
       areas: r.areas.map((a) => a.area.name),
       riskLevel: r.assessments[0]?.riskLevel ?? null,
       measures: r.assessments[0]?.measures.map((m) => m.measure.name) ?? [],
+      riskConditions: r.assessments[0]?.result === 'CONDITIONAL' ? r.assessments[0].conditions : null,
       visitors: r.visitors,
       denyReason: this.denyReason(r),
     };

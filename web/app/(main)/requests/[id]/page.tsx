@@ -22,8 +22,15 @@ import { use, useState, type ReactNode } from 'react';
 import { Alert, Button, Card, cx, LinkButton, Modal, RiskBadge, Spinner, StatusBadge, Table } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { ACTION_LABEL, fileSize, fmtDate, fmtDateTime, fmtVisitDate, RISK_LABEL, STEP_LABEL } from '@/lib/format';
-import type { Master, RequestDetail, RequestStatus, RiskLevel } from '@/lib/types';
+import { ACTION_LABEL, fileSize, fmtDate, fmtDateTime, fmtVisitDate, RESULT_LABEL, STEP_LABEL } from '@/lib/format';
+import type { AssessmentResult, Master, RequestDetail, RequestStatus } from '@/lib/types';
+
+const RESULT_STYLE: Record<AssessmentResult, string> = {
+  PASS: 'bg-green-50 text-green-700 ring-green-200',
+  CONDITIONAL: 'bg-amber-50 text-amber-700 ring-amber-200',
+  REJECT: 'bg-red-50 text-red-700 ring-red-200',
+  RETURN: 'bg-orange-50 text-orange-700 ring-orange-200',
+};
 
 const GATE_LABEL = { NOT_ARRIVED: 'ยังไม่เข้า', INSIDE: 'อยู่ในพื้นที่', LEFT: 'ออกแล้ว' };
 const GATE_STYLE = { NOT_ARRIVED: 'text-slate-500', INSIDE: 'text-blue-600 font-medium', LEFT: 'text-green-600' };
@@ -32,6 +39,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
   const { id } = use(params);
   const { user, hasRole, refreshTasks } = useAuth();
   const { data: r, error, reload } = useApi<RequestDetail>(`/requests/${id}`);
+  const master = useApi<Master>('/master');
   const [showCancel, setShowCancel] = useState(false);
 
   if (error) return <Alert>{error}</Alert>;
@@ -44,6 +52,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
     ['DRAFT', 'RETURNED', 'PENDING_SAFETY', 'PENDING_APPROVAL', 'PENDING_HR', 'APPROVED'].includes(r.status);
   const hasPasses = ['APPROVED', 'IN_PROGRESS'].includes(r.status) && (isOwner || hasRole('HR'));
   const assessment = r.assessments[0];
+  const criteria = master.data?.riskCriteria;
   const after = () => {
     void reload();
     refreshTasks();
@@ -143,8 +152,29 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
             <Card title="ผลการประเมินความเสี่ยง (จป.)" icon={<ShieldCheck className="h-5 w-5 text-cyan-600" />}>
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 <RiskBadge level={assessment.riskLevel} />
+                <span className={cx('rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset', RESULT_STYLE[assessment.result])}>
+                  {RESULT_LABEL[assessment.result]}
+                </span>
                 <span className="text-slate-500">โดย {assessment.assessor.fullName} · {fmtDateTime(assessment.assessedAt)}</span>
               </div>
+              {assessment.items && assessment.items.length > 0 && (
+                <div className="mt-3">
+                  <Table head={['หัวข้อประเมิน', 'ระดับความเสี่ยง', 'หมายเหตุ']}>
+                    {assessment.items.map((it) => (
+                      <tr key={it.key}>
+                        <td className="px-3 py-2">{criteria?.find((c) => c.key === it.key)?.label ?? it.key}</td>
+                        <td className="px-3 py-2"><RiskBadge level={it.level} /></td>
+                        <td className="px-3 py-2 text-slate-600">{it.note || '-'}</td>
+                      </tr>
+                    ))}
+                  </Table>
+                </div>
+              )}
+              {assessment.conditions && (
+                <div className={cx('mt-3 rounded-lg border p-3 text-sm', assessment.result === 'CONDITIONAL' ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-slate-200 bg-slate-50')}>
+                  <b>{assessment.result === 'CONDITIONAL' ? 'เงื่อนไข: ' : 'หมายเหตุ: '}</b>{assessment.conditions}
+                </div>
+              )}
               {assessment.measures.length > 0 && (
                 <>
                   <h4 className="mb-1 mt-3 text-sm font-medium text-slate-700">มาตรการควบคุม</h4>
@@ -153,13 +183,18 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
                   </ul>
                 </>
               )}
-              {assessment.summary && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm">{assessment.summary}</p>}
+              {assessment.summary && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm"><b>ความเห็น จป.: </b>{assessment.summary}</p>}
             </Card>
           )}
         </div>
 
         <div className="space-y-5">
-          {r.status === 'PENDING_SAFETY' && hasRole('SAFETY') && <AssessPanel r={r} onDone={after} />}
+          {r.status === 'PENDING_SAFETY' && hasRole('SAFETY') && (
+            <Card title="ประเมินความเสี่ยง" icon={<ShieldCheck className="h-5 w-5 text-cyan-600" />} className="ring-2 ring-cyan-200">
+              <p className="mb-3 text-sm text-slate-600">ประเมินความเสี่ยงรายหัวข้อ กำหนดมาตรการ และสรุปผลก่อนส่งให้ผู้จัดการฝ่าย HR</p>
+              <LinkButton href={`/requests/${r.id}/assess`} className="w-full"><ShieldCheck className="h-4 w-4" /> เริ่มประเมินความเสี่ยง</LinkButton>
+            </Card>
+          )}
           {r.status === 'PENDING_HR' && hasRole('HR') && (
             <DecisionPanel
               title="ผู้จัดการฝ่าย HR พิจารณา"
@@ -268,76 +303,6 @@ function SubmitButton({ id, returned, onDone }: { id: number; returned: boolean;
     >
       <Send className="h-4 w-4" /> {returned ? 'ส่งอีกครั้ง' : 'ส่งคำขอ'}
     </Button>
-  );
-}
-
-function AssessPanel({ r, onDone }: { r: RequestDetail; onDone: () => void }) {
-  const master = useApi<Master>('/master');
-  const order: RiskLevel[] = ['LOW', 'MEDIUM', 'HIGH'];
-  const suggested = r.areas.reduce<RiskLevel>(
-    (max, a) => (order.indexOf(a.area.defaultRiskLevel) > order.indexOf(max) ? a.area.defaultRiskLevel : max),
-    'LOW',
-  );
-  const [riskLevel, setRiskLevel] = useState<RiskLevel>(suggested);
-  const [measureIds, setMeasureIds] = useState<number[]>([]);
-  const [summary, setSummary] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  async function send(result: 'PASS' | 'RETURN') {
-    if (result === 'RETURN' && !summary.trim()) return setError('กรุณาระบุเหตุผลที่ส่งกลับ');
-    setBusy(result);
-    setError(null);
-    try {
-      await api(`/requests/${r.id}/assess`, { body: { riskLevel, measureIds, summary, result } });
-      onDone();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  return (
-    <Card title="ประเมินความเสี่ยง" icon={<ShieldCheck className="h-5 w-5 text-cyan-600" />} className="ring-2 ring-cyan-200">
-      <div className="space-y-4">
-        <div>
-          <span className="mb-1.5 block text-sm font-medium text-slate-700">ระดับความเสี่ยง</span>
-          <div className="grid grid-cols-3 gap-2">
-            {order.map((lv) => (
-              <button key={lv} type="button" onClick={() => setRiskLevel(lv)}
-                className={cx('rounded-lg border py-2 text-sm font-medium', riskLevel === lv
-                  ? { LOW: 'border-green-500 bg-green-50 text-green-700', MEDIUM: 'border-amber-500 bg-amber-50 text-amber-700', HIGH: 'border-red-500 bg-red-50 text-red-700' }[lv]
-                  : 'border-slate-200 text-slate-600')}>
-                {RISK_LABEL[lv]}
-              </button>
-            ))}
-          </div>
-          <p className="mt-1 text-xs text-slate-500">ค่าแนะนำจากพื้นที่ที่ขอเข้า: {RISK_LABEL[suggested]}</p>
-        </div>
-        <div>
-          <span className="mb-1.5 block text-sm font-medium text-slate-700">มาตรการควบคุม</span>
-          <div className="space-y-1.5">
-            {master.data?.measures.map((m) => (
-              <label key={m.id} className="flex items-start gap-2 text-sm">
-                <input type="checkbox" className="mt-1" checked={measureIds.includes(m.id)}
-                  onChange={(e) => setMeasureIds((ids) => (e.target.checked ? [...ids, m.id] : ids.filter((x) => x !== m.id)))} />
-                {m.name}
-              </label>
-            ))}
-          </div>
-        </div>
-        <label className="block">
-          <span className="mb-1 block text-sm font-medium text-slate-700">สรุปผล / ความเห็น</span>
-          <textarea className="input min-h-20" value={summary} onChange={(e) => setSummary(e.target.value)} />
-        </label>
-        {error && <Alert>{error}</Alert>}
-        <div className="grid grid-cols-2 gap-2">
-          <Button variant="warning" loading={busy === 'RETURN'} disabled={!!busy} onClick={() => send('RETURN')}><RotateCcw className="h-4 w-4" /> ส่งกลับแก้ไข</Button>
-          <Button variant="success" loading={busy === 'PASS'} disabled={!!busy} onClick={() => send('PASS')}><CheckCircle2 className="h-4 w-4" /> ผ่าน ส่งอนุมัติ</Button>
-        </div>
-      </div>
-    </Card>
   );
 }
 

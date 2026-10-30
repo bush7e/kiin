@@ -186,6 +186,10 @@ async function main() {
           riskLevel: s.area.some((i) => i >= 2 && i <= 4) ? 'HIGH' : 'LOW',
           result: 'PASS',
           summary: 'ปฏิบัติตามมาตรการความปลอดภัยที่กำหนด',
+          items: ['work', 'area', 'tools', 'chemicals', 'environment', 'experience'].map((key) => ({
+            key,
+            level: key === 'area' && s.area.some((i) => i >= 2 && i <= 4) ? 'HIGH' : 'LOW',
+          })),
           assessedAt: created,
           measures: { create: [0, 2, 3].map((i) => ({ measureId: measures[i].id })) },
         },

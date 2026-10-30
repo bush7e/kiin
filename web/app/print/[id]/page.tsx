@@ -4,7 +4,7 @@ import { Printer } from 'lucide-react';
 import { use, type ReactNode } from 'react';
 import { Alert, Button, Spinner } from '@/components/ui';
 import { useApi } from '@/lib/api';
-import { RISK_LABEL } from '@/lib/format';
+import { RESULT_LABEL, RISK_LABEL } from '@/lib/format';
 import type { Master, RequestDetail } from '@/lib/types';
 
 const slashDate = (v?: string | null, dateOnly = false) =>
@@ -92,7 +92,8 @@ export default function PrintFormPage({ params }: { params: Promise<{ id: string
         </div>
 
         {assessment && (
-          <p className="mt-2 pl-2">ผลการประเมินความเสี่ยง: ระดับ<b>{RISK_LABEL[assessment.riskLevel]}</b>
+          <p className="mt-2 pl-2">ผลการประเมินความเสี่ยง: ระดับ<b>{RISK_LABEL[assessment.riskLevel]}</b> · <b>{RESULT_LABEL[assessment.result]}</b>
+            {assessment.result === 'CONDITIONAL' && assessment.conditions && <> · เงื่อนไข: {assessment.conditions}</>}
             {assessment.measures.length > 0 && <> · มาตรการ: {assessment.measures.map((m) => m.measure.name).join(', ')}</>}
           </p>
         )}

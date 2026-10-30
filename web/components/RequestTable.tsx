@@ -3,10 +3,12 @@ import { fmtVisitDate } from '@/lib/format';
 import type { RequestSummary } from '@/lib/types';
 import { Empty, StatusBadge, Table } from './ui';
 
-export function RequestTable({ items, offset = 0, empty = 'ยังไม่มีคำขอ' }: {
+export function RequestTable({ items, offset = 0, empty = 'ยังไม่มีคำขอ', action }: {
   items: RequestSummary[];
   offset?: number;
   empty?: string;
+  /** Override the row button, e.g. to open the assessment page from the จป. queue. */
+  action?: { label: string; href: (r: RequestSummary) => string };
 }) {
   if (!items.length) return <Empty>{empty}</Empty>;
   return (
@@ -26,10 +28,10 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
           </td>
           <td className="px-3 py-2.5 text-right">
             <Link
-              href={`/requests/${r.id}`}
+              href={action ? action.href(r) : `/requests/${r.id}`}
               className="whitespace-nowrap rounded-md border border-brand-100 bg-brand-50 px-3 py-1 text-xs font-medium text-brand-700 hover:bg-brand-100"
             >
-              ดูรายละเอียด
+              {action?.label ?? 'ดูรายละเอียด'}
             </Link>
           </td>
         </tr>

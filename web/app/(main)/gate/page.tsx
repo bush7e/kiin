@@ -29,6 +29,7 @@ interface GateRequest {
   areas: string[];
   riskLevel: RiskLevel | null;
   measures: string[];
+  riskConditions: string | null;
   visitors: Visitor[];
   denyReason: string | null;
 }
@@ -260,6 +261,12 @@ function GateDetail({ r, highlight, canRecord, gateName, method, onDone }: {
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
           <div className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-amber-800"><ShieldAlert className="h-4 w-4" /> มาตรการที่ต้องแจ้งผู้เข้าพื้นที่</div>
           <ul className="list-inside list-disc text-sm text-amber-900">{r.measures.map((m) => <li key={m}>{m}</li>)}</ul>
+        </div>
+      )}
+
+      {r.riskConditions && (
+        <div className="rounded-lg border border-orange-300 bg-orange-50 p-3 text-sm text-orange-900">
+          <b>อนุญาตแบบมีเงื่อนไข (จป.): </b>{r.riskConditions}
         </div>
       )}
 

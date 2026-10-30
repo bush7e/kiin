@@ -14,6 +14,7 @@ import { parseDateOnly, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
 import { NotificationsService } from '../notifications/notifications';
 import { ApproveDto, AssessDto, HrReviewDto } from './dto';
+import { overallRisk, RISK_CRITERIA } from './risk';
 
 interface Transition {
   to: RequestStatus;
@@ -43,44 +44,86 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
-  /** ขั้นที่ 2: จป. ประเมินความเสี่ยง → ส่งต่อผู้จัดการฝ่ายบริหารทรัพยากรบุคคล */
+  /** ขั้นที่ 2: จป. ประเมินความเสี่ยงรายหัวข้อ → ส่งต่อผู้จัดการฝ่ายบริหารทรัพยากรบุคคล (หรือบันทึกฉบับร่าง) */
   async assess(user: AuthUser, id: number, dto: AssessDto) {
     const req = await this.load(id, 'PENDING_SAFETY');
-    if (dto.result === 'RETURN' && !dto.summary?.trim()) {
-      throw new BadRequestException('กรุณาระบุเหตุผลที่ส่งกลับแก้ไข');
+    const riskLevel = overallRisk(dto.items);
+    const data = {
+      requestId: id,
+      assessorId: user.id,
+      riskLevel,
+      items: dto.items.map((i) => ({ key: i.key, level: i.level, note: i.note?.trim() || undefined })),
+      summary: dto.summary?.trim() || null,
+      conditions: dto.conditions?.trim() || null,
+    };
+
+    if (dto.draft) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.riskAssessment.deleteMany({ where: { requestId: id, isDraft: true } });
+        await tx.riskAssessment.create({
+          data: {
+            ...data,
+            result: dto.result ?? 'PASS',
+            isDraft: true,
+            isCurrent: false,
+            measures: { create: dto.measureIds.map((measureId) => ({ measureId })) },
+          },
+        });
+      });
+      return;
     }
 
+    if (!dto.result) throw new BadRequestException('กรุณาเลือกผลการประเมิน');
+    const missing = RISK_CRITERIA.filter((c) => !dto.items.some((i) => i.key === c.key));
+    if (missing.length && dto.result !== 'RETURN') {
+      throw new BadRequestException(`กรุณาประเมินให้ครบทุกหัวข้อ (ยังขาด: ${missing.map((c) => c.label).join(', ')})`);
+    }
+    if (dto.result === 'CONDITIONAL' && !data.conditions) throw new BadRequestException('กรุณาระบุเงื่อนไขในหมายเหตุเพิ่มเติม');
+    if ((dto.result === 'REJECT' || dto.result === 'RETURN') && !data.conditions && !data.summary) {
+      throw new BadRequestException('กรุณาระบุเหตุผล');
+    }
+
+    const result = dto.result;
+    const allowed = result === 'PASS' || result === 'CONDITIONAL';
+    const reason = [data.summary, data.conditions && `${result === 'CONDITIONAL' ? 'เงื่อนไข' : 'หมายเหตุ'}: ${data.conditions}`]
+      .filter(Boolean)
+      .join('\n');
+
     await this.prisma.$transaction(async (tx) => {
+      await tx.riskAssessment.deleteMany({ where: { requestId: id, isDraft: true } });
       await tx.riskAssessment.updateMany({ where: { requestId: id }, data: { isCurrent: false } });
       await tx.riskAssessment.create({
-        data: {
-          requestId: id,
-          assessorId: user.id,
-          riskLevel: dto.riskLevel,
-          summary: dto.summary?.trim() || null,
-          result: dto.result,
-          measures: { create: dto.measureIds.map((measureId) => ({ measureId })) },
-        },
+        data: { ...data, result, measures: { create: dto.measureIds.map((measureId) => ({ measureId })) } },
       });
       await this.transition(tx, req, {
-        to: dto.result === 'PASS' ? 'PENDING_HR' : 'RETURNED',
+        to: allowed ? 'PENDING_HR' : result === 'REJECT' ? 'REJECTED' : 'RETURNED',
         step: 'SAFETY',
-        action: dto.result === 'PASS' ? 'PASS' : 'RETURN',
+        action: allowed ? 'PASS' : result,
         actorId: user.id,
-        comment: dto.summary,
+        comment: reason,
       });
     });
 
-    if (dto.result === 'PASS') {
+    if (allowed) {
       await this.notify.toRole('HR', {
         requestId: id,
         type: 'NEED_HR',
         title: `คำขอ ${req.requestNo} รอผู้จัดการฝ่าย HR อนุมัติ`,
-        message: `ผ่านการประเมินความเสี่ยง (ระดับ${RISK_TH[dto.riskLevel]})`,
+        message: `จป. ${result === 'CONDITIONAL' ? 'อนุญาตแบบมีเงื่อนไข' : 'อนุญาต'} (ความเสี่ยง${RISK_TH[riskLevel]})`,
       });
+    } else if (result === 'REJECT') {
+      await this.notifyRejected(req, 'จป.', reason);
     } else {
-      await this.notifyReturned(req, 'จป.', dto.summary);
+      await this.notifyReturned(req, 'จป.', reason);
     }
+  }
+
+  /** The จป.'s unsent draft for this request, if any. */
+  draft(id: number) {
+    return this.prisma.riskAssessment.findFirst({
+      where: { requestId: id, isDraft: true },
+      include: { measures: true },
+    });
   }
 
   /** ขั้นที่ 3: ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล อนุมัติ / ไม่อนุมัติ → ส่งต่อหัวหน้าฝ่ายของผู้ยื่นคำขอ */

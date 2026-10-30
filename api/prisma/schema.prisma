@@ -62,8 +62,10 @@ enum ActionType {
 }
 
 enum AssessmentResult {
-  PASS
-  RETURN
+  PASS // อนุญาตเข้าพื้นที่ได้
+  CONDITIONAL // อนุญาตแบบมีเงื่อนไข
+  REJECT // ไม่อนุญาต
+  RETURN // ส่งกลับให้ผู้ยื่นแก้ไข
 }
 
 enum GateStatus {
@@ -324,7 +326,13 @@ model RiskAssessment {
   assessor   User                    @relation(fields: [assessorId], references: [id])
   riskLevel  RiskLevel
   summary    String?
+  /// [{ key, level, note }] one per risk criterion; see RISK_CRITERIA in the API
+  items      Json?
+  /// เงื่อนไข / หมายเหตุเพิ่มเติม shown to HR, approver, guard and on the pass
+  conditions String?
   result     AssessmentResult
+  /// Saved with "บันทึกฉบับร่าง"; never current, replaced on submit
+  isDraft    Boolean                 @default(false)
   isCurrent  Boolean                 @default(true)
   assessedAt DateTime                @default(now())
   measures   RiskAssessmentMeasure[]

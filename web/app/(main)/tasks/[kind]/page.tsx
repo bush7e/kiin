@@ -49,7 +49,9 @@ export default function TasksPage({ params }: { params: Promise<{ kind: string }
         </div>
         {error && <Alert>{error}</Alert>}
         {loading && !data ? <Spinner /> : data && (
-          <RequestTable items={data.items} empty={tab === 'todo' ? 'ไม่มีรายการรอดำเนินการ 🎉' : 'ยังไม่มีรายการ'} />
+          <RequestTable items={data.items}
+            action={kind === 'assess' && tab === 'todo' ? { label: 'ประเมินความเสี่ยง', href: (r) => `/requests/${r.id}/assess` } : undefined}
+            empty={tab === 'todo' ? 'ไม่มีรายการรอดำเนินการ 🎉' : 'ยังไม่มีรายการ'} />
         )}
       </Card>
     </>

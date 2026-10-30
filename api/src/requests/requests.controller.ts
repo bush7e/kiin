@@ -95,6 +95,12 @@ export class RequestsController {
     res.sendFile(att.absolutePath);
   }
 
+  @Get(':id/assessment-draft')
+  @Roles('SAFETY')
+  assessmentDraft(@Param('id', ParseIntPipe) id: number) {
+    return this.workflow.draft(id);
+  }
+
   @Post(':id/assess')
   @Roles('SAFETY')
   @HttpCode(204)

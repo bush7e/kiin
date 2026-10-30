@@ -12,6 +12,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import { RISK_CRITERIA, RiskCriterionKey } from './risk';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -61,11 +62,22 @@ export class AttachmentMetaDto {
   @IsOptional() @Matches(DATE) docDate?: string;
 }
 
+export class RiskItemDto {
+  @IsIn(RISK_CRITERIA.map((c) => c.key)) key: RiskCriterionKey;
+  @IsIn(['LOW', 'MEDIUM', 'HIGH']) level: 'LOW' | 'MEDIUM' | 'HIGH';
+  @IsOptional() @IsString() @MaxLength(500) note?: string;
+}
+
 export class AssessDto {
-  @IsIn(['LOW', 'MEDIUM', 'HIGH']) riskLevel: 'LOW' | 'MEDIUM' | 'HIGH';
+  @IsArray() @ValidateNested({ each: true }) @Type(() => RiskItemDto) items: RiskItemDto[];
   @IsArray() @IsInt({ each: true }) measureIds: number[];
+  /** ข้อสรุป / ความเห็นของ จป. */
   @IsOptional() @IsString() @MaxLength(2000) summary?: string;
-  @IsIn(['PASS', 'RETURN']) result: 'PASS' | 'RETURN';
+  /** หมายเหตุเพิ่มเติม / เงื่อนไข */
+  @IsOptional() @IsString() @MaxLength(2000) conditions?: string;
+  /** Required unless saving a draft. */
+  @IsOptional() @IsIn(['PASS', 'CONDITIONAL', 'REJECT', 'RETURN']) result?: 'PASS' | 'CONDITIONAL' | 'REJECT' | 'RETURN';
+  @IsOptional() @IsBoolean() draft?: boolean;
 }
 
 export class ApproveDto {

@@ -34,6 +34,15 @@ export interface Master {
   visitorTypes: (Named & { requiresOtherText: boolean })[];
   areas: (Named & { defaultRiskLevel: RiskLevel })[];
   measures: Named[];
+  riskCriteria: { key: string; label: string }[];
+}
+
+export type AssessmentResult = 'PASS' | 'CONDITIONAL' | 'REJECT' | 'RETURN';
+
+export interface RiskItem {
+  key: string;
+  level: RiskLevel;
+  note?: string;
 }
 
 export interface Visitor {
@@ -99,7 +108,9 @@ export interface RequestDetail extends RequestSummary {
     id: number;
     riskLevel: RiskLevel;
     summary: string | null;
-    result: 'PASS' | 'RETURN';
+    conditions: string | null;
+    items: RiskItem[] | null;
+    result: AssessmentResult;
     assessedAt: string;
     assessor: Person;
     measures: { measure: Named }[];
