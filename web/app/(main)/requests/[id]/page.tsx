@@ -69,7 +69,8 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
             {assessment && <RiskBadge level={assessment.riskLevel} />}
           </div>
           <p className="text-sm text-slate-500">
-            สร้างโดย {r.requester.fullName} {r.department && `· ${r.department.name}`} · {fmtDateTime(r.createdAt)}
+            พนักงานผู้พาเข้า <b className="text-slate-700">{r.requester.fullName}</b> {r.department && `· ${r.department.name}`}
+            {r.requester.phone && ` · โทร ${r.requester.phone}`} · สร้างเมื่อ {fmtDateTime(r.createdAt)}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -289,10 +290,15 @@ function SubmitButton({ id, returned, onDone }: { id: number; returned: boolean;
     <Button
       loading={loading}
       onClick={async () => {
-        if (!confirm(returned ? 'ส่งคำขออีกครั้ง?' : 'ยืนยันส่งคำขอ? หลังส่งแล้วจะแก้ไขไม่ได้จนกว่าจะถูกส่งกลับ')) return;
+        const ok = confirm(
+          `${returned ? 'ส่งคำขออีกครั้ง' : 'ยืนยันส่งคำขอ'}
+
+ข้าพเจ้าเป็นผู้พาบุคคลภายนอกตามรายชื่อเข้าพื้นที่ รับรองว่าข้อมูลเป็นความจริง และจะดูแลให้ปฏิบัติตามระเบียบของบริษัทตลอดเวลา`,
+        );
+        if (!ok) return;
         setLoading(true);
         try {
-          await api(`/requests/${id}/submit`, { method: 'POST' });
+          await api(`/requests/${id}/submit`, { body: { hostConfirmed: true } });
           onDone();
         } catch (e) {
           alert((e as Error).message);

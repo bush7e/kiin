@@ -45,6 +45,7 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
                 <div className="mt-2">วันที่: <b>{fmtVisitDate(r)}</b></div>
                 <div>เวลา: <b>{r.timeFrom} – {r.timeTo} น.</b></div>
                 {v.vehiclePlate && <div>ทะเบียน: {v.vehiclePlate}</div>}
+                <div>ผู้พาเข้า: {r.requester.fullName}{r.requester.phone && ` (${r.requester.phone})`}</div>
                 <div className="mt-1 text-xs text-slate-500">เลขที่ {r.requestNo}{risk && ` · ความเสี่ยง${RISK_LABEL[risk]}`}</div>
               </div>
             </div>

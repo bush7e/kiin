@@ -246,7 +246,10 @@ function GateDetail({ r, highlight, canRecord, gateName, method, onDone }: {
 
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
         <div><dt className="text-xs text-slate-500">บริษัท / หน่วยงาน</dt><dd>{r.applicantOrg} ({r.visitorType})</dd></div>
-        <div><dt className="text-xs text-slate-500">ผู้ประสานงานภายใน</dt><dd>{r.host.fullName} {r.host.phone && `· ${r.host.phone}`}{r.department && ` · ${r.department}`}</dd></div>
+        <div className="rounded-lg bg-brand-50 px-3 py-2">
+          <dt className="text-xs font-medium text-brand-700">พนักงานผู้พาเข้า (ติดต่อได้ที่)</dt>
+          <dd className="font-semibold text-navy-800">{r.host.fullName}{r.host.phone && ` · โทร ${r.host.phone}`}{r.department && <span className="font-normal text-slate-600"> · {r.department}</span>}</dd>
+        </div>
         <div><dt className="text-xs text-slate-500">วัตถุประสงค์</dt><dd>{r.purpose}</dd></div>
         <div><dt className="text-xs text-slate-500">พื้นที่ที่อนุญาต</dt><dd>{r.areas.join(', ')}</dd></div>
       </dl>

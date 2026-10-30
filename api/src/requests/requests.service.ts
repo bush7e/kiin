@@ -132,7 +132,9 @@ export class RequestsService {
     });
   }
 
-  async submit(user: AuthUser, id: number) {
+  /** Only an employee can bring outsiders in; submitting records them as the responsible host. */
+  async submit(user: AuthUser, id: number, hostConfirmed: boolean) {
+    if (!hostConfirmed) throw new BadRequestException('กรุณารับรองว่าคุณเป็นผู้พาบุคคลภายนอกเข้าพื้นที่');
     const req = await this.ownedEditable(user, id);
     if (req.visitDateFrom.toISOString().slice(0, 10) < todayBkk()) {
       throw new BadRequestException('วันที่เข้าพื้นที่ผ่านไปแล้ว กรุณาแก้ไขวันที่ก่อนส่ง');
@@ -151,6 +153,7 @@ export class RequestsService {
           fromStatus: req.status,
           toStatus: 'PENDING_SAFETY',
           actorId: user.id,
+          comment: `${user.fullName} รับรองเป็นผู้พาเข้าและรับผิดชอบบุคคลภายนอก`,
         },
       }),
     ]);

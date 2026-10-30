@@ -51,6 +51,11 @@ export class RequestDto {
   visitors: VisitorDto[];
 }
 
+export class SubmitDto {
+  /** พนักงานรับรองว่าเป็นผู้พาบุคคลภายนอกเข้าพื้นที่ */
+  @IsOptional() @IsBoolean() hostConfirmed?: boolean;
+}
+
 export class CancelDto {
   @IsString() @MinLength(1, { message: 'กรุณาระบุเหตุผล' }) reason: string;
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { Paperclip, Plus, Save, Send, Trash2 } from 'lucide-react';
+import { Paperclip, Plus, Save, Send, Trash2, UserCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, useApi } from '@/lib/api';
@@ -41,10 +41,11 @@ function Section({ no, title, children }: { no: number; title: string; children:
 
 export function RequestForm({ existing }: { existing?: RequestDetail }) {
   const router = useRouter();
-  const { refreshTasks } = useAuth();
+  const { user, refreshTasks } = useAuth();
   const master = useApi<Master>('/master');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<'draft' | 'submit' | null>(null);
+  const [hostConfirmed, setHostConfirmed] = useState(false);
 
   const [f, setF] = useState(() => ({
     applicantName: existing?.applicantName ?? '',
@@ -72,7 +73,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   const [pending, setPending] = useState<PendingFile[]>([]);
 
   // A message from the last submit attempt is stale once the user edits the form.
-  useEffect(() => setError(null), [f, areaIds, visitors, pending]);
+  useEffect(() => setError(null), [f, areaIds, visitors, pending, hostConfirmed]);
 
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
   const setVisitor = (i: number, k: keyof VisitorRow, v: string) =>
@@ -85,6 +86,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
     e.preventDefault();
     setError(null);
     if (!f.visitorTypeId) return setError('กรุณาเลือกประเภทบุคคลภายนอก (ส่วนที่ 3)');
+    if (mode === 'submit' && !hostConfirmed) return setError('กรุณาติ๊กรับรองว่าคุณเป็นผู้พาบุคคลภายนอกเข้าพื้นที่ (ด้านล่าง)');
     if (mode === 'submit' && !areaIds.length) return setError('กรุณาเลือกพื้นที่ที่จะเข้าอย่างน้อย 1 พื้นที่');
     if (mode === 'submit' && f.hasAttachment && !attachments.length && !pending.length) {
       return setError('ระบุว่ามีเอกสารแนบ กรุณาแนบไฟล์');
@@ -106,7 +108,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
         if (p.docDate) fd.append('docDate', p.docDate);
         await api(`/requests/${saved.id}/attachments`, { body: fd });
       }
-      if (mode === 'submit') await api(`/requests/${saved.id}/submit`, { method: 'POST' });
+      if (mode === 'submit') await api(`/requests/${saved.id}/submit`, { body: { hostConfirmed: true } });
       refreshTasks();
       router.push(`/requests/${saved.id}`);
     } catch (err) {
@@ -127,6 +129,22 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
 
   return (
     <form onSubmit={(e) => save(e, 'submit')} className="space-y-5">
+      <div className="flex flex-wrap items-center gap-4 rounded-xl border border-brand-100 bg-brand-50 px-5 py-4">
+        <UserCheck className="h-8 w-8 shrink-0 text-brand-600" />
+        <div className="min-w-0 flex-1">
+          <div className="text-xs font-medium text-brand-700">พนักงานผู้พาเข้า (ผู้รับผิดชอบบุคคลภายนอก)</div>
+          <div className="font-semibold text-navy-800">
+            {user.fullName}
+            {user.position && <span className="font-normal text-slate-600"> · {user.position}</span>}
+            {user.department && <span className="font-normal text-slate-600"> · {user.department.name}</span>}
+            {user.phone && <span className="font-normal text-slate-600"> · โทร {user.phone}</span>}
+          </div>
+        </div>
+        <p className="w-full text-sm text-slate-600 md:w-auto md:max-w-md">
+          บุคคลภายนอกเข้าพื้นที่ได้เฉพาะเมื่อมีพนักงานของบริษัทเป็นผู้พาเข้า ผู้ยื่นคำขอนี้จะถูกบันทึกเป็นผู้พาเข้าและผู้ติดต่อของ รปภ.
+        </p>
+      </div>
+
       <Section no={1} title="ข้อมูลทั่วไป สำหรับผู้ขออนุญาต / บุคคลภายนอก">
         <div className="grid gap-4 md:grid-cols-4">
           <Field label="วันที่เข้าพื้นที่" required>
@@ -142,7 +160,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
           <Field label="เวลาสิ้นสุด" required>
             <input type="time" className="input" value={f.timeTo} onChange={(e) => set('timeTo', e.target.value)} required />
           </Field>
-          <Field label="ชื่อผู้ขออนุญาต (หัวหน้าคณะ)" required className="md:col-span-2">
+          <Field label="ชื่อผู้ขออนุญาต (หัวหน้าคณะบุคคลภายนอก)" required className="md:col-span-2">
             <input className="input" value={f.applicantName} onChange={(e) => set('applicantName', e.target.value)} required />
           </Field>
           <Field label="ชื่อหน่วยงาน / บริษัท" required className="md:col-span-2">
@@ -286,6 +304,14 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
           ))}
         </div>
       </Section>
+
+      <label className={cx('flex cursor-pointer items-start gap-3 rounded-xl border-2 bg-white p-4 text-sm', hostConfirmed ? 'border-leaf-500' : 'border-amber-300')}>
+        <input type="checkbox" className="mt-0.5 h-5 w-5 accent-green-600" checked={hostConfirmed} onChange={(e) => setHostConfirmed(e.target.checked)} />
+        <span>
+          <b>ข้าพเจ้า {user.fullName} เป็นผู้พาบุคคลภายนอกตามรายชื่อข้างต้นเข้าพื้นที่</b> รับรองว่าข้อมูลเป็นความจริง
+          และจะดูแลให้ปฏิบัติตามระเบียบและมาตรการความปลอดภัยของบริษัทตลอดเวลาที่อยู่ในพื้นที่
+        </span>
+      </label>
 
       {error && <Alert>{error}</Alert>}
 

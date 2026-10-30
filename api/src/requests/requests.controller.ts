@@ -17,7 +17,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { uploadOptions } from '../common/files';
-import { ApproveDto, AssessDto, AttachmentMetaDto, CancelDto, HrReviewDto, ListQuery, RequestDto } from './dto';
+import { ApproveDto, AssessDto, AttachmentMetaDto, CancelDto, HrReviewDto, ListQuery, RequestDto, SubmitDto } from './dto';
 import { RequestsService } from './requests.service';
 import { WorkflowService } from './workflow.service';
 
@@ -51,8 +51,8 @@ export class RequestsController {
 
   @Post(':id/submit')
   @HttpCode(204)
-  submit(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
-    return this.requests.submit(user, id);
+  submit(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: SubmitDto) {
+    return this.requests.submit(user, id, dto.hostConfirmed === true);
   }
 
   @Post(':id/cancel')

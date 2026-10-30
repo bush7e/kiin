@@ -51,7 +51,7 @@ export default function PrintFormPage({ params }: { params: Promise<{ id: string
           <p>วันที่ขอเข้าพื้นที่ <Line>{slashDate(r.visitDateFrom, true)}{r.visitDateTo !== r.visitDateFrom && ` ถึง ${slashDate(r.visitDateTo, true)}`}</Line> เวลา <Line>{r.timeFrom} – {r.timeTo} น.</Line></p>
           <p>ชื่อผู้ขออนุญาต <Line>{r.applicantName}</Line> ชื่อหน่วยงาน <Line>{r.applicantOrg}</Line></p>
           <p>ที่อยู่ <Line>{r.applicantAddress}</Line> เบอร์ติดต่อ <Line>{r.applicantPhone}</Line></p>
-          <p>จำนวนผู้เข้าพื้นที่ : <Line>{r.visitorCount}</Line> คน</p>
+          <p>จำนวนผู้เข้าพื้นที่ : <Line>{r.visitorCount}</Line> คน พนักงานผู้พาเข้า (ผู้รับผิดชอบ) <Line>{r.requester.fullName}{r.department && ` ${r.department.name}`}{r.requester.phone && ` โทร ${r.requester.phone}`}</Line></p>
         </div>
         <table className="mt-2 w-full border-collapse text-center">
           <thead>
