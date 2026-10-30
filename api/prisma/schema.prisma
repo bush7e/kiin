@@ -1,0 +1,442 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Enums ----------
+
+enum RoleCode {
+  REQUESTER // ผู้ขออนุญาต
+  SAFETY // จป. ผู้ประเมินความเสี่ยง
+  APPROVER // ผู้อนุมัติ
+  HR // ฝ่ายบริหารทรัพยากรมนุษย์
+  SECURITY // รปภ.
+  ADMIN // ผู้ดูแลระบบ
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum RequestStatus {
+  DRAFT
+  PENDING_SAFETY
+  PENDING_APPROVAL
+  PENDING_HR
+  APPROVED
+  IN_PROGRESS
+  COMPLETED
+  RETURNED
+  REJECTED
+  CANCELLED
+  EXPIRED
+}
+
+enum WorkflowStep {
+  REQUESTER
+  SAFETY
+  APPROVER
+  HR
+  SYSTEM
+}
+
+enum ActionType {
+  CREATE
+  SUBMIT
+  RESUBMIT
+  PASS
+  APPROVE
+  REJECT
+  RETURN
+  ACKNOWLEDGE
+  CANCEL
+  ENTER
+  EXPIRE
+  COMPLETE
+}
+
+enum AssessmentResult {
+  PASS
+  RETURN
+}
+
+enum GateStatus {
+  NOT_ARRIVED
+  INSIDE
+  LEFT
+}
+
+enum GateDirection {
+  IN
+  OUT
+}
+
+enum GateMethod {
+  QR
+  MANUAL
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  LINE
+}
+
+enum NewsCategory {
+  ANNOUNCE
+  GUIDELINE
+  WARNING
+}
+
+enum DocumentCategory {
+  FORM
+  MANUAL
+  PROCEDURE
+}
+
+// ---------- Users & roles ----------
+
+model Department {
+  id        Int       @id @default(autoincrement())
+  code      String    @unique
+  name      String
+  isActive  Boolean   @default(true)
+  users     User[]
+  requests  Request[]
+  rules     ApprovalRule[]
+
+  @@map("departments")
+}
+
+model User {
+  id           Int          @id @default(autoincrement())
+  employeeCode String       @unique
+  username     String       @unique
+  passwordHash String?
+  fullName     String
+  position     String?
+  departmentId Int?
+  department   Department?  @relation(fields: [departmentId], references: [id])
+  email        String?
+  phone        String?
+  lineUserId   String?
+  isActive     Boolean      @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  roles             UserRole[]
+  requests          Request[]          @relation("Requester")
+  approvingRequests Request[]          @relation("Approver")
+  assessments       RiskAssessment[]
+  actions           RequestAction[]
+  gateLogs          GateLog[]
+  notifications     Notification[]
+  approvalRules     ApprovalRule[]
+  attachments       RequestAttachment[]
+  news              News[]
+
+  @@map("users")
+}
+
+model UserRole {
+  userId Int
+  role   RoleCode
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, role])
+  @@map("user_roles")
+}
+
+// ---------- Master data ----------
+
+model VisitorType {
+  id                Int       @id @default(autoincrement())
+  name              String
+  requiresOtherText Boolean   @default(false)
+  sortOrder         Int       @default(0)
+  isActive          Boolean   @default(true)
+  requests          Request[]
+
+  @@map("visitor_types")
+}
+
+model Area {
+  id               Int           @id @default(autoincrement())
+  name             String
+  defaultRiskLevel RiskLevel     @default(LOW)
+  isActive         Boolean       @default(true)
+  requests         RequestArea[]
+
+  @@map("areas")
+}
+
+model ControlMeasure {
+  id          Int                      @id @default(autoincrement())
+  name        String
+  isActive    Boolean                  @default(true)
+  assessments RiskAssessmentMeasure[]
+
+  @@map("control_measures")
+}
+
+model ApprovalRule {
+  id             Int         @id @default(autoincrement())
+  departmentId   Int?
+  department     Department? @relation(fields: [departmentId], references: [id])
+  riskLevel      RiskLevel?
+  approverUserId Int
+  approver       User        @relation(fields: [approverUserId], references: [id])
+  priority       Int         @default(0)
+
+  @@map("approval_rules")
+}
+
+model SystemSetting {
+  key   String @id
+  value String
+
+  @@map("system_settings")
+}
+
+// ---------- Requests (FM-51110-60) ----------
+
+model Request {
+  id               Int           @id @default(autoincrement())
+  requestNo        String        @unique
+  requesterId      Int
+  requester        User          @relation("Requester", fields: [requesterId], references: [id])
+  departmentId     Int?
+  department       Department?   @relation(fields: [departmentId], references: [id])
+
+  // ส่วนที่ 1
+  applicantName    String
+  applicantOrg     String
+  applicantAddress String?
+  applicantPhone   String?
+  visitDateFrom    DateTime      @db.Date
+  visitDateTo      DateTime      @db.Date
+  timeFrom         String // HH:mm
+  timeTo           String // HH:mm
+  visitorCount     Int           @default(0)
+  hasAttachment    Boolean       @default(false)
+
+  // ส่วนที่ 2
+  purpose          String
+  photoRequested   Boolean       @default(false)
+  photoReason      String?
+
+  // ส่วนที่ 3
+  visitorTypeId    Int
+  visitorType      VisitorType   @relation(fields: [visitorTypeId], references: [id])
+  visitorTypeOther String?
+
+  // Workflow
+  status           RequestStatus @default(DRAFT)
+  approverId       Int?
+  approver         User?         @relation("Approver", fields: [approverId], references: [id])
+  submittedAt      DateTime?
+  approvedAt       DateTime?
+  cancelReason     String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  visitors      RequestVisitor[]
+  areas         RequestArea[]
+  attachments   RequestAttachment[]
+  assessments   RiskAssessment[]
+  actions       RequestAction[]
+  gateLogs      GateLog[]
+  notifications Notification[]
+
+  @@index([status, visitDateFrom])
+  @@index([requesterId, createdAt])
+  @@index([approverId, status])
+  @@map("requests")
+}
+
+model RequestVisitor {
+  id           Int        @id @default(autoincrement())
+  requestId    Int
+  request      Request    @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  seq          Int
+  fullName     String
+  position     String?
+  vehiclePlate String?
+  qrToken      String?    @unique
+  gateStatus   GateStatus @default(NOT_ARRIVED)
+  gateLogs     GateLog[]
+
+  @@index([vehiclePlate])
+  @@index([fullName])
+  @@index([gateStatus])
+  @@map("request_visitors")
+}
+
+model RequestArea {
+  requestId Int
+  areaId    Int
+  request   Request @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  area      Area    @relation(fields: [areaId], references: [id])
+
+  @@id([requestId, areaId])
+  @@map("request_areas")
+}
+
+model RequestAttachment {
+  id         Int       @id @default(autoincrement())
+  requestId  Int
+  request    Request   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  docSubject String?
+  docNo      String?
+  docDate    DateTime? @db.Date
+  fileName   String
+  filePath   String
+  mimeType   String
+  fileSize   Int
+  uploadedBy Int
+  uploader   User      @relation(fields: [uploadedBy], references: [id])
+  uploadedAt DateTime  @default(now())
+
+  @@map("request_attachments")
+}
+
+model RequestNoSequence {
+  yearBe Int @id
+  lastNo Int @default(0)
+
+  @@map("request_no_sequences")
+}
+
+// ---------- Workflow ----------
+
+model RiskAssessment {
+  id         Int                     @id @default(autoincrement())
+  requestId  Int
+  request    Request                 @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  assessorId Int
+  assessor   User                    @relation(fields: [assessorId], references: [id])
+  riskLevel  RiskLevel
+  summary    String?
+  result     AssessmentResult
+  isCurrent  Boolean                 @default(true)
+  assessedAt DateTime                @default(now())
+  measures   RiskAssessmentMeasure[]
+
+  @@map("risk_assessments")
+}
+
+model RiskAssessmentMeasure {
+  assessmentId Int
+  measureId    Int
+  note         String?
+  assessment   RiskAssessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  measure      ControlMeasure @relation(fields: [measureId], references: [id])
+
+  @@id([assessmentId, measureId])
+  @@map("risk_assessment_measures")
+}
+
+model RequestAction {
+  id         Int           @id @default(autoincrement())
+  requestId  Int
+  request    Request       @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  step       WorkflowStep
+  action     ActionType
+  fromStatus RequestStatus?
+  toStatus   RequestStatus
+  actorId    Int?
+  actor      User?         @relation(fields: [actorId], references: [id])
+  comment    String?
+  createdAt  DateTime      @default(now())
+
+  @@index([requestId, createdAt])
+  @@map("request_actions")
+}
+
+// ---------- Gate, notifications, content ----------
+
+model GateLog {
+  id                  Int            @id @default(autoincrement())
+  requestId           Int
+  request             Request        @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  visitorId           Int
+  visitor             RequestVisitor @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  direction           GateDirection
+  loggedAt            DateTime       @default(now())
+  guardId             Int
+  guard               User           @relation(fields: [guardId], references: [id])
+  gateName            String?
+  vehiclePlateChecked String?
+  method              GateMethod
+  note                String?
+
+  @@index([loggedAt])
+  @@map("gate_logs")
+}
+
+model Notification {
+  id        Int                 @id @default(autoincrement())
+  userId    Int
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  requestId Int?
+  request   Request?            @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  message   String
+  channel   NotificationChannel @default(IN_APP)
+  isRead    Boolean             @default(false)
+  sentAt    DateTime            @default(now())
+  readAt    DateTime?
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model News {
+  id          Int          @id @default(autoincrement())
+  title       String
+  body        String?
+  category    NewsCategory @default(ANNOUNCE)
+  publishedAt DateTime     @default(now()) @db.Date
+  createdBy   Int
+  author      User         @relation(fields: [createdBy], references: [id])
+  isActive    Boolean      @default(true)
+
+  @@map("news")
+}
+
+model Document {
+  id        Int              @id @default(autoincrement())
+  title     String
+  docCode   String?
+  revision  String?
+  fileName  String
+  filePath  String
+  mimeType  String
+  category  DocumentCategory @default(FORM)
+  isActive  Boolean          @default(true)
+  createdAt DateTime         @default(now())
+
+  @@map("documents")
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  entity    String
+  entityId  String?
+  action    String
+  oldData   Json?
+  newData   Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  @@map("audit_logs")
+}

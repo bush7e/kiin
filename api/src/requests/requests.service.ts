@@ -1,0 +1,285 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, RequestStatus } from '@prisma/client';
+import { unlink } from 'node:fs/promises';
+import { AuthUser, hasRole } from '../common/auth';
+import { parseDateOnly, todayBkk, yearBe } from '../common/dates';
+import { originalName, storedPath } from '../common/files';
+import { PrismaService } from '../common/prisma.service';
+import { NotificationsService } from '../notifications/notifications';
+import { AttachmentMetaDto, ListQuery, RequestDto } from './dto';
+
+const EDITABLE: RequestStatus[] = ['DRAFT', 'RETURNED'];
+const CANCELLABLE: RequestStatus[] = ['DRAFT', 'RETURNED', 'PENDING_SAFETY', 'PENDING_APPROVAL', 'PENDING_HR', 'APPROVED'];
+const PAGE_SIZE = 20;
+
+export const requestDetailInclude = {
+  requester: { select: { id: true, fullName: true, position: true, phone: true, email: true } },
+  department: true,
+  approver: { select: { id: true, fullName: true, position: true } },
+  visitorType: true,
+  areas: { include: { area: true } },
+  visitors: { orderBy: { seq: 'asc' } },
+  attachments: { orderBy: { uploadedAt: 'asc' } },
+  assessments: {
+    where: { isCurrent: true },
+    include: { assessor: { select: { id: true, fullName: true, position: true } }, measures: { include: { measure: true } } },
+  },
+  actions: {
+    orderBy: { createdAt: 'asc' },
+    include: { actor: { select: { id: true, fullName: true, position: true } } },
+  },
+} satisfies Prisma.RequestInclude;
+
+export const requestListInclude = {
+  requester: { select: { id: true, fullName: true } },
+  department: { select: { id: true, name: true } },
+  visitorType: { select: { id: true, name: true } },
+} satisfies Prisma.RequestInclude;
+
+@Injectable()
+export class RequestsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notify: NotificationsService,
+  ) {}
+
+  /** Staff who review requests may see every request; everyone else only their own. */
+  canViewAll(user: AuthUser) {
+    return hasRole(user, 'SAFETY', 'APPROVER', 'HR');
+  }
+
+  async list(user: AuthUser, q: ListQuery) {
+    const mineOnly = q.scope === 'mine' || !this.canViewAll(user);
+    const where: Prisma.RequestWhereInput = {
+      ...(mineOnly && { requesterId: user.id }),
+      ...(q.status && { status: { in: q.status.split(',') as RequestStatus[] } }),
+      ...(!mineOnly && !q.status && { status: { not: 'DRAFT' } }),
+      ...(q.approver === 'me' && !user.roles.includes('ADMIN') && { AND: [{ OR: [{ approverId: user.id }, { approverId: null }] }] }),
+      ...((q.from || q.to) && {
+        visitDateFrom: {
+          ...(q.from && { gte: parseDateOnly(q.from) }),
+          ...(q.to && { lte: parseDateOnly(q.to) }),
+        },
+      }),
+      ...(q.q && {
+        OR: [
+          { requestNo: { contains: q.q } },
+          { applicantName: { contains: q.q, mode: 'insensitive' } },
+          { applicantOrg: { contains: q.q, mode: 'insensitive' } },
+          { purpose: { contains: q.q, mode: 'insensitive' } },
+          { visitors: { some: { fullName: { contains: q.q, mode: 'insensitive' } } } },
+        ],
+      }),
+    };
+    const page = Math.max(1, q.page ?? 1);
+    const [items, total] = await Promise.all([
+      this.prisma.request.findMany({
+        where,
+        include: requestListInclude,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * PAGE_SIZE,
+        take: PAGE_SIZE,
+      }),
+      this.prisma.request.count({ where }),
+    ]);
+    return { items, total, page, pageSize: PAGE_SIZE };
+  }
+
+  async get(user: AuthUser, id: number) {
+    const req = await this.prisma.request.findUnique({ where: { id }, include: requestDetailInclude });
+    if (!req) throw new NotFoundException('ไม่พบคำขอ');
+    if (req.requesterId !== user.id && !this.canViewAll(user)) {
+      throw new ForbiddenException('คุณไม่มีสิทธิ์ดูคำขอนี้');
+    }
+    return req;
+  }
+
+  async create(user: AuthUser, dto: RequestDto) {
+    this.validate(dto);
+    return this.prisma.$transaction(async (tx) => {
+      const requestNo = await this.nextRequestNo(tx);
+      const req = await tx.request.create({
+        data: {
+          ...this.fields(dto),
+          requestNo,
+          requesterId: user.id,
+          departmentId: user.departmentId,
+          visitors: { create: this.visitors(dto) },
+          areas: { create: dto.areaIds.map((areaId) => ({ areaId })) },
+        },
+      });
+      await tx.requestAction.create({
+        data: { requestId: req.id, step: 'REQUESTER', action: 'CREATE', toStatus: 'DRAFT', actorId: user.id },
+      });
+      return req;
+    });
+  }
+
+  async update(user: AuthUser, id: number, dto: RequestDto) {
+    this.validate(dto);
+    await this.ownedEditable(user, id);
+    return this.prisma.$transaction(async (tx) => {
+      await tx.requestVisitor.deleteMany({ where: { requestId: id } });
+      await tx.requestArea.deleteMany({ where: { requestId: id } });
+      return tx.request.update({
+        where: { id },
+        data: {
+          ...this.fields(dto),
+          visitors: { create: this.visitors(dto) },
+          areas: { create: dto.areaIds.map((areaId) => ({ areaId })) },
+        },
+      });
+    });
+  }
+
+  async submit(user: AuthUser, id: number) {
+    const req = await this.ownedEditable(user, id);
+    if (req.visitDateFrom.toISOString().slice(0, 10) < todayBkk()) {
+      throw new BadRequestException('วันที่เข้าพื้นที่ผ่านไปแล้ว กรุณาแก้ไขวันที่ก่อนส่ง');
+    }
+    if (req.hasAttachment && !(await this.prisma.requestAttachment.count({ where: { requestId: id } }))) {
+      throw new BadRequestException('ระบุว่ามีเอกสารแนบ กรุณาแนบไฟล์ก่อนส่งคำขอ');
+    }
+    const resubmit = req.status === 'RETURNED';
+    await this.prisma.$transaction([
+      this.prisma.request.update({ where: { id }, data: { status: 'PENDING_SAFETY', submittedAt: new Date() } }),
+      this.prisma.requestAction.create({
+        data: {
+          requestId: id,
+          step: 'REQUESTER',
+          action: resubmit ? 'RESUBMIT' : 'SUBMIT',
+          fromStatus: req.status,
+          toStatus: 'PENDING_SAFETY',
+          actorId: user.id,
+        },
+      }),
+    ]);
+    await this.notify.toRole('SAFETY', {
+      requestId: id,
+      type: 'NEED_ASSESS',
+      title: `คำขอ ${req.requestNo} รอประเมินความเสี่ยง`,
+      message: `${req.applicantOrg} — ${req.purpose.slice(0, 80)}`,
+    });
+  }
+
+  async cancel(user: AuthUser, id: number, reason: string) {
+    const req = await this.prisma.request.findUnique({ where: { id } });
+    if (!req) throw new NotFoundException('ไม่พบคำขอ');
+    if (req.requesterId !== user.id && !hasRole(user, 'HR')) throw new ForbiddenException('คุณไม่มีสิทธิ์ยกเลิกคำขอนี้');
+    if (!CANCELLABLE.includes(req.status)) throw new BadRequestException('คำขอนี้ยกเลิกไม่ได้แล้ว');
+    await this.prisma.$transaction([
+      this.prisma.request.update({ where: { id }, data: { status: 'CANCELLED', cancelReason: reason } }),
+      this.prisma.requestAction.create({
+        data: {
+          requestId: id,
+          step: req.requesterId === user.id ? 'REQUESTER' : 'HR',
+          action: 'CANCEL',
+          fromStatus: req.status,
+          toStatus: 'CANCELLED',
+          actorId: user.id,
+          comment: reason,
+        },
+      }),
+    ]);
+    if (req.requesterId !== user.id) {
+      await this.notify.toUsers([req.requesterId], {
+        requestId: id,
+        type: 'CANCELLED',
+        title: `คำขอ ${req.requestNo} ถูกยกเลิก`,
+        message: reason,
+      });
+    }
+  }
+
+  async addAttachment(user: AuthUser, id: number, file: Express.Multer.File, meta: AttachmentMetaDto) {
+    if (!file) throw new BadRequestException('กรุณาเลือกไฟล์');
+    try {
+      await this.ownedEditable(user, id);
+    } catch (e) {
+      await unlink(file.path).catch(() => undefined);
+      throw e;
+    }
+    return this.prisma.requestAttachment.create({
+      data: {
+        requestId: id,
+        docSubject: meta.docSubject || null,
+        docNo: meta.docNo || null,
+        docDate: meta.docDate ? parseDateOnly(meta.docDate) : null,
+        fileName: originalName(file),
+        filePath: file.filename,
+        mimeType: file.mimetype,
+        fileSize: file.size,
+        uploadedBy: user.id,
+      },
+    });
+  }
+
+  async removeAttachment(user: AuthUser, id: number, attachmentId: number) {
+    await this.ownedEditable(user, id);
+    const att = await this.prisma.requestAttachment.findFirst({ where: { id: attachmentId, requestId: id } });
+    if (!att) throw new NotFoundException('ไม่พบไฟล์แนบ');
+    await this.prisma.requestAttachment.delete({ where: { id: attachmentId } });
+    await unlink(storedPath(att.filePath)).catch(() => undefined);
+  }
+
+  async attachmentFile(user: AuthUser, id: number, attachmentId: number) {
+    await this.get(user, id);
+    const att = await this.prisma.requestAttachment.findFirst({ where: { id: attachmentId, requestId: id } });
+    if (!att) throw new NotFoundException('ไม่พบไฟล์แนบ');
+    return { ...att, absolutePath: storedPath(att.filePath) };
+  }
+
+  private async ownedEditable(user: AuthUser, id: number) {
+    const req = await this.prisma.request.findUnique({ where: { id } });
+    if (!req) throw new NotFoundException('ไม่พบคำขอ');
+    if (req.requesterId !== user.id) throw new ForbiddenException('แก้ไขได้เฉพาะคำขอของตัวเอง');
+    if (!EDITABLE.includes(req.status)) throw new BadRequestException('คำขออยู่ระหว่างพิจารณา แก้ไขไม่ได้');
+    return req;
+  }
+
+  private validate(dto: RequestDto) {
+    if (dto.visitDateTo < dto.visitDateFrom) throw new BadRequestException('วันที่สิ้นสุดต้องไม่ก่อนวันที่เริ่ม');
+    if (dto.visitDateFrom === dto.visitDateTo && dto.timeTo <= dto.timeFrom) {
+      throw new BadRequestException('เวลาสิ้นสุดต้องหลังเวลาเริ่ม');
+    }
+    if (dto.photoRequested && !dto.photoReason?.trim()) throw new BadRequestException('กรุณาระบุเหตุผลที่ขอถ่ายภาพ');
+  }
+
+  private fields(dto: RequestDto) {
+    return {
+      applicantName: dto.applicantName.trim(),
+      applicantOrg: dto.applicantOrg.trim(),
+      applicantAddress: dto.applicantAddress?.trim() || null,
+      applicantPhone: dto.applicantPhone?.trim() || null,
+      visitDateFrom: parseDateOnly(dto.visitDateFrom),
+      visitDateTo: parseDateOnly(dto.visitDateTo),
+      timeFrom: dto.timeFrom,
+      timeTo: dto.timeTo,
+      visitorCount: dto.visitors.length,
+      hasAttachment: dto.hasAttachment,
+      purpose: dto.purpose.trim(),
+      photoRequested: dto.photoRequested,
+      photoReason: dto.photoRequested ? dto.photoReason?.trim() || null : null,
+      visitorTypeId: dto.visitorTypeId,
+      visitorTypeOther: dto.visitorTypeOther?.trim() || null,
+    };
+  }
+
+  private visitors(dto: RequestDto) {
+    return dto.visitors.map((v, i) => ({
+      seq: i + 1,
+      fullName: v.fullName.trim(),
+      position: v.position?.trim() || null,
+      vehiclePlate: v.vehiclePlate?.trim() || null,
+    }));
+  }
+
+  /** Running number per Buddhist year, e.g. 2569/0063. Row lock keeps it unique under concurrency. */
+  private async nextRequestNo(tx: Prisma.TransactionClient) {
+    const year = yearBe();
+    await tx.$executeRaw`INSERT INTO request_no_sequences ("yearBe", "lastNo") VALUES (${year}, 0) ON CONFLICT DO NOTHING`;
+    const [{ lastNo }] = await tx.$queryRaw<{ lastNo: number }[]>`
+      UPDATE request_no_sequences SET "lastNo" = "lastNo" + 1 WHERE "yearBe" = ${year} RETURNING "lastNo"`;
+    return `${year}/${String(lastNo).padStart(4, '0')}`;
+  }
+}

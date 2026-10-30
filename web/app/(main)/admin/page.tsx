@@ -1,0 +1,396 @@
+'use client';
+
+import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { Alert, Button, Card, cx, Empty, Field, Modal, PageHeader, Spinner, Table } from '@/components/ui';
+import { api, useApi } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { fmtDate, fmtDateTime, RISK_LABEL, ROLE_LABEL } from '@/lib/format';
+import type { RiskLevel, RoleCode } from '@/lib/types';
+
+const TABS = [
+  ['users', 'ผู้ใช้งานและสิทธิ์'],
+  ['departments', 'หน่วยงาน'],
+  ['visitor-types', 'ประเภทบุคคลภายนอก'],
+  ['areas', 'พื้นที่'],
+  ['measures', 'มาตรการควบคุม'],
+  ['rules', 'สายการอนุมัติ'],
+  ['news', 'ข่าวสาร'],
+] as const;
+type Tab = (typeof TABS)[number][0];
+
+export default function AdminPage() {
+  const [tab, setTab] = useState<Tab>('users');
+  return (
+    <>
+      <PageHeader title="ตั้งค่าระบบ" subtitle="จัดการผู้ใช้งาน สิทธิ์ ข้อมูลพื้นฐาน สายการอนุมัติ และข่าวสาร" />
+      <div className="mb-4 flex flex-wrap gap-1 rounded-lg bg-white p-1 text-sm shadow-sm ring-1 ring-slate-200">
+        {TABS.map(([k, label]) => (
+          <button key={k} onClick={() => setTab(k)}
+            className={cx('rounded-md px-3 py-1.5 font-medium', tab === k ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-100')}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === 'users' && <UsersTab />}
+      {tab === 'departments' && <MasterTab entity="departments" extra={['code']} />}
+      {tab === 'visitor-types' && <MasterTab entity="visitor-types" extra={['sortOrder', 'requiresOtherText']} />}
+      {tab === 'areas' && <MasterTab entity="areas" extra={['defaultRiskLevel']} />}
+      {tab === 'measures' && <MasterTab entity="measures" extra={[]} />}
+      {tab === 'rules' && <RulesTab />}
+      {tab === 'news' && <NewsTab />}
+    </>
+  );
+}
+
+// ---------- generic master data ----------
+
+type Extra = 'code' | 'sortOrder' | 'requiresOtherText' | 'defaultRiskLevel';
+interface MasterRow {
+  id: number;
+  name: string;
+  isActive: boolean;
+  code?: string;
+  sortOrder?: number;
+  requiresOtherText?: boolean;
+  defaultRiskLevel?: RiskLevel;
+}
+const EXTRA_LABEL: Record<Extra, string> = { code: 'รหัส', sortOrder: 'ลำดับ', requiresOtherText: 'ต้องระบุเพิ่ม', defaultRiskLevel: 'ความเสี่ยงตั้งต้น' };
+
+function MasterTab({ entity, extra }: { entity: string; extra: Extra[] }) {
+  const { data, reload } = useApi<MasterRow[]>(`/admin/master/${entity}`);
+  const [editing, setEditing] = useState<Partial<MasterRow> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!editing) return;
+    const body = {
+      name: editing.name ?? '',
+      isActive: editing.isActive ?? true,
+      ...(extra.includes('code') && { code: editing.code }),
+      ...(extra.includes('sortOrder') && { sortOrder: Number(editing.sortOrder ?? 0) }),
+      ...(extra.includes('requiresOtherText') && { requiresOtherText: !!editing.requiresOtherText }),
+      ...(extra.includes('defaultRiskLevel') && { defaultRiskLevel: editing.defaultRiskLevel ?? 'LOW' }),
+    };
+    try {
+      if (editing.id) await api(`/admin/master/${entity}/${editing.id}`, { method: 'PUT', body });
+      else await api(`/admin/master/${entity}`, { body });
+      setEditing(null);
+      void reload();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  const show = (row: MasterRow, k: Extra) =>
+    k === 'requiresOtherText' ? (row[k] ? 'ใช่' : '-') : k === 'defaultRiskLevel' ? RISK_LABEL[row[k] ?? 'LOW'] : String(row[k] ?? '-');
+
+  return (
+    <Card actions={<Button size="sm" onClick={() => { setError(null); setEditing({ isActive: true }); }}><Plus className="h-4 w-4" /> เพิ่ม</Button>}>
+      {!data ? <Spinner /> : (
+        <Table head={['ชื่อ', ...extra.map((k) => EXTRA_LABEL[k]), 'สถานะ', '']}>
+          {data.map((row) => (
+            <tr key={row.id} className={cx(!row.isActive && 'text-slate-400')}>
+              <td className="px-3 py-2.5">{row.name}</td>
+              {extra.map((k) => <td key={k} className="px-3 py-2.5">{show(row, k)}</td>)}
+              <td className="px-3 py-2.5">{row.isActive ? 'ใช้งาน' : 'ปิดใช้งาน'}</td>
+              <td className="px-3 py-2.5 text-right">
+                <button onClick={() => { setError(null); setEditing(row); }} className="rounded p-1.5 text-brand-600 hover:bg-brand-50"><Pencil className="h-4 w-4" /></button>
+              </td>
+            </tr>
+          ))}
+        </Table>
+      )}
+      <Modal open={!!editing} title={editing?.id ? 'แก้ไข' : 'เพิ่มข้อมูล'} onClose={() => setEditing(null)}>
+        {editing && (
+          <form onSubmit={save} className="space-y-3">
+            <Field label="ชื่อ" required><input className="input" value={editing.name ?? ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} required /></Field>
+            {extra.includes('code') && <Field label="รหัส" required><input className="input" value={editing.code ?? ''} onChange={(e) => setEditing({ ...editing, code: e.target.value })} required /></Field>}
+            {extra.includes('sortOrder') && <Field label="ลำดับการแสดง"><input type="number" className="input" value={editing.sortOrder ?? 0} onChange={(e) => setEditing({ ...editing, sortOrder: Number(e.target.value) })} /></Field>}
+            {extra.includes('defaultRiskLevel') && (
+              <Field label="ระดับความเสี่ยงตั้งต้น">
+                <select className="input" value={editing.defaultRiskLevel ?? 'LOW'} onChange={(e) => setEditing({ ...editing, defaultRiskLevel: e.target.value as RiskLevel })}>
+                  {(['LOW', 'MEDIUM', 'HIGH'] as const).map((r) => <option key={r} value={r}>{RISK_LABEL[r]}</option>)}
+                </select>
+              </Field>
+            )}
+            {extra.includes('requiresOtherText') && (
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!editing.requiresOtherText} onChange={(e) => setEditing({ ...editing, requiresOtherText: e.target.checked })} /> ต้องให้ผู้ขอระบุรายละเอียดเพิ่ม (เช่น "อื่นๆ")</label>
+            )}
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editing.isActive ?? true} onChange={(e) => setEditing({ ...editing, isActive: e.target.checked })} /> เปิดใช้งาน</label>
+            {error && <Alert>{error}</Alert>}
+            <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setEditing(null)}>ยกเลิก</Button><Button type="submit">บันทึก</Button></div>
+          </form>
+        )}
+      </Modal>
+    </Card>
+  );
+}
+
+// ---------- users ----------
+
+interface UserRow {
+  id: number;
+  employeeCode: string;
+  username: string;
+  fullName: string;
+  position: string | null;
+  departmentId: number | null;
+  department: { name: string } | null;
+  email: string | null;
+  phone: string | null;
+  isActive: boolean;
+  lastLoginAt: string | null;
+  roles: { role: RoleCode }[];
+}
+
+const ALL_ROLES: RoleCode[] = ['REQUESTER', 'SAFETY', 'APPROVER', 'HR', 'SECURITY', 'ADMIN'];
+
+function UsersTab() {
+  // HR can view users, but only ADMIN may change accounts and roles (matches the API).
+  const isAdmin = useAuth().user.roles.includes('ADMIN');
+  const { data, reload } = useApi<UserRow[]>('/admin/users');
+  const depts = useApi<{ id: number; name: string }[]>('/admin/master/departments');
+  const [editing, setEditing] = useState<(Partial<UserRow> & { password?: string; roleCodes: RoleCode[] }) | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!editing) return;
+    const body = {
+      employeeCode: editing.employeeCode ?? '',
+      username: editing.username ?? '',
+      fullName: editing.fullName ?? '',
+      position: editing.position ?? undefined,
+      departmentId: editing.departmentId ?? null,
+      email: editing.email || undefined,
+      phone: editing.phone ?? undefined,
+      isActive: editing.isActive ?? true,
+      roles: editing.roleCodes,
+      ...(editing.password && { password: editing.password }),
+    };
+    try {
+      if (editing.id) await api(`/admin/users/${editing.id}`, { method: 'PUT', body });
+      else await api('/admin/users', { body });
+      setEditing(null);
+      void reload();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  return (
+    <Card actions={isAdmin && <Button size="sm" onClick={() => { setError(null); setEditing({ isActive: true, roleCodes: ['REQUESTER'] }); }}><Plus className="h-4 w-4" /> เพิ่มผู้ใช้</Button>}>
+      {!isAdmin && <div className="mb-3"><Alert kind="info">ดูได้อย่างเดียว — การเพิ่ม/แก้ไขผู้ใช้และสิทธิ์ทำได้เฉพาะผู้ดูแลระบบ</Alert></div>}
+      {!data ? <Spinner /> : (
+        <Table head={['รหัส', 'ชื่อ - สกุล', 'ชื่อผู้ใช้', 'หน่วยงาน', 'สิทธิ์', 'เข้าใช้ล่าสุด', '']}>
+          {data.map((u) => (
+            <tr key={u.id} className={cx(!u.isActive && 'text-slate-400')}>
+              <td className="px-3 py-2.5">{u.employeeCode}</td>
+              <td className="px-3 py-2.5">{u.fullName}<div className="text-xs text-slate-500">{u.position}</div></td>
+              <td className="px-3 py-2.5">{u.username}</td>
+              <td className="px-3 py-2.5">{u.department?.name ?? '-'}</td>
+              <td className="px-3 py-2.5">
+                <div className="flex flex-wrap gap-1">{u.roles.map((r) => <span key={r.role} className="rounded bg-brand-50 px-1.5 py-0.5 text-xs text-brand-700">{ROLE_LABEL[r.role]}</span>)}</div>
+              </td>
+              <td className="whitespace-nowrap px-3 py-2.5 text-xs">{fmtDateTime(u.lastLoginAt)}</td>
+              <td className="px-3 py-2.5 text-right">
+                {isAdmin && <button onClick={() => { setError(null); setEditing({ ...u, roleCodes: u.roles.map((r) => r.role) }); }} className="rounded p-1.5 text-brand-600 hover:bg-brand-50"><Pencil className="h-4 w-4" /></button>}
+              </td>
+            </tr>
+          ))}
+        </Table>
+      )}
+      <Modal open={!!editing} title={editing?.id ? 'แก้ไขผู้ใช้' : 'เพิ่มผู้ใช้'} onClose={() => setEditing(null)} wide>
+        {editing && (
+          <form onSubmit={save} className="grid gap-3 sm:grid-cols-2">
+            <Field label="รหัสพนักงาน" required><input className="input" value={editing.employeeCode ?? ''} onChange={(e) => setEditing({ ...editing, employeeCode: e.target.value })} required /></Field>
+            <Field label="ชื่อผู้ใช้ (สำหรับเข้าระบบ)" required><input className="input" value={editing.username ?? ''} onChange={(e) => setEditing({ ...editing, username: e.target.value })} required /></Field>
+            <Field label="ชื่อ - สกุล" required><input className="input" value={editing.fullName ?? ''} onChange={(e) => setEditing({ ...editing, fullName: e.target.value })} required /></Field>
+            <Field label="ตำแหน่ง"><input className="input" value={editing.position ?? ''} onChange={(e) => setEditing({ ...editing, position: e.target.value })} /></Field>
+            <Field label="หน่วยงาน">
+              <select className="input" value={editing.departmentId ?? ''} onChange={(e) => setEditing({ ...editing, departmentId: e.target.value ? Number(e.target.value) : null })}>
+                <option value="">-</option>
+                {depts.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </Field>
+            <Field label="อีเมล"><input type="email" className="input" value={editing.email ?? ''} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /></Field>
+            <Field label="เบอร์โทร"><input className="input" value={editing.phone ?? ''} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></Field>
+            <Field label={editing.id ? 'รหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน)' : 'รหัสผ่าน'} required={!editing.id} hint="อย่างน้อย 8 ตัวอักษร">
+              <input type="password" className="input" value={editing.password ?? ''} onChange={(e) => setEditing({ ...editing, password: e.target.value })} required={!editing.id} minLength={8} autoComplete="new-password" />
+            </Field>
+            <div className="sm:col-span-2">
+              <span className="mb-1.5 block text-sm font-medium text-slate-700">สิทธิ์การใช้งาน</span>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {ALL_ROLES.map((r) => (
+                  <label key={r} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={editing.roleCodes.includes(r)}
+                      onChange={(e) => setEditing({ ...editing, roleCodes: e.target.checked ? [...editing.roleCodes, r] : editing.roleCodes.filter((x) => x !== r) })} />
+                    {ROLE_LABEL[r]}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={editing.isActive ?? true} onChange={(e) => setEditing({ ...editing, isActive: e.target.checked })} /> เปิดใช้งานบัญชี</label>
+            {error && <div className="sm:col-span-2"><Alert>{error}</Alert></div>}
+            <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="outline" onClick={() => setEditing(null)}>ยกเลิก</Button><Button type="submit">บันทึก</Button></div>
+          </form>
+        )}
+      </Modal>
+    </Card>
+  );
+}
+
+// ---------- approval routing ----------
+
+interface Rule {
+  id: number;
+  departmentId: number | null;
+  riskLevel: RiskLevel | null;
+  priority: number;
+  department: { name: string } | null;
+  approver: { fullName: string };
+}
+
+function RulesTab() {
+  const { data, reload } = useApi<Rule[]>('/admin/approval-rules');
+  const users = useApi<UserRow[]>('/admin/users');
+  const depts = useApi<{ id: number; name: string }[]>('/admin/master/departments');
+  const [form, setForm] = useState({ departmentId: '', riskLevel: '', approverUserId: '' });
+  const [error, setError] = useState<string | null>(null);
+  const approvers = users.data?.filter((u) => u.isActive && u.roles.some((r) => r.role === 'APPROVER')) ?? [];
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api('/admin/approval-rules', {
+        body: {
+          departmentId: form.departmentId ? Number(form.departmentId) : null,
+          riskLevel: form.riskLevel || null,
+          approverUserId: Number(form.approverUserId),
+        },
+      });
+      setForm({ departmentId: '', riskLevel: '', approverUserId: '' });
+      void reload();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  return (
+    <Card>
+      <Alert kind="info">
+        เมื่อ จป. ประเมินผ่าน ระบบจะส่งคำขอให้ผู้อนุมัติตามกฎที่ตรงที่สุด (หน่วยงาน + ระดับความเสี่ยง → หน่วยงาน → ระดับความเสี่ยง → ทุกกรณี)
+        ถ้าไม่มีกฎที่ตรง ผู้ที่มีสิทธิ์ผู้อนุมัติทุกคนจะเห็นคำขอ
+      </Alert>
+      <form onSubmit={add} className="my-4 grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
+        <select className="input" value={form.departmentId} onChange={(e) => setForm({ ...form, departmentId: e.target.value })}>
+          <option value="">ทุกหน่วยงาน</option>
+          {depts.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select>
+        <select className="input" value={form.riskLevel} onChange={(e) => setForm({ ...form, riskLevel: e.target.value })}>
+          <option value="">ทุกระดับความเสี่ยง</option>
+          {(['LOW', 'MEDIUM', 'HIGH'] as const).map((r) => <option key={r} value={r}>ความเสี่ยง{RISK_LABEL[r]}</option>)}
+        </select>
+        <select className="input" value={form.approverUserId} onChange={(e) => setForm({ ...form, approverUserId: e.target.value })} required>
+          <option value="">เลือกผู้อนุมัติ</option>
+          {approvers.map((u) => <option key={u.id} value={u.id}>{u.fullName}</option>)}
+        </select>
+        <Button type="submit"><Plus className="h-4 w-4" /> เพิ่มกฎ</Button>
+      </form>
+      {error && <Alert>{error}</Alert>}
+      {!data ? <Spinner /> : !data.length ? <Empty>ยังไม่มีกฎ</Empty> : (
+        <Table head={['หน่วยงานผู้ขอ', 'ระดับความเสี่ยง', 'ผู้อนุมัติ', '']}>
+          {data.map((r) => (
+            <tr key={r.id}>
+              <td className="px-3 py-2.5">{r.department?.name ?? 'ทุกหน่วยงาน'}</td>
+              <td className="px-3 py-2.5">{r.riskLevel ? RISK_LABEL[r.riskLevel] : 'ทุกระดับ'}</td>
+              <td className="px-3 py-2.5">{r.approver.fullName}</td>
+              <td className="px-3 py-2.5 text-right">
+                <button onClick={async () => { if (confirm('ลบกฎนี้?')) { await api(`/admin/approval-rules/${r.id}`, { method: 'DELETE' }); void reload(); } }}
+                  className="rounded p-1.5 text-red-500 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button>
+              </td>
+            </tr>
+          ))}
+        </Table>
+      )}
+    </Card>
+  );
+}
+
+// ---------- news ----------
+
+interface NewsRow {
+  id: number;
+  title: string;
+  body: string | null;
+  category: 'ANNOUNCE' | 'GUIDELINE' | 'WARNING';
+  publishedAt: string;
+  isActive: boolean;
+}
+const NEWS_CAT = { ANNOUNCE: 'ประกาศ', GUIDELINE: 'แนวทางปฏิบัติ', WARNING: 'ข้อควรระวัง' };
+
+function NewsTab() {
+  const { data, reload } = useApi<NewsRow[]>('/news/all');
+  const [editing, setEditing] = useState<Partial<NewsRow> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!editing) return;
+    const body = {
+      title: editing.title ?? '',
+      body: editing.body ?? '',
+      category: editing.category ?? 'ANNOUNCE',
+      publishedAt: editing.publishedAt?.slice(0, 10),
+      isActive: editing.isActive ?? true,
+    };
+    try {
+      if (editing.id) await api(`/news/${editing.id}`, { method: 'PUT', body });
+      else await api('/news', { body });
+      setEditing(null);
+      void reload();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  return (
+    <Card actions={<Button size="sm" onClick={() => { setError(null); setEditing({ category: 'ANNOUNCE', isActive: true }); }}><Plus className="h-4 w-4" /> เพิ่มข่าว</Button>}>
+      {!data ? <Spinner /> : (
+        <Table head={['หัวข้อ', 'ประเภท', 'วันที่', 'สถานะ', '']}>
+          {data.map((n) => (
+            <tr key={n.id} className={cx(!n.isActive && 'text-slate-400')}>
+              <td className="px-3 py-2.5">{n.title}</td>
+              <td className="px-3 py-2.5">{NEWS_CAT[n.category]}</td>
+              <td className="px-3 py-2.5">{fmtDate(n.publishedAt)}</td>
+              <td className="px-3 py-2.5">{n.isActive ? 'แสดง' : 'ซ่อน'}</td>
+              <td className="px-3 py-2.5 text-right"><button onClick={() => { setError(null); setEditing(n); }} className="rounded p-1.5 text-brand-600 hover:bg-brand-50"><Pencil className="h-4 w-4" /></button></td>
+            </tr>
+          ))}
+        </Table>
+      )}
+      <Modal open={!!editing} title={editing?.id ? 'แก้ไขข่าว' : 'เพิ่มข่าว'} onClose={() => setEditing(null)}>
+        {editing && (
+          <form onSubmit={save} className="space-y-3">
+            <Field label="หัวข้อ" required><input className="input" value={editing.title ?? ''} onChange={(e) => setEditing({ ...editing, title: e.target.value })} required /></Field>
+            <Field label="รายละเอียด"><textarea className="input min-h-24" value={editing.body ?? ''} onChange={(e) => setEditing({ ...editing, body: e.target.value })} /></Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="ประเภท">
+                <select className="input" value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value as NewsRow['category'] })}>
+                  {Object.entries(NEWS_CAT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </Field>
+              <Field label="วันที่ประกาศ"><input type="date" className="input" value={editing.publishedAt?.slice(0, 10) ?? ''} onChange={(e) => setEditing({ ...editing, publishedAt: e.target.value })} /></Field>
+            </div>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editing.isActive ?? true} onChange={(e) => setEditing({ ...editing, isActive: e.target.checked })} /> แสดงบนหน้าหลัก</label>
+            {error && <Alert>{error}</Alert>}
+            <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setEditing(null)}>ยกเลิก</Button><Button type="submit">บันทึก</Button></div>
+          </form>
+        )}
+      </Modal>
+    </Card>
+  );
+}

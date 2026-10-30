@@ -1,0 +1,41 @@
+import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { JwtModule } from '@nestjs/jwt';
+import { AdminController, MasterController } from './admin/admin';
+import { AuthController } from './auth/auth.controller';
+import { AuthGuard } from './common/auth';
+import { PrismaModule } from './common/prisma.service';
+import { DocumentsController, NewsController } from './content/content';
+import { DashboardController, DashboardService } from './dashboard/dashboard';
+import { GateController, GateService } from './gate/gate';
+import { NotificationsController, NotificationsService } from './notifications/notifications';
+import { RequestsController } from './requests/requests.controller';
+import { RequestsService } from './requests/requests.service';
+import { WorkflowService } from './requests/workflow.service';
+
+@Module({
+  imports: [
+    PrismaModule,
+    JwtModule.register({ global: true, secret: process.env.JWT_SECRET }),
+  ],
+  controllers: [
+    AuthController,
+    RequestsController,
+    GateController,
+    DashboardController,
+    NotificationsController,
+    MasterController,
+    AdminController,
+    NewsController,
+    DocumentsController,
+  ],
+  providers: [
+    { provide: APP_GUARD, useClass: AuthGuard },
+    NotificationsService,
+    RequestsService,
+    WorkflowService,
+    GateService,
+    DashboardService,
+  ],
+})
+export class AppModule {}

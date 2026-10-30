@@ -1,0 +1,245 @@
+'use client';
+
+import {
+  BadgeCheck,
+  BarChart3,
+  Bell,
+  ChevronDown,
+  ClipboardCheck,
+  FilePlus2,
+  FileText,
+  Home,
+  ListChecks,
+  LogOut,
+  Menu,
+  ScanLine,
+  Settings,
+  ShieldCheck,
+  type LucideIcon,
+} from 'lucide-react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { api } from '@/lib/api';
+import { AuthProvider, useAuth, type Tasks } from '@/lib/auth';
+import { fmtDateTime, ROLE_LABEL } from '@/lib/format';
+import type { RoleCode } from '@/lib/types';
+import { Brand } from './Brand';
+import { cx, Spinner } from './ui';
+
+interface MenuItem {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  roles?: RoleCode[];
+  badge?: keyof Tasks;
+}
+
+const MENU: MenuItem[] = [
+  { href: '/', label: 'หน้าหลัก', icon: Home },
+  { href: '/requests/new', label: 'ขออนุญาตเข้าพื้นที่', icon: FilePlus2, roles: ['REQUESTER'] },
+  { href: '/requests', label: 'รายการคำขอ', icon: ListChecks, roles: ['REQUESTER', 'SAFETY', 'APPROVER', 'HR'], badge: 'returned' },
+  { href: '/tasks/assess', label: 'ประเมินความเสี่ยง', icon: ShieldCheck, roles: ['SAFETY'], badge: 'assess' },
+  { href: '/tasks/approve', label: 'อนุมัติคำขอ', icon: BadgeCheck, roles: ['APPROVER'], badge: 'approve' },
+  { href: '/tasks/hr', label: 'HR รับทราบ', icon: ClipboardCheck, roles: ['HR'], badge: 'hr' },
+  { href: '/gate', label: 'ตรวจเข้า-ออก (รปภ.)', icon: ScanLine, roles: ['SECURITY', 'HR'] },
+  { href: '/reports', label: 'รายงาน', icon: BarChart3, roles: ['HR', 'SAFETY', 'APPROVER'] },
+  { href: '/documents', label: 'เอกสาร/แบบฟอร์ม', icon: FileText },
+  { href: '/admin', label: 'ตั้งค่าระบบ', icon: Settings, roles: ['HR'] },
+];
+
+export function AppShell({ children }: { children: ReactNode }) {
+  return (
+    <AuthProvider fallback={<Spinner label="กำลังตรวจสอบการเข้าสู่ระบบ..." />}>
+      <Shell>{children}</Shell>
+    </AuthProvider>
+  );
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  const { hasRole, tasks } = useAuth();
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const items = MENU.filter((m) => !m.roles || hasRole(...m.roles));
+  // Longest matching prefix wins so /requests/new doesn't also light up /requests.
+  const active = items
+    .filter((m) => (m.href === '/' ? pathname === '/' : pathname === m.href || pathname.startsWith(m.href + '/')))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+
+  useEffect(() => setOpen(false), [pathname]);
+
+  return (
+    <div className="min-h-screen">
+      <Header onMenu={() => setOpen((o) => !o)} />
+      <div className="flex">
+        <aside
+          className={cx(
+            'no-print fixed inset-y-0 left-0 z-30 w-64 transform bg-gradient-to-b from-navy-800 to-navy-900 pt-16 text-white transition lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] lg:translate-x-0 lg:pt-0',
+            open ? 'translate-x-0' : '-translate-x-full',
+          )}
+        >
+          <nav className="space-y-1 p-3">
+            {items.map((m) => {
+              const count = m.badge ? tasks[m.badge] : 0;
+              return (
+                <Link
+                  key={m.href}
+                  href={m.href}
+                  className={cx(
+                    'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition',
+                    active === m.href ? 'bg-brand-600 text-white shadow' : 'text-blue-100 hover:bg-white/10',
+                  )}
+                >
+                  <m.icon className="h-5 w-5 shrink-0" />
+                  <span className="flex-1">{m.label}</span>
+                  {count > 0 && (
+                    <span className="rounded-full bg-red-500 px-2 py-0.5 text-xs font-semibold text-white">{count}</span>
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
+          <div className="absolute inset-x-0 bottom-0 p-5 text-center text-sm italic text-blue-200/80">
+            “ความปลอดภัย<br />เริ่มต้นจากเรา”
+          </div>
+        </aside>
+        {open && <div className="fixed inset-0 z-20 bg-black/30 lg:hidden" onClick={() => setOpen(false)} />}
+        <main className="min-w-0 flex-1 p-4 sm:p-6">{children}</main>
+      </div>
+    </div>
+  );
+}
+
+function Header({ onMenu }: { onMenu: () => void }) {
+  const { user, logout } = useAuth();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setMenuOpen(false);
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, []);
+
+  return (
+    <header className="no-print sticky top-0 z-40 flex h-16 items-center gap-3 border-b border-slate-200 bg-white px-4 shadow-sm">
+      <button onClick={onMenu} className="rounded p-2 text-slate-600 hover:bg-slate-100 lg:hidden" aria-label="เมนู">
+        <Menu className="h-5 w-5" />
+      </button>
+      <Link href="/" className="shrink-0">
+        <Brand />
+      </Link>
+      <div className="hidden flex-1 text-center md:block">
+        <div className="font-bold text-brand-700 lg:text-lg">ระบบขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ในเขตโรงงาน</div>
+        <div className="text-xs text-slate-500">ปลอดภัย เป็นระบบ สนับสนุนการทำงาน ร่วมสร้างสภาพแวดล้อมที่ดี</div>
+      </div>
+      <div className="ml-auto flex items-center gap-2">
+        <Notifications />
+        <div className="relative" ref={ref}>
+          <button onClick={() => setMenuOpen((o) => !o)} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-100">
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-100 font-semibold text-brand-700">
+              {user.fullName.replace(/^(นาย|นางสาว|นาง|น\.ส\.)\s*/, '').charAt(0)}
+            </div>
+            <div className="hidden text-left text-sm leading-tight sm:block">
+              <div className="font-semibold text-slate-800">{user.fullName}</div>
+              <div className="text-xs text-slate-500">{user.department?.name ?? ROLE_LABEL[user.roles[0]]}</div>
+            </div>
+            <ChevronDown className="h-4 w-4 text-slate-400" />
+          </button>
+          {menuOpen && (
+            <div className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 bg-white py-2 shadow-lg">
+              <div className="border-b px-4 pb-2 text-xs text-slate-500">
+                สิทธิ์: {user.roles.map((r) => ROLE_LABEL[r]).join(', ')}
+              </div>
+              <button onClick={logout} className="flex w-full items-center gap-2 px-4 py-2 text-sm text-red-600 hover:bg-red-50">
+                <LogOut className="h-4 w-4" /> ออกจากระบบ
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}
+
+interface Notification {
+  id: number;
+  requestId: number | null;
+  title: string;
+  message: string;
+  isRead: boolean;
+  sentAt: string;
+}
+
+function Notifications() {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState<{ items: Notification[]; unread: number }>({ items: [], unread: 0 });
+  const ref = useRef<HTMLDivElement>(null);
+
+  const load = () => api<typeof data>('/notifications').then(setData).catch(() => undefined);
+  useEffect(() => {
+    void load();
+    const t = setInterval(load, 60_000);
+    const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('mousedown', close);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('mousedown', close);
+    };
+  }, []);
+
+  async function openItem(n: Notification) {
+    setOpen(false);
+    if (!n.isRead) await api(`/notifications/${n.id}/read`, { method: 'POST' }).catch(() => undefined);
+    void load();
+    if (n.requestId) router.push(`/requests/${n.requestId}`);
+  }
+
+  return (
+    <div className="relative" ref={ref}>
+      <button onClick={() => setOpen((o) => !o)} className="relative rounded-full p-2 text-brand-600 hover:bg-slate-100" aria-label="การแจ้งเตือน">
+        <Bell className="h-6 w-6" />
+        {data.unread > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-bold text-white">
+            {data.unread}
+          </span>
+        )}
+      </button>
+      {open && (
+        <div className="absolute right-0 mt-2 w-80 rounded-xl border border-slate-200 bg-white shadow-lg sm:w-96">
+          <div className="flex items-center justify-between border-b px-4 py-2.5">
+            <span className="font-semibold text-navy-800">การแจ้งเตือน</span>
+            {data.unread > 0 && (
+              <button
+                className="text-xs text-brand-600 hover:underline"
+                onClick={() => api('/notifications/read-all', { method: 'POST' }).then(load)}
+              >
+                อ่านทั้งหมด
+              </button>
+            )}
+          </div>
+          <div className="max-h-96 overflow-y-auto">
+            {data.items.length === 0 && <p className="p-6 text-center text-sm text-slate-500">ไม่มีการแจ้งเตือน</p>}
+            {data.items.map((n) => (
+              <button
+                key={n.id}
+                onClick={() => openItem(n)}
+                className={cx('block w-full border-b border-slate-50 px-4 py-3 text-left hover:bg-slate-50', !n.isRead && 'bg-blue-50/60')}
+              >
+                <div className="flex items-start gap-2">
+                  {!n.isRead && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand-500" />}
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-slate-800">{n.title}</div>
+                    {n.message && <div className="truncate text-xs text-slate-500">{n.message}</div>}
+                    <div className="mt-0.5 text-xs text-slate-400">{fmtDateTime(n.sentAt)}</div>
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

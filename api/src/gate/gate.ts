@@ -1,0 +1,244 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Injectable,
+  NotFoundException,
+  Param,
+  ParseIntPipe,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { AuthUser, CurrentUser, Roles } from '../common/auth';
+import { dateOnly, parseDateOnly, todayBkk } from '../common/dates';
+import { PrismaService } from '../common/prisma.service';
+import { WorkflowService } from '../requests/workflow.service';
+
+class GateActionDto {
+  @IsIn(['QR', 'MANUAL']) method: 'QR' | 'MANUAL';
+  @IsOptional() @IsString() @MaxLength(50) gateName?: string;
+  @IsOptional() @IsString() @MaxLength(30) vehiclePlateChecked?: string;
+  @IsOptional() @IsString() @MaxLength(500) note?: string;
+}
+
+const gateRequestInclude = {
+  visitorType: { select: { name: true } },
+  department: { select: { name: true } },
+  requester: { select: { fullName: true, phone: true } },
+  areas: { include: { area: { select: { name: true } } } },
+  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, vehiclePlate: true, gateStatus: true } },
+  assessments: {
+    where: { isCurrent: true },
+    select: { riskLevel: true, measures: { select: { measure: { select: { name: true } } } } },
+  },
+} satisfies Prisma.RequestInclude;
+
+type GateRequest = Prisma.RequestGetPayload<{ include: typeof gateRequestInclude }>;
+
+@Injectable()
+export class GateService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly workflow: WorkflowService,
+  ) {}
+
+  /** Why this request may not enter right now, or null when it may. */
+  denyReason(req: Pick<GateRequest, 'status' | 'visitDateFrom' | 'visitDateTo'>) {
+    if (!['APPROVED', 'IN_PROGRESS'].includes(req.status)) return 'คำขอนี้ยังไม่ได้รับอนุญาต หรือถูกยกเลิก/ปิดไปแล้ว';
+    const today = todayBkk();
+    if (today < dateOnly(req.visitDateFrom)) return `ยังไม่ถึงวันที่อนุญาต (เริ่ม ${dateOnly(req.visitDateFrom)})`;
+    if (today > dateOnly(req.visitDateTo)) return 'เลยวันที่อนุญาตแล้ว';
+    return null;
+  }
+
+  async lookupQr(token: string) {
+    const visitor = await this.prisma.requestVisitor.findUnique({
+      where: { qrToken: token.trim() },
+      include: { request: { include: gateRequestInclude } },
+    });
+    if (!visitor) throw new NotFoundException('ไม่พบ QR Code นี้ในระบบ');
+    const { request, ...v } = visitor;
+    return { visitorId: v.id, request: this.present(request) };
+  }
+
+  /** Requests allowed in today, optionally filtered by name / plate / number. */
+  async today(q?: string) {
+    const today = parseDateOnly(todayBkk());
+    const term = q?.trim();
+    const requests = await this.prisma.request.findMany({
+      where: {
+        status: { in: ['APPROVED', 'IN_PROGRESS'] },
+        visitDateFrom: { lte: today },
+        visitDateTo: { gte: today },
+        ...(term && {
+          OR: [
+            { requestNo: { contains: term } },
+            { applicantOrg: { contains: term, mode: 'insensitive' } },
+            { visitors: { some: { fullName: { contains: term, mode: 'insensitive' } } } },
+            { visitors: { some: { vehiclePlate: { contains: term, mode: 'insensitive' } } } },
+          ],
+        }),
+      },
+      include: gateRequestInclude,
+      orderBy: { timeFrom: 'asc' },
+    });
+    return requests.map((r) => this.present(r));
+  }
+
+  async inside() {
+    const visitors = await this.prisma.requestVisitor.findMany({
+      where: { gateStatus: 'INSIDE' },
+      include: {
+        request: { select: { id: true, requestNo: true, applicantOrg: true, timeTo: true, visitDateTo: true } },
+        gateLogs: { where: { direction: 'IN' }, orderBy: { loggedAt: 'desc' }, take: 1, select: { loggedAt: true } },
+      },
+    });
+    return visitors.map(({ gateLogs, ...v }) => ({ ...v, enteredAt: gateLogs[0]?.loggedAt ?? null }));
+  }
+
+  async logs(date?: string) {
+    const day = date ?? todayBkk();
+    const start = new Date(`${day}T00:00:00+07:00`);
+    const end = new Date(start.getTime() + 24 * 3600 * 1000);
+    return this.prisma.gateLog.findMany({
+      where: { loggedAt: { gte: start, lt: end } },
+      orderBy: { loggedAt: 'desc' },
+      include: {
+        visitor: { select: { fullName: true, vehiclePlate: true } },
+        request: { select: { id: true, requestNo: true, applicantOrg: true } },
+        guard: { select: { fullName: true } },
+      },
+    });
+  }
+
+  async checkIn(user: AuthUser, visitorId: number, dto: GateActionDto) {
+    const visitor = await this.visitorWithRequest(visitorId);
+    const reason = this.denyReason(visitor.request);
+    if (reason) throw new BadRequestException(reason);
+    if (visitor.gateStatus === 'INSIDE') throw new BadRequestException('บุคคลนี้บันทึกเข้าพื้นที่แล้ว');
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.requestVisitor.update({ where: { id: visitorId }, data: { gateStatus: 'INSIDE' } });
+      await tx.gateLog.create({ data: this.log(user, visitor, 'IN', dto) });
+      if (visitor.request.status === 'APPROVED') {
+        await this.workflow.transition(tx, visitor.request, {
+          to: 'IN_PROGRESS',
+          step: 'SYSTEM',
+          action: 'ENTER',
+          actorId: user.id,
+          comment: 'ผู้เข้าพื้นที่คนแรกผ่านป้อม รปภ.',
+        });
+      }
+    });
+  }
+
+  async checkOut(user: AuthUser, visitorId: number, dto: GateActionDto) {
+    const visitor = await this.visitorWithRequest(visitorId);
+    if (visitor.gateStatus !== 'INSIDE') throw new BadRequestException('บุคคลนี้ยังไม่ได้บันทึกเข้าพื้นที่');
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.requestVisitor.update({ where: { id: visitorId }, data: { gateStatus: 'LEFT' } });
+      await tx.gateLog.create({ data: this.log(user, visitor, 'OUT', dto) });
+      const remaining = await tx.requestVisitor.count({
+        where: { requestId: visitor.requestId, gateStatus: { not: 'LEFT' } },
+      });
+      // Everyone has left on the last permitted day → the visit is over.
+      if (remaining === 0 && todayBkk() >= dateOnly(visitor.request.visitDateTo)) {
+        await this.workflow.transition(tx, { ...visitor.request, status: 'IN_PROGRESS' }, {
+          to: 'COMPLETED',
+          step: 'SYSTEM',
+          action: 'COMPLETE',
+          actorId: user.id,
+          comment: 'ผู้เข้าพื้นที่ออกครบทุกคนแล้ว',
+        });
+      }
+    });
+  }
+
+  private async visitorWithRequest(id: number) {
+    const v = await this.prisma.requestVisitor.findUnique({ where: { id }, include: { request: true } });
+    if (!v) throw new NotFoundException('ไม่พบผู้เข้าพื้นที่');
+    return v;
+  }
+
+  private log(user: AuthUser, v: { id: number; requestId: number }, direction: 'IN' | 'OUT', dto: GateActionDto) {
+    return {
+      requestId: v.requestId,
+      visitorId: v.id,
+      direction,
+      guardId: user.id,
+      method: dto.method,
+      gateName: dto.gateName || null,
+      vehiclePlateChecked: dto.vehiclePlateChecked || null,
+      note: dto.note || null,
+    };
+  }
+
+  private present(r: GateRequest) {
+    return {
+      id: r.id,
+      requestNo: r.requestNo,
+      status: r.status,
+      applicantName: r.applicantName,
+      applicantOrg: r.applicantOrg,
+      visitDateFrom: r.visitDateFrom,
+      visitDateTo: r.visitDateTo,
+      timeFrom: r.timeFrom,
+      timeTo: r.timeTo,
+      purpose: r.purpose,
+      photoRequested: r.photoRequested,
+      visitorType: r.visitorType.name,
+      department: r.department?.name ?? null,
+      host: r.requester,
+      areas: r.areas.map((a) => a.area.name),
+      riskLevel: r.assessments[0]?.riskLevel ?? null,
+      measures: r.assessments[0]?.measures.map((m) => m.measure.name) ?? [],
+      visitors: r.visitors,
+      denyReason: this.denyReason(r),
+    };
+  }
+}
+
+@Controller('gate')
+@Roles('SECURITY', 'HR')
+export class GateController {
+  constructor(private readonly gate: GateService) {}
+
+  @Get('qr/:token')
+  lookup(@Param('token') token: string) {
+    return this.gate.lookupQr(token);
+  }
+
+  @Get('today')
+  today(@Query('q') q?: string) {
+    return this.gate.today(q);
+  }
+
+  @Get('inside')
+  inside() {
+    return this.gate.inside();
+  }
+
+  @Get('logs')
+  logs(@Query('date') date?: string) {
+    return this.gate.logs(date);
+  }
+
+  @Post('visitors/:id/in')
+  @HttpCode(204)
+  @Roles('SECURITY')
+  checkIn(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: GateActionDto) {
+    return this.gate.checkIn(user, id, dto);
+  }
+
+  @Post('visitors/:id/out')
+  @HttpCode(204)
+  @Roles('SECURITY')
+  checkOut(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: GateActionDto) {
+    return this.gate.checkOut(user, id, dto);
+  }
+}

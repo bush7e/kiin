@@ -1,0 +1,264 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseIntPipe,
+  Post,
+  Put,
+} from '@nestjs/common';
+import { Prisma, RiskLevel, RoleCode } from '@prisma/client';
+import * as bcrypt from 'bcryptjs';
+import {
+  IsArray,
+  IsBoolean,
+  IsEmail,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+import { AuthUser, CurrentUser, Roles } from '../common/auth';
+import { PrismaService } from '../common/prisma.service';
+
+const ROLE_CODES = Object.values(RoleCode);
+const RISK_LEVELS = Object.values(RiskLevel);
+
+class MasterDto {
+  @IsString() @MinLength(1) @MaxLength(200) name: string;
+  @IsOptional() @IsString() @MaxLength(20) code?: string;
+  @IsOptional() @IsBoolean() isActive?: boolean;
+  @IsOptional() @IsBoolean() requiresOtherText?: boolean;
+  @IsOptional() @IsInt() sortOrder?: number;
+  @IsOptional() @IsIn(RISK_LEVELS) defaultRiskLevel?: RiskLevel;
+}
+
+class UserDto {
+  @IsString() @MinLength(1) @MaxLength(20) employeeCode: string;
+  @IsString() @MinLength(3) @MaxLength(50) username: string;
+  @IsString() @MinLength(1) @MaxLength(150) fullName: string;
+  @IsOptional() @IsString() @MaxLength(100) position?: string;
+  @IsOptional() @IsInt() departmentId?: number | null;
+  @IsOptional() @IsEmail() email?: string;
+  @IsOptional() @IsString() @MaxLength(30) phone?: string;
+  @IsOptional() @IsBoolean() isActive?: boolean;
+  @IsArray() @IsIn(ROLE_CODES, { each: true }) roles: RoleCode[];
+  /** Required when creating; optional on update (blank = keep current). */
+  @IsOptional() @IsString() @MinLength(8, { message: 'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร' }) password?: string;
+}
+
+class RuleDto {
+  @IsOptional() @IsInt() departmentId?: number | null;
+  @IsOptional() @IsIn(RISK_LEVELS) riskLevel?: RiskLevel | null;
+  @IsInt() approverUserId: number;
+  @IsOptional() @IsInt() priority?: number;
+}
+
+/** Which master tables the generic CRUD may touch, and the fields each accepts. */
+const MASTER = {
+  departments: { model: 'department', fields: ['code', 'name', 'isActive'] },
+  'visitor-types': { model: 'visitorType', fields: ['name', 'isActive', 'requiresOtherText', 'sortOrder'] },
+  areas: { model: 'area', fields: ['name', 'isActive', 'defaultRiskLevel'] },
+  measures: { model: 'controlMeasure', fields: ['name', 'isActive'] },
+} as const;
+type MasterKey = keyof typeof MASTER;
+
+const userSelect = {
+  id: true,
+  employeeCode: true,
+  username: true,
+  fullName: true,
+  position: true,
+  departmentId: true,
+  department: { select: { name: true } },
+  email: true,
+  phone: true,
+  isActive: true,
+  lastLoginAt: true,
+  roles: { select: { role: true } },
+} satisfies Prisma.UserSelect;
+
+/** Lookups every logged-in user needs (form dropdowns). */
+@Controller('master')
+export class MasterController {
+  constructor(private readonly prisma: PrismaService) {}
+
+  @Get()
+  async all() {
+    const [departments, visitorTypes, areas, measures] = await Promise.all([
+      this.prisma.department.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }),
+      this.prisma.visitorType.findMany({ where: { isActive: true }, orderBy: { sortOrder: 'asc' } }),
+      this.prisma.area.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }),
+      this.prisma.controlMeasure.findMany({ where: { isActive: true }, orderBy: { id: 'asc' } }),
+    ]);
+    return { departments, visitorTypes, areas, measures };
+  }
+}
+
+@Controller('admin')
+@Roles('HR')
+export class AdminController {
+  constructor(private readonly prisma: PrismaService) {}
+
+  // ----- master data -----
+
+  @Get('master/:entity')
+  listMaster(@Param('entity') entity: string) {
+    const { model } = this.master(entity);
+    return (this.prisma[model] as any).findMany({ orderBy: { id: 'asc' } });
+  }
+
+  @Post('master/:entity')
+  async createMaster(@CurrentUser() user: AuthUser, @Param('entity') entity: string, @Body() dto: MasterDto) {
+    const { model, fields } = this.master(entity);
+    const data = this.pick(dto, fields);
+    if (model === 'department' && !data.code) throw new BadRequestException('กรุณาระบุรหัสหน่วยงาน');
+    const row = await (this.prisma[model] as any).create({ data });
+    await this.audit(user, model, row.id, 'CREATE', null, row);
+    return row;
+  }
+
+  @Put('master/:entity/:id')
+  async updateMaster(
+    @CurrentUser() user: AuthUser,
+    @Param('entity') entity: string,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: MasterDto,
+  ) {
+    const { model, fields } = this.master(entity);
+    const delegate = this.prisma[model] as any;
+    const before = await delegate.findUniqueOrThrow({ where: { id } });
+    const row = await delegate.update({ where: { id }, data: this.pick(dto, fields) });
+    await this.audit(user, model, id, 'UPDATE', before, row);
+    return row;
+  }
+
+  // ----- users -----
+
+  @Get('users')
+  users() {
+    return this.prisma.user.findMany({ select: userSelect, orderBy: { id: 'asc' } });
+  }
+
+  @Post('users')
+  @Roles('ADMIN')
+  async createUser(@CurrentUser() user: AuthUser, @Body() dto: UserDto) {
+    if (!dto.password) throw new BadRequestException('กรุณากำหนดรหัสผ่าน');
+    const row = await this.prisma.user.create({
+      data: {
+        ...this.userFields(dto),
+        passwordHash: await bcrypt.hash(dto.password, 10),
+        roles: { create: dto.roles.map((role) => ({ role })) },
+      },
+      select: userSelect,
+    });
+    await this.audit(user, 'user', row.id, 'CREATE', null, row);
+    return row;
+  }
+
+  @Put('users/:id')
+  @Roles('ADMIN')
+  async updateUser(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: UserDto) {
+    if (id === user.id && !dto.roles.includes('ADMIN') && user.roles.includes('ADMIN')) {
+      throw new BadRequestException('ไม่สามารถถอดสิทธิ์ผู้ดูแลระบบของตัวเองได้');
+    }
+    const before = await this.prisma.user.findUniqueOrThrow({ where: { id }, select: userSelect });
+    const row = await this.prisma.$transaction(async (tx) => {
+      await tx.userRole.deleteMany({ where: { userId: id } });
+      return tx.user.update({
+        where: { id },
+        data: {
+          ...this.userFields(dto),
+          ...(dto.password && { passwordHash: await bcrypt.hash(dto.password, 10) }),
+          roles: { create: dto.roles.map((role) => ({ role })) },
+        },
+        select: userSelect,
+      });
+    });
+    await this.audit(user, 'user', id, 'UPDATE', before, row);
+    return row;
+  }
+
+  // ----- approval routing -----
+
+  @Get('approval-rules')
+  rules() {
+    return this.prisma.approvalRule.findMany({
+      include: { department: { select: { name: true } }, approver: { select: { fullName: true } } },
+      orderBy: { id: 'asc' },
+    });
+  }
+
+  @Post('approval-rules')
+  async createRule(@CurrentUser() user: AuthUser, @Body() dto: RuleDto) {
+    const approver = await this.prisma.user.findFirst({
+      where: { id: dto.approverUserId, roles: { some: { role: 'APPROVER' } } },
+    });
+    if (!approver) throw new BadRequestException('ผู้ใช้ที่เลือกไม่มีสิทธิ์ผู้อนุมัติ');
+    const row = await this.prisma.approvalRule.create({
+      data: {
+        departmentId: dto.departmentId ?? null,
+        riskLevel: dto.riskLevel ?? null,
+        approverUserId: dto.approverUserId,
+        priority: dto.priority ?? 0,
+      },
+    });
+    await this.audit(user, 'approvalRule', row.id, 'CREATE', null, row);
+    return row;
+  }
+
+  @Delete('approval-rules/:id')
+  @HttpCode(204)
+  async deleteRule(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    const before = await this.prisma.approvalRule.delete({ where: { id } });
+    await this.audit(user, 'approvalRule', id, 'DELETE', before, null);
+  }
+
+  @Get('audit-logs')
+  auditLogs() {
+    return this.prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 200 });
+  }
+
+  private master(entity: string) {
+    const def = MASTER[entity as MasterKey];
+    if (!def) throw new BadRequestException('ไม่รู้จักข้อมูลประเภทนี้');
+    return def;
+  }
+
+  private pick(dto: MasterDto, fields: readonly string[]) {
+    return Object.fromEntries(
+      fields.filter((f) => dto[f as keyof MasterDto] !== undefined).map((f) => [f, dto[f as keyof MasterDto]]),
+    );
+  }
+
+  private userFields(dto: UserDto) {
+    return {
+      employeeCode: dto.employeeCode.trim(),
+      username: dto.username.trim(),
+      fullName: dto.fullName.trim(),
+      position: dto.position?.trim() || null,
+      departmentId: dto.departmentId ?? null,
+      email: dto.email?.trim() || null,
+      phone: dto.phone?.trim() || null,
+      isActive: dto.isActive ?? true,
+    };
+  }
+
+  private audit(user: AuthUser, entity: string, entityId: number, action: string, oldData: unknown, newData: unknown) {
+    return this.prisma.auditLog.create({
+      data: {
+        userId: user.id,
+        entity,
+        entityId: String(entityId),
+        action,
+        oldData: (oldData ?? undefined) as Prisma.InputJsonValue | undefined,
+        newData: (newData ?? undefined) as Prisma.InputJsonValue | undefined,
+      },
+    });
+  }
+}

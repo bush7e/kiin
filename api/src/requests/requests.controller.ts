@@ -1,0 +1,118 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseIntPipe,
+  Post,
+  Put,
+  Query,
+  Res,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { Response } from 'express';
+import { AuthUser, CurrentUser, Roles } from '../common/auth';
+import { uploadOptions } from '../common/files';
+import { ApproveDto, AssessDto, AttachmentMetaDto, CancelDto, HrReviewDto, ListQuery, RequestDto } from './dto';
+import { RequestsService } from './requests.service';
+import { WorkflowService } from './workflow.service';
+
+@Controller('requests')
+export class RequestsController {
+  constructor(
+    private readonly requests: RequestsService,
+    private readonly workflow: WorkflowService,
+  ) {}
+
+  @Get()
+  list(@CurrentUser() user: AuthUser, @Query() q: ListQuery) {
+    return this.requests.list(user, q);
+  }
+
+  @Get(':id')
+  get(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    return this.requests.get(user, id);
+  }
+
+  @Post()
+  @Roles('REQUESTER')
+  create(@CurrentUser() user: AuthUser, @Body() dto: RequestDto) {
+    return this.requests.create(user, dto);
+  }
+
+  @Put(':id')
+  update(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: RequestDto) {
+    return this.requests.update(user, id, dto);
+  }
+
+  @Post(':id/submit')
+  @HttpCode(204)
+  submit(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    return this.requests.submit(user, id);
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(204)
+  cancel(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: CancelDto) {
+    return this.requests.cancel(user, id, dto.reason);
+  }
+
+  @Post(':id/attachments')
+  @UseInterceptors(FileInterceptor('file', uploadOptions))
+  addAttachment(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file: Express.Multer.File,
+    @Body() meta: AttachmentMetaDto,
+  ) {
+    return this.requests.addAttachment(user, id, file, meta);
+  }
+
+  @Delete(':id/attachments/:attId')
+  @HttpCode(204)
+  removeAttachment(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('attId', ParseIntPipe) attId: number,
+  ) {
+    return this.requests.removeAttachment(user, id, attId);
+  }
+
+  @Get(':id/attachments/:attId')
+  async downloadAttachment(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('attId', ParseIntPipe) attId: number,
+    @Res() res: Response,
+  ) {
+    const att = await this.requests.attachmentFile(user, id, attId);
+    res.setHeader('Content-Type', att.mimeType);
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(att.fileName)}`);
+    res.sendFile(att.absolutePath);
+  }
+
+  @Post(':id/assess')
+  @Roles('SAFETY')
+  @HttpCode(204)
+  assess(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: AssessDto) {
+    return this.workflow.assess(user, id, dto);
+  }
+
+  @Post(':id/approve')
+  @Roles('APPROVER')
+  @HttpCode(204)
+  approve(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: ApproveDto) {
+    return this.workflow.approve(user, id, dto);
+  }
+
+  @Post(':id/hr-review')
+  @Roles('HR')
+  @HttpCode(204)
+  hrReview(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: HrReviewDto) {
+    return this.workflow.hrReview(user, id, dto);
+  }
+}
