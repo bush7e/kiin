@@ -1,0 +1,95 @@
+# ระบบขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ — บริษัท น้ำตาลสุรินทร์ จำกัด
+
+Web app for employees to bring outside visitors (contractors, auditors, media…) into the sugar factory,
+following form **FM-51110-60** and procedure **SD-50000-100**. UI text is Thai; talk to the user in Thai.
+See `README.md` for setup and the user-facing feature list.
+
+## Stack and layout
+
+- `api/` — NestJS 11 + Prisma 6 + PostgreSQL, port 4000, global prefix `/api`. JWT in httpOnly cookie `svp_token`.
+- `web/` — Next.js 15 (App Router, client components) + React 19 + Tailwind 4, port 3000.
+  `/api/*` is proxied to the API by `next.config.ts` rewrites, so the cookie is same-origin.
+- Dev DB: `npm run db` (in `api/`) starts `embedded-postgres` on port 5433, data in `api/.pgdata` (forced UTF-8).
+- Employee login: CyberHRM on SQL Server `192.168.20.9`, view `V_Bank` (see "HR integration").
+
+Key files: `api/prisma/schema.prisma`, `api/src/requests/workflow.service.ts` (all approval steps),
+`api/src/common/hrm.service.ts`, `api/src/auth/auth.controller.ts`, `web/components/RequestForm.tsx`,
+`web/app/(main)/requests/[id]/assess/page.tsx`, `web/app/(main)/gate/page.tsx`, `web/app/(main)/admin/page.tsx`.
+
+## Running (Windows)
+
+PowerShell blocks `npm.ps1` on this machine — use `npm.cmd` or a Command Prompt / Git Bash terminal.
+Three terminals: `npm.cmd run db` → wait for "PostgreSQL ready" → `npm.cmd run api` → `npm.cmd run web`.
+Open http://localhost:3000 (LAN: http://192.168.230.66:3000 when this PC serves it).
+
+Checks: `cd web && npx tsc --noEmit`, `cd api && npx tsc --noEmit -p .`. There is no automated test suite;
+features were verified with ad-hoc API scripts and the in-app browser.
+
+## Workflow (agreed with the customer)
+
+1. พนักงาน (REQUESTER) fills the request and **must tick the host confirmation** — only employees may bring outsiders;
+   the submitter is recorded as "พนักงานผู้พาเข้า". → `PENDING_SAFETY`
+2. จป. (SAFETY) scores every active risk criterion (overall = highest), picks measures, result:
+   PASS / CONDITIONAL (conditions required) / REJECT / RETURN; drafts allowed. → `PENDING_HR`
+3. ผู้จัดการฝ่าย HR (HR) approves / rejects / returns. → `PENDING_APPROVAL`, routed to the head of the requester's ฝ่าย
+4. หัวหน้าฝ่ายของผู้ยื่น (APPROVER) approves → `APPROVED`, QR token issued per visitor.
+5. รปภ. (SECURITY) scans QR / searches, records in/out per person → `IN_PROGRESS` → `COMPLETED` when all leave.
+   Hourly job closes overdue requests (`EXPIRED` / `COMPLETED`).
+
+The requester gets an in-app notification at every step. ADMIN passes every role check.
+Approver routing (`pickApprover`): most specific `approval_rules` row (dept+risk → dept → risk → any),
+else an APPROVER in the requester's own department, else any APPROVER.
+
+## HR integration (CyberHRM)
+
+- Settings in `api/.env` (`HRM_SERVER`, `HRM_DATABASE`, `HRM_USER`, `HRM_PASSWORD`); never commit `.env` or print the password.
+- Login: local accounts have `passwordHash` and are checked locally; everyone else is checked live against
+  `V_Bank` (`PersonCode` = username, `Pws` = plaintext password, compared in JS). HR passwords are never stored.
+- On each login the user is synced (`api/src/auth/employees.ts`): name, `PositionNameT`, ฝ่าย (`Cmb1ID/Cmb1NameT` →
+  department code `HRM-<id>`), `CurrentTel`. New users get REQUESTER only. `ResignStatus = 1` → blocked + deactivated.
+- **Never select `AccountNO` or `TaxID`** (bank account / tax ID) from `V_Bank`.
+- Admin → ตั้งค่าระบบ → ผู้ใช้งานและสิทธิ์ → "เพิ่มพนักงานจาก HR" searches HR and grants roles before first login.
+  HR-sourced profiles are read-only there; only roles and active flag change.
+- Org levels in HR: Cmb1 = ฝ่าย (17), Cmb2 = ส่วน, Cmb3 = แผนก, Cmb4 = หน่วย. Customer chose ฝ่าย for approval.
+
+## Status (as of 30 ต.ค. 2569)
+
+Done and committed: full workflow, risk assessment page (mockup-style), editable risk criteria, QR passes,
+gate page, reports + CSV export, printable FM form, notifications, attachments dropzone, HR login.
+Request data was cleared at the customer's request (numbering restarts at `<ปีพ.ศ.>/0001`).
+
+Verified: HR connection, HR search, wrong-password rejection. **Not yet verified: a successful login with a
+real employee account** (the user must test with their own credentials — do not read anyone's `Pws` to log in).
+
+## Open items / next steps
+
+- **Position → role mapping** (proposed, awaiting go-ahead): table in settings mapping exact `PositionNameT`
+  values to roles, applied on every login. Relevant HR positions found: พนักงานรักษาความปลอดภัย (64),
+  รองหัวหน้ากะรักษาความปลอดภัย (3) → รปภ.; หัวหน้าแผนกความปลอดภัยและอาชีวอนามัย (6) → จป.;
+  ผู้จัดการฝ่ายบริหารทรัพยากรมนุษย์และธุรการ → HR; ผู้จัดการฝ่าย… exists for only 5 of 17 ฝ่าย.
+  Do not match on keywords ("ความปลอดภัย" also matches guards).
+- Before go-live: deploy to a company server (production build, real PostgreSQL + backups, run as service),
+  HTTPS (phone camera QR scanning needs it), assign real roles + ฝ่าย heads, disable demo accounts and change
+  `admin` password, strong `JWT_SECRET`, customer UAT.
+- Tell customer IT: `CaneAccount` has database-wide SELECT on CyberHRM (1,157 tables, 73 views) — should be limited
+  to a narrow view with only the columns we use; `Pws` is plaintext and 153 employees use their code as password;
+  3 active `PersonCode`s are duplicated.
+- Email / LINE Messaging API notifications (hook point: `NotificationsService.toUsers`). LINE Notify is discontinued.
+- Visitor type: contractors use "อื่นๆ" + free text for now (customer's choice); a separate type needs customer approval
+  because it changes the printed FM form.
+- Seed (`api/prisma/seed.ts`) still creates sample requests if the DB is reset; strip them before production.
+
+## Demo accounts (local, password `demo1234`)
+
+`admin`, `hr`, `safety`, `approver` (head of ฝ่ายวิศวกรรมฯ), `requester`, `guard`.
+
+## Gotchas
+
+- Prisma `generate` fails with EPERM while the API is running (engine DLL locked). Types still regenerate and
+  `nest start --watch` reloads fine; restart the API if runtime client errors appear.
+- `prisma migrate reset` requires explicit user consent (`PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION`); ask first,
+  and remember the user may have real test data.
+- Thai text in shell `curl -d` arguments gets mangled on this Windows bash — write JSON via Node scripts instead.
+- New PostgreSQL clusters must be UTF-8 (`initdbFlags` in `scripts/dev-db.mjs`); Thai Windows defaults to WIN874.
+- API endpoints that return nothing use `@HttpCode(204)`; `web/lib/api.ts` handles empty bodies.
+- Git author is configured as `bush7e <levelgoup@gmail.com>`; the user's work email is papavarin.s@surinsugar.com.
