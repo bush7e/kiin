@@ -2,7 +2,7 @@
 
 import { Paperclip, Plus, Save, Send, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fileSize, RISK_LABEL, todayIso } from '@/lib/format';
@@ -70,6 +70,9 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   );
   const [attachments, setAttachments] = useState(existing?.attachments ?? []);
   const [pending, setPending] = useState<PendingFile[]>([]);
+
+  // A message from the last submit attempt is stale once the user edits the form.
+  useEffect(() => setError(null), [f, areaIds, visitors, pending]);
 
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
   const setVisitor = (i: number, k: keyof VisitorRow, v: string) =>
