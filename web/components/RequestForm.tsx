@@ -12,9 +12,6 @@ import { Alert, Button, cx, Field, Spinner } from './ui';
 interface VisitorRow {
   fullName: string;
   position: string;
-  vehiclePlate: string;
-  /** ติ๊ก "ไม่ได้นำรถเข้ามา" แทนการกรอกทะเบียน */
-  noCar: boolean;
 }
 
 interface PendingFile {
@@ -26,7 +23,7 @@ interface PendingFile {
 
 const MAX_FILE = 10 * 1024 * 1024;
 
-const emptyVisitor = (): VisitorRow => ({ fullName: '', position: '', vehiclePlate: '', noCar: false });
+const emptyVisitor = (): VisitorRow => ({ fullName: '', position: '' });
 
 function Section({ no, title, hint, children }: { no: number; title: string; hint?: string; children: ReactNode }) {
   return (
@@ -62,6 +59,9 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<'draft' | 'submit' | null>(null);
   const [hostConfirmed, setHostConfirmed] = useState(false);
+  // ทะเบียนรถกรอกครั้งเดียวสำหรับทั้งคณะ (หลายคันคั่นด้วย ,) แล้วบันทึกให้ผู้เข้าพื้นที่ทุกคน
+  const [plate, setPlate] = useState(() => existing?.visitors.find((v) => v.vehiclePlate)?.vehiclePlate ?? '');
+  const [noCar, setNoCar] = useState(() => !!existing && !existing.visitors.some((v) => v.vehiclePlate));
 
   const [f, setF] = useState(() => ({
     applicantName: existing?.applicantName ?? '',
@@ -82,7 +82,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   }));
   const [areaIds, setAreaIds] = useState<number[]>(existing?.areas.map((a) => a.area.id) ?? []);
   const [visitors, setVisitors] = useState<VisitorRow[]>(
-    existing?.visitors.map((v) => ({ fullName: v.fullName, position: v.position ?? '', vehiclePlate: v.vehiclePlate ?? '', noCar: !v.vehiclePlate })) ?? [
+    existing?.visitors.map((v) => ({ fullName: v.fullName, position: v.position ?? '' })) ?? [
       emptyVisitor(),
     ],
   );
@@ -103,7 +103,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   useEffect(() => setError(null), [f, areaIds, visitors, pending, hostConfirmed]);
 
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
-  const setVisitor = (i: number, k: keyof VisitorRow, v: string | boolean) =>
+  const setVisitor = (i: number, k: keyof VisitorRow, v: string) =>
     setVisitors((rows) => rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
 
   if (!master.data) return <Spinner />;
@@ -120,8 +120,9 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
       if (!f.applicantAddress.trim()) return setError('กรุณากรอกที่อยู่ (ส่วนที่ 1)');
       if (!f.applicantPhone.trim()) return setError('กรุณากรอกเบอร์ติดต่อ (ส่วนที่ 1)');
       if (!rows.length) return setError('กรุณากรอกรายชื่อผู้เข้าพื้นที่อย่างน้อย 1 คน');
-      const missing = rows.findIndex((v) => !v.position.trim() || (!v.noCar && !v.vehiclePlate.trim()));
-      if (missing >= 0) return setError(`กรุณากรอกตำแหน่งและทะเบียนรถของผู้เข้าพื้นที่คนที่ ${missing + 1} (ถ้าไม่ได้นำรถเข้ามา ให้ติ๊ก "ไม่ได้นำรถเข้ามา")`);
+      const missing = rows.findIndex((v) => !v.position.trim());
+      if (missing >= 0) return setError(`กรุณากรอกตำแหน่งของผู้เข้าพื้นที่คนที่ ${missing + 1}`);
+      if (!noCar && !plate.trim()) return setError('กรุณากรอกทะเบียนรถ (ส่วนที่ 1) — ถ้าไม่ได้นำรถเข้ามา ให้ติ๊ก "ไม่ได้นำรถเข้ามา"');
       if (!f.approvalDepartmentId) return setError('กรุณาเลือกฝ่ายที่บุคคลภายนอกจะไปทำงาน เพื่อขออนุมัติจากผู้จัดการฝ่ายนั้น (ส่วนที่ 2)');
       if (!f.purpose.trim()) return setError('กรุณาระบุวัตถุประสงค์ (ส่วนที่ 2)');
       if (!areaIds.length) return setError('กรุณาเลือกพื้นที่ที่จะเข้าอย่างน้อย 1 พื้นที่');
@@ -131,7 +132,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
     setSaving(mode);
     try {
       // "เอกสารแนบ มี/ไม่มี" on the FM form follows the files actually attached.
-      const body = { ...f, hasAttachment: attachments.length + pending.length > 0, areaIds, visitors: rows.map(({ noCar, ...v }) => ({ ...v, vehiclePlate: noCar ? '' : v.vehiclePlate.trim(), position: v.position.trim() })) };
+      const body = { ...f, hasAttachment: attachments.length + pending.length > 0, areaIds, visitors: rows.map((v) => ({ fullName: v.fullName, position: v.position.trim(), vehiclePlate: noCar ? '' : plate.trim() })) };
       const saved = existing
         ? await api<{ id: number }>(`/requests/${existing.id}`, { method: 'PUT', body })
         : await api<{ id: number }>('/requests', { body });
@@ -207,6 +208,12 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
           <Field label="เบอร์ติดต่อ" required className="col-span-2 md:col-span-1">
             <input className="input" inputMode="tel" value={f.applicantPhone} onChange={(e) => set('applicantPhone', e.target.value)} required />
           </Field>
+          <Field label="ทะเบียนรถ" required={!noCar} hint="กรอกครั้งเดียวสำหรับทั้งคณะ ถ้ามีหลายคันคั่นด้วย ," className="col-span-2 md:col-span-3">
+            <input className="input" value={noCar ? '' : plate} disabled={noCar} placeholder={noCar ? 'ไม่ได้นำรถเข้ามา' : 'เช่น กข 1234 สุรินทร์, 5กค 678 ขอนแก่น'} onChange={(e) => setPlate(e.target.value)} />
+          </Field>
+          <label className="col-span-2 flex min-h-11 cursor-pointer items-center gap-2 self-end rounded-xl border border-slate-200 px-3 text-sm text-slate-700 hover:bg-slate-50 md:col-span-1">
+            <input type="checkbox" checked={noCar} onChange={(e) => setNoCar(e.target.checked)} /> ไม่ได้นำรถเข้ามา
+          </label>
         </div>
 
         <div className="border-t border-slate-100 pt-5">
@@ -222,16 +229,10 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
           <ul className="space-y-3">
             {visitors.map((v, i) => (
               <li key={i} className="relative rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:p-4">
-                <div className="grid gap-3 sm:grid-cols-[2rem_1.4fr_1fr_1fr] sm:items-end">
+                <div className="grid gap-3 sm:grid-cols-[2rem_1.4fr_1fr] sm:items-end">
                   <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-sm font-semibold text-brand-700 ring-1 ring-slate-200">{i + 1}</span>
                   <Field label="ชื่อ - สกุล" required><input className="input" value={v.fullName} onChange={(e) => setVisitor(i, 'fullName', e.target.value)} /></Field>
                   <Field label="ตำแหน่ง" required><input className="input" value={v.position} onChange={(e) => setVisitor(i, 'position', e.target.value)} /></Field>
-                  <Field label="ทะเบียนรถ" required={!v.noCar}>
-                    <input className="input" value={v.noCar ? '' : v.vehiclePlate} disabled={v.noCar} placeholder={v.noCar ? 'ไม่ได้นำรถเข้ามา' : 'กข 1234 สุรินทร์'} onChange={(e) => setVisitor(i, 'vehiclePlate', e.target.value)} />
-                    <span className="mt-1.5 flex items-center gap-2 text-xs text-slate-600">
-                      <input type="checkbox" checked={v.noCar} onChange={(e) => setVisitor(i, 'noCar', e.target.checked)} /> ไม่ได้นำรถเข้ามา
-                    </span>
-                  </Field>
                 </div>
                 {visitors.length > 1 && (
                   <button type="button" onClick={() => setVisitors((rows) => rows.filter((_, j) => j !== i))} className="absolute right-2 top-2 rounded-full p-2 text-red-500 hover:bg-red-50 sm:right-3 sm:top-3" aria-label="ลบรายชื่อ">

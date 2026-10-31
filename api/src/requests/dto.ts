@@ -18,7 +18,7 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 export class VisitorDto {
   @IsString() @MinLength(1) @MaxLength(150) fullName: string;
   @IsOptional() @IsString() @MaxLength(100) position?: string;
-  @IsOptional() @IsString() @MaxLength(30) vehiclePlate?: string;
+  @IsOptional() @IsString() @MaxLength(100) vehiclePlate?: string;
 }
 
 export class RequestDto {
