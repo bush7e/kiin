@@ -82,6 +82,27 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
         </div>
       </div>
 
+      {['APPROVED', 'IN_PROGRESS', 'COMPLETED'].includes(r.status) && (
+        <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-green-200 bg-gradient-to-r from-green-50 to-white p-4 shadow-sm sm:p-5">
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-leaf-600 text-white shadow">
+            <CheckCircle2 className="h-8 w-8" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-lg font-bold text-green-800 sm:text-xl">คำขอได้รับการอนุมัติแล้ว</div>
+            <p className="mt-0.5 text-sm text-slate-600">
+              {r.approver && <>อนุมัติโดย <b className="text-slate-800">{r.approver.fullName}</b>{r.approver.position && ` (${r.approver.position})`}</>}
+              {r.approvedAt && <> เมื่อ {fmtDateTime(r.approvedAt)}</>}
+            </p>
+            <p className="text-sm text-slate-600">
+              เข้าพื้นที่ได้ {fmtVisitDate(r)} เวลา {r.timeFrom} – {r.timeTo} น.
+              {r.status === 'IN_PROGRESS' && ' · ขณะนี้มีผู้อยู่ในพื้นที่'}
+              {r.status === 'COMPLETED' && ' · เสร็จสิ้นแล้ว'}
+            </p>
+            {r.status === 'APPROVED' && <p className="mt-1 text-sm font-medium text-green-700">ให้บุคคลภายนอกแสดงบัตรผ่าน QR ที่ป้อม รปภ. ตอนเข้าพื้นที่</p>}
+          </div>
+          {hasPasses && <LinkButton href={`/print/${r.id}/passes`} variant="success"><QrCode className="h-4 w-4" /> เปิดบัตรผ่าน QR</LinkButton>}
+        </div>
+      )}
       {r.status === 'RETURNED' && isOwner && (
         <Alert kind="warning">
           คำขอถูกส่งกลับให้แก้ไข: <b>{r.actions.filter((a) => a.action === 'RETURN').at(-1)?.comment}</b>
