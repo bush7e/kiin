@@ -1,12 +1,27 @@
 'use client';
 
-import { Leaf, Printer } from 'lucide-react';
+import { Camera, CameraOff, CheckCircle2, Leaf, Printer } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { use } from 'react';
-import { Alert, Button, Spinner } from '@/components/ui';
+import { use, type ReactNode } from 'react';
+import { Alert, Button, cx, Spinner } from '@/components/ui';
 import { useApi } from '@/lib/api';
 import { fmtVisitDate, RISK_LABEL } from '@/lib/format';
 import type { RequestDetail } from '@/lib/types';
+
+const RISK_CHIP = {
+  LOW: 'bg-green-50 text-green-700 ring-green-200',
+  MEDIUM: 'bg-amber-50 text-amber-700 ring-amber-200',
+  HIGH: 'bg-red-50 text-red-700 ring-red-200',
+};
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex gap-3 py-1.5 text-sm">
+      <dt className="w-20 shrink-0 text-slate-500">{label}</dt>
+      <dd className="min-w-0 flex-1 font-medium text-slate-800">{children}</dd>
+    </div>
+  );
+}
 
 /** One QR pass per visitor — print, or save as PDF / screenshot and send to the visitor. */
 export default function PassesPage({ params }: { params: Promise<{ id: string }> }) {
@@ -19,41 +34,77 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
   const risk = r.assessments[0]?.riskLevel;
 
   return (
-    <div className="min-h-screen bg-slate-200 py-6 print:bg-white print:py-0">
-      <div className="no-print mx-auto mb-4 flex max-w-[210mm] items-center justify-between gap-2 px-4">
-        <p className="text-sm text-slate-600">ส่งบัตรให้ผู้เข้าพื้นที่ แสดง QR ที่ป้อม รปภ. ในวันที่ได้รับอนุญาต</p>
+    <div className="min-h-screen bg-gradient-to-b from-brand-50 to-slate-200 py-5 print:bg-white print:py-0">
+      <div className="no-print mx-auto mb-5 flex max-w-[210mm] flex-wrap items-center justify-between gap-3 px-4">
+        <div>
+          <h1 className="text-lg font-bold text-navy-800">บัตรผ่านเข้าพื้นที่ · คำขอ {r.requestNo}</h1>
+          <p className="text-sm text-slate-600">ส่งบัตรให้ผู้เข้าพื้นที่ แล้วแสดง QR ที่ป้อม รปภ. ในวันที่ได้รับอนุญาต</p>
+        </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => history.back()}>กลับ</Button>
-          <Button onClick={() => print()}><Printer className="h-4 w-4" /> พิมพ์</Button>
+          <Button onClick={() => print()}><Printer className="h-4 w-4" /> พิมพ์ทั้งหมด ({visitors.length})</Button>
         </div>
       </div>
-      <div className="mx-auto grid max-w-[210mm] grid-cols-1 gap-4 px-4 sm:grid-cols-2 print:grid-cols-2 print:gap-3 print:px-0">
+
+      <div className="mx-auto grid max-w-[210mm] grid-cols-1 justify-items-center gap-5 px-4 sm:grid-cols-2 print:grid-cols-2 print:gap-4 print:px-0">
         {visitors.map((v) => (
-          <div key={v.id} className="break-inside-avoid overflow-hidden rounded-xl border-2 border-brand-600 bg-white">
-            <div className="flex items-center gap-2 bg-brand-600 px-4 py-2 text-white">
-              <Leaf className="h-5 w-5" />
-              <div className="leading-tight">
-                <div className="text-sm font-bold">บัตรผ่านเข้าพื้นที่ (VISITOR PASS)</div>
-                <div className="text-[11px] opacity-90">บริษัท น้ำตาลสุรินทร์ จำกัด</div>
+          <article key={v.id} className="w-full max-w-sm break-inside-avoid overflow-hidden rounded-3xl bg-white shadow-lg ring-1 ring-slate-200 print:shadow-none print:ring-slate-400">
+            <header className="relative overflow-hidden bg-gradient-to-br from-navy-800 via-brand-700 to-brand-600 px-5 pb-8 pt-5 text-white">
+              <div className="absolute -right-8 -top-8 h-28 w-28 rounded-full bg-white/10" />
+              <div className="absolute -bottom-10 right-10 h-24 w-24 rounded-full bg-white/10" />
+              <div className="relative flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15 ring-1 ring-white/30"><Leaf className="h-5 w-5" /></span>
+                <div className="leading-tight">
+                  <div className="text-xs font-medium tracking-widest text-blue-100">SURINSUGAR</div>
+                  <div className="text-base font-bold">บัตรผ่านเข้าพื้นที่</div>
+                </div>
+                <span className="ml-auto text-[10px] font-semibold tracking-widest text-blue-100">VISITOR PASS</span>
               </div>
-            </div>
-            <div className="flex gap-4 p-4">
-              <QRCodeSVG value={v.qrToken!} size={128} level="M" />
-              <div className="min-w-0 text-sm">
-                <div className="text-lg font-bold text-navy-800">{v.fullName}</div>
-                <div className="text-slate-600">{r.applicantOrg}</div>
-                <div className="mt-2">วันที่: <b>{fmtVisitDate(r)}</b></div>
-                <div>เวลา: <b>{r.timeFrom} – {r.timeTo} น.</b></div>
-                {v.vehiclePlate && <div>ทะเบียน: {v.vehiclePlate}</div>}
-                <div>ผู้พาเข้า: {r.requester.fullName}{r.requester.phone && ` (${r.requester.phone})`}</div>
-                <div className="mt-1 text-xs text-slate-500">เลขที่ {r.requestNo}{risk && ` · ความเสี่ยง${RISK_LABEL[risk]}`}</div>
+            </header>
+
+            <div className="-mt-5 rounded-t-3xl bg-white px-5 pt-6">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2.5 py-1 text-xs font-semibold text-green-700 ring-1 ring-inset ring-green-200">
+                  <CheckCircle2 className="h-3.5 w-3.5" /> อนุมัติแล้ว
+                </span>
+                <span className="text-xs text-slate-500">เลขที่ {r.requestNo}</span>
               </div>
+              <h2 className="mt-3 break-words text-2xl font-bold leading-tight text-navy-800">{v.fullName}</h2>
+              <p className="text-sm text-slate-600">{v.position ? `${v.position} · ` : ''}{r.applicantOrg}</p>
+
+              <div className="my-4 flex justify-center">
+                <div className="rounded-2xl border-2 border-dashed border-brand-200 bg-white p-3">
+                  <QRCodeSVG value={v.qrToken!} size={168} level="M" />
+                </div>
+              </div>
+              <p className="text-center text-xs text-slate-500">แสดง QR นี้ที่ป้อม รปภ. ตอนเข้าและออกจากพื้นที่</p>
+
+              <dl className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
+                <Row label="วันที่">{fmtVisitDate(r)}</Row>
+                <Row label="เวลา">{r.timeFrom} – {r.timeTo} น.</Row>
+                {v.vehiclePlate && <Row label="ทะเบียนรถ">{v.vehiclePlate}</Row>}
+                <Row label="ผู้พาเข้า">{r.requester.fullName}{r.requester.phone && <span className="font-normal text-slate-500"> · โทร {r.requester.phone}</span>}</Row>
+                <Row label="พื้นที่">
+                  <span className="flex flex-wrap gap-1">
+                    {r.areas.map((a) => <span key={a.area.id} className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">{a.area.name}</span>)}
+                  </span>
+                </Row>
+              </dl>
             </div>
-            <div className="border-t border-dashed px-4 py-2 text-[11px] text-slate-500">
-              พื้นที่: {r.areas.map((a) => a.area.name).join(', ')} · {r.photoRequested ? 'อนุญาตถ่ายภาพ' : 'ห้ามถ่ายภาพ'}
-              <div className="mt-0.5 break-all font-mono text-[10px] text-slate-400">รหัส: {v.qrToken}</div>
-            </div>
-          </div>
+
+            <footer className="mt-3 flex items-center justify-between gap-2 border-t border-dashed border-slate-300 bg-slate-50 px-5 py-3">
+              <span className={cx('inline-flex items-center gap-1 text-xs font-medium', r.photoRequested ? 'text-green-700' : 'text-red-600')}>
+                {r.photoRequested ? <Camera className="h-4 w-4" /> : <CameraOff className="h-4 w-4" />}
+                {r.photoRequested ? 'อนุญาตถ่ายภาพ' : 'ห้ามถ่ายภาพ'}
+              </span>
+              {risk && (
+                <span className={cx('rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset', RISK_CHIP[risk])}>
+                  ความเสี่ยง{RISK_LABEL[risk]}
+                </span>
+              )}
+            </footer>
+            <div className="break-all bg-slate-50 px-5 pb-3 font-mono text-[9px] text-slate-400">รหัส: {v.qrToken}</div>
+          </article>
         ))}
       </div>
     </div>
