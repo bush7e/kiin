@@ -112,16 +112,21 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   async function save(e: FormEvent, mode: 'draft' | 'submit') {
     e.preventDefault();
     setError(null);
-    if (!f.approvalDepartmentId) return setError('กรุณาเลือกฝ่ายที่บุคคลภายนอกจะไปทำงาน เพื่อขออนุมัติจากผู้จัดการฝ่ายนั้น (ส่วนที่ 2)');
-    if (!f.visitorTypeId) return setError('กรุณาเลือกประเภทบุคคลภายนอก (ส่วนที่ 3)');
-    if (mode === 'submit' && !hostConfirmed) return setError('กรุณาติ๊กรับรองว่าคุณเป็นผู้พาบุคคลภายนอกเข้าพื้นที่ (ด้านล่าง)');
-    if (mode === 'submit' && !areaIds.length) return setError('กรุณาเลือกพื้นที่ที่จะเข้าอย่างน้อย 1 พื้นที่');
-    if (!f.applicantAddress.trim()) return setError('กรุณากรอกที่อยู่ (ส่วนที่ 1)');
-    if (!f.applicantPhone.trim()) return setError('กรุณากรอกเบอร์ติดต่อ (ส่วนที่ 1)');
+    // A draft only needs the visitor type (the database requires one); everything else is checked when submitting.
+    if (!f.visitorTypeId) return setError('กรุณาเลือกประเภทบุคคลภายนอก (ส่วนที่ 3) — บันทึกร่างต้องเลือกประเภทก่อน');
     const rows = visitors.filter((v) => v.fullName.trim());
-    if (!rows.length) return setError('กรุณากรอกรายชื่อผู้เข้าพื้นที่อย่างน้อย 1 คน');
-    const missing = rows.findIndex((v) => !v.position.trim() || (!v.noCar && !v.vehiclePlate.trim()));
-    if (missing >= 0) return setError(`กรุณากรอกตำแหน่งและทะเบียนรถของผู้เข้าพื้นที่คนที่ ${missing + 1} (ถ้าไม่ได้นำรถเข้ามา ให้ติ๊ก "ไม่ได้นำรถเข้ามา")`);
+    if (mode === 'submit') {
+      if (!f.applicantName.trim() || !f.applicantOrg.trim()) return setError('กรุณากรอกชื่อผู้ขออนุญาตและชื่อหน่วยงาน/บริษัท (ส่วนที่ 1)');
+      if (!f.applicantAddress.trim()) return setError('กรุณากรอกที่อยู่ (ส่วนที่ 1)');
+      if (!f.applicantPhone.trim()) return setError('กรุณากรอกเบอร์ติดต่อ (ส่วนที่ 1)');
+      if (!rows.length) return setError('กรุณากรอกรายชื่อผู้เข้าพื้นที่อย่างน้อย 1 คน');
+      const missing = rows.findIndex((v) => !v.position.trim() || (!v.noCar && !v.vehiclePlate.trim()));
+      if (missing >= 0) return setError(`กรุณากรอกตำแหน่งและทะเบียนรถของผู้เข้าพื้นที่คนที่ ${missing + 1} (ถ้าไม่ได้นำรถเข้ามา ให้ติ๊ก "ไม่ได้นำรถเข้ามา")`);
+      if (!f.approvalDepartmentId) return setError('กรุณาเลือกฝ่ายที่บุคคลภายนอกจะไปทำงาน เพื่อขออนุมัติจากผู้จัดการฝ่ายนั้น (ส่วนที่ 2)');
+      if (!f.purpose.trim()) return setError('กรุณาระบุวัตถุประสงค์ (ส่วนที่ 2)');
+      if (!areaIds.length) return setError('กรุณาเลือกพื้นที่ที่จะเข้าอย่างน้อย 1 พื้นที่');
+      if (!hostConfirmed) return setError('กรุณาติ๊กรับรองว่าคุณเป็นผู้พาบุคคลภายนอกเข้าพื้นที่ (ด้านล่าง)');
+    }
 
     setSaving(mode);
     try {

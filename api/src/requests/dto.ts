@@ -1,6 +1,5 @@
 import { Type } from 'class-transformer';
 import {
-  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -18,29 +17,30 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export class VisitorDto {
   @IsString() @MinLength(1) @MaxLength(150) fullName: string;
-  @IsString() @MinLength(1, { message: 'กรุณาระบุตำแหน่งของผู้เข้าพื้นที่ทุกคน' }) @MaxLength(100) position: string;
+  @IsOptional() @IsString() @MaxLength(100) position?: string;
   @IsOptional() @IsString() @MaxLength(30) vehiclePlate?: string;
 }
 
 export class RequestDto {
-  @IsString() @MinLength(1) @MaxLength(150) applicantName: string;
-  @IsString() @MinLength(1) @MaxLength(200) applicantOrg: string;
-  @IsString() @MinLength(1, { message: 'กรุณากรอกที่อยู่' }) @MaxLength(500) applicantAddress: string;
-  @IsString() @MinLength(1, { message: 'กรุณากรอกเบอร์ติดต่อ' }) @MaxLength(30) applicantPhone: string;
+  // Saving a draft accepts incomplete data; everything required is checked when the request is submitted.
+  @IsString() @MaxLength(150) applicantName: string;
+  @IsString() @MaxLength(200) applicantOrg: string;
+  @IsOptional() @IsString() @MaxLength(500) applicantAddress?: string;
+  @IsOptional() @IsString() @MaxLength(30) applicantPhone?: string;
 
   @Matches(DATE, { message: 'วันที่ไม่ถูกต้อง' }) visitDateFrom: string;
   @Matches(DATE, { message: 'วันที่ไม่ถูกต้อง' }) visitDateTo: string;
   @Matches(TIME, { message: 'เวลาไม่ถูกต้อง' }) timeFrom: string;
   @Matches(TIME, { message: 'เวลาไม่ถูกต้อง' }) timeTo: string;
 
-  @IsString() @MinLength(1) @MaxLength(2000) purpose: string;
+  @IsString() @MaxLength(2000) purpose: string;
   @IsBoolean() photoRequested: boolean;
   @IsOptional() @IsString() @MaxLength(500) photoReason?: string;
 
   @IsInt() visitorTypeId: number;
 
   /** ฝ่ายที่บุคคลภายนอกจะไปทำงาน — ผู้จัดการฝ่ายนี้เป็นผู้อนุมัติขั้นสุดท้าย */
-  @IsInt() approvalDepartmentId: number;
+  @IsOptional() @IsInt() approvalDepartmentId?: number;
   @IsOptional() @IsString() @MaxLength(200) visitorTypeOther?: string;
 
   @IsBoolean() hasAttachment: boolean;
@@ -48,7 +48,6 @@ export class RequestDto {
   @IsArray() @IsInt({ each: true }) areaIds: number[];
 
   @IsArray()
-  @ArrayMinSize(1, { message: 'ต้องมีผู้เข้าพื้นที่อย่างน้อย 1 คน' })
   @ValidateNested({ each: true })
   @Type(() => VisitorDto)
   visitors: VisitorDto[];

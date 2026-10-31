@@ -145,6 +145,7 @@ export class RequestsService {
   async submit(user: AuthUser, id: number, hostConfirmed: boolean) {
     if (!hostConfirmed) throw new BadRequestException('กรุณารับรองว่าคุณเป็นผู้พาบุคคลภายนอกเข้าพื้นที่');
     const req = await this.ownedEditable(user, id);
+    await this.assertComplete(id);
     if (req.visitDateFrom.toISOString().slice(0, 10) < todayBkk()) {
       throw new BadRequestException('วันที่เข้าพื้นที่ผ่านไปแล้ว กรุณาแก้ไขวันที่ก่อนส่ง');
     }
@@ -178,6 +179,22 @@ export class RequestsService {
       title: `${resubmit ? 'ส่งคำขออีกครั้ง' : 'ส่งคำขอ'} ${req.requestNo} แล้ว`,
       message: 'รอ จป. ประเมินความเสี่ยง',
     });
+  }
+
+  /** Drafts may be incomplete; a request can only be submitted once every required field is filled. */
+  private async assertComplete(id: number) {
+    const r = await this.prisma.request.findUniqueOrThrow({ where: { id }, include: { visitors: true, areas: true } });
+    const missing: string[] = [];
+    if (!r.applicantName.trim()) missing.push('ชื่อผู้ขออนุญาต');
+    if (!r.applicantOrg.trim()) missing.push('ชื่อหน่วยงาน/บริษัท');
+    if (!r.applicantAddress?.trim()) missing.push('ที่อยู่');
+    if (!r.applicantPhone?.trim()) missing.push('เบอร์ติดต่อ');
+    if (!r.purpose.trim()) missing.push('วัตถุประสงค์');
+    if (!r.approvalDepartmentId) missing.push('ฝ่ายที่บุคคลภายนอกจะไปทำงาน');
+    if (!r.areas.length) missing.push('พื้นที่ที่จะเข้า');
+    if (!r.visitors.length) missing.push('รายชื่อผู้เข้าพื้นที่');
+    else if (r.visitors.some((v) => !v.position?.trim())) missing.push('ตำแหน่งของผู้เข้าพื้นที่ทุกคน');
+    if (missing.length) throw new BadRequestException(`กรอกข้อมูลไม่ครบ: ${missing.join(', ')}`);
   }
 
   async cancel(user: AuthUser, id: number, reason: string) {
@@ -279,7 +296,7 @@ export class RequestsService {
       photoRequested: dto.photoRequested,
       photoReason: dto.photoRequested ? dto.photoReason?.trim() || null : null,
       visitorTypeId: dto.visitorTypeId,
-      approvalDepartmentId: dto.approvalDepartmentId,
+      approvalDepartmentId: dto.approvalDepartmentId ?? null,
       visitorTypeOther: dto.visitorTypeOther?.trim() || null,
     };
   }
