@@ -59,8 +59,13 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<'draft' | 'submit' | null>(null);
   const [hostConfirmed, setHostConfirmed] = useState(false);
-  // ทะเบียนรถกรอกครั้งเดียวสำหรับทั้งคณะ (หลายคันคั่นด้วย ,) แล้วบันทึกให้ผู้เข้าพื้นที่ทุกคน
-  const [plate, setPlate] = useState(() => existing?.visitors.find((v) => v.vehiclePlate)?.vehiclePlate ?? '');
+  // ทะเบียนรถกรอกครั้งเดียวสำหรับทั้งคณะ (เพิ่มได้หลายคัน) แล้วบันทึกต่อกันด้วย "," ให้ผู้เข้าพื้นที่ทุกคน
+  const [plates, setPlates] = useState<string[]>(() => {
+    const saved = existing?.visitors.find((v) => v.vehiclePlate)?.vehiclePlate;
+    const list = saved ? saved.split(',').map((p) => p.trim()).filter(Boolean) : [];
+    return list.length ? list : [''];
+  });
+  const plateText = plates.map((p) => p.trim()).filter(Boolean).join(', ');
   const [noCar, setNoCar] = useState(() => !!existing && !existing.visitors.some((v) => v.vehiclePlate));
 
   const [f, setF] = useState(() => ({
@@ -122,7 +127,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
       if (!rows.length) return setError('กรุณากรอกรายชื่อผู้เข้าพื้นที่อย่างน้อย 1 คน');
       const missing = rows.findIndex((v) => !v.position.trim());
       if (missing >= 0) return setError(`กรุณากรอกตำแหน่งของผู้เข้าพื้นที่คนที่ ${missing + 1}`);
-      if (!noCar && !plate.trim()) return setError('กรุณากรอกทะเบียนรถ (ส่วนที่ 1) — ถ้าไม่ได้นำรถเข้ามา ให้ติ๊ก "ไม่ได้นำรถเข้ามา"');
+      if (!noCar && !plateText) return setError('กรุณากรอกทะเบียนรถ (ส่วนที่ 1) — ถ้าไม่ได้นำรถเข้ามา ให้ติ๊ก "ไม่ได้นำรถเข้ามา"');
       if (!f.approvalDepartmentId) return setError('กรุณาเลือกฝ่ายที่บุคคลภายนอกจะไปทำงาน เพื่อขออนุมัติจากผู้จัดการฝ่ายนั้น (ส่วนที่ 2)');
       if (!f.purpose.trim()) return setError('กรุณาระบุวัตถุประสงค์ (ส่วนที่ 2)');
       if (!areaIds.length) return setError('กรุณาเลือกพื้นที่ที่จะเข้าอย่างน้อย 1 พื้นที่');
@@ -132,7 +137,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
     setSaving(mode);
     try {
       // "เอกสารแนบ มี/ไม่มี" on the FM form follows the files actually attached.
-      const body = { ...f, hasAttachment: attachments.length + pending.length > 0, areaIds, visitors: rows.map((v) => ({ fullName: v.fullName, position: v.position.trim(), vehiclePlate: noCar ? '' : plate.trim() })) };
+      const body = { ...f, hasAttachment: attachments.length + pending.length > 0, areaIds, visitors: rows.map((v) => ({ fullName: v.fullName, position: v.position.trim(), vehiclePlate: noCar ? '' : plateText })) };
       const saved = existing
         ? await api<{ id: number }>(`/requests/${existing.id}`, { method: 'PUT', body })
         : await api<{ id: number }>('/requests', { body });
@@ -208,12 +213,38 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
           <Field label="เบอร์ติดต่อ" required className="col-span-2 md:col-span-1">
             <input className="input" inputMode="tel" value={f.applicantPhone} onChange={(e) => set('applicantPhone', e.target.value)} required />
           </Field>
-          <Field label="ทะเบียนรถ" required={!noCar} hint="กรอกครั้งเดียวสำหรับทั้งคณะ ถ้ามีหลายคันคั่นด้วย ," className="col-span-2 md:col-span-3">
-            <input className="input" value={noCar ? '' : plate} disabled={noCar} placeholder={noCar ? 'ไม่ได้นำรถเข้ามา' : 'เช่น กข 1234 สุรินทร์, 5กค 678 ขอนแก่น'} onChange={(e) => setPlate(e.target.value)} />
-          </Field>
-          <label className="col-span-2 flex min-h-11 cursor-pointer items-center gap-2 self-end rounded-xl border border-slate-200 px-3 text-sm text-slate-700 hover:bg-slate-50 md:col-span-1">
-            <input type="checkbox" checked={noCar} onChange={(e) => setNoCar(e.target.checked)} /> ไม่ได้นำรถเข้ามา
-          </label>
+          <div className="col-span-2 md:col-span-4">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-medium text-slate-700">
+                ทะเบียนรถ{!noCar && <span className="text-red-500"> *</span>}
+                <span className="ml-2 text-xs font-normal text-slate-500">กรอกครั้งเดียวสำหรับทั้งคณะ</span>
+              </span>
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" checked={noCar} onChange={(e) => setNoCar(e.target.checked)} /> ไม่ได้นำรถเข้ามา
+              </label>
+            </div>
+            {noCar ? (
+              <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm text-slate-500">ไม่ได้นำรถเข้ามา</p>
+            ) : (
+              <div className="space-y-2">
+                {plates.map((p, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <span className="w-6 shrink-0 text-center text-xs text-slate-400">{i + 1}</span>
+                    <input className="input" value={p} placeholder="เช่น กข 1234 สุรินทร์"
+                      onChange={(e) => setPlates((ps) => ps.map((x, j) => (j === i ? e.target.value : x)))} />
+                    {plates.length > 1 && (
+                      <button type="button" onClick={() => setPlates((ps) => ps.filter((_, j) => j !== i))} className="rounded-full p-2 text-red-500 hover:bg-red-50" aria-label="ลบทะเบียน">
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <Button type="button" variant="outline" size="sm" onClick={() => setPlates((ps) => [...ps, ''])}>
+                  <Plus className="h-4 w-4" /> เพิ่มทะเบียนรถ
+                </Button>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="border-t border-slate-100 pt-5">
