@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Noto_Sans_Thai } from 'next/font/google';
 import './globals.css';
 
@@ -8,6 +8,8 @@ export const metadata: Metadata = {
   title: 'ระบบขออนุญาตเข้าพื้นที่ | บริษัท น้ำตาลสุรินทร์ จำกัด',
   description: 'ระบบขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ในเขตโรงงาน',
 };
+
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#0f2a5c' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

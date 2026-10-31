@@ -13,7 +13,12 @@
   --color-leaf-600: #15803d;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
+  overflow-x: hidden;
   background: #f1f5fb;
   color: #0f172a;
 }
@@ -21,7 +26,7 @@ body {
 /* Form controls share one look across the app. In the components layer so utilities (e.g. pl-9) still override it. */
 @layer components {
   .input {
-    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none transition
+    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base outline-none sm:py-2 sm:text-sm transition
       focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-100 disabled:text-slate-500;
   }
 }

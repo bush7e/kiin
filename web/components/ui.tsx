@@ -30,7 +30,7 @@ export function Button({ variant = 'primary', loading, size = 'md', className, c
       disabled={disabled || loading}
       className={cx(
         'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium transition disabled:cursor-not-allowed disabled:opacity-60',
-        size === 'sm' ? 'px-3 py-1.5 text-sm' : 'px-4 py-2 text-sm',
+        size === 'sm' ? 'px-3 py-2 text-sm sm:py-1.5' : 'px-4 py-2.5 text-sm sm:py-2',
         VARIANTS[variant],
         className,
       )}
@@ -59,7 +59,7 @@ export function LinkButton({
       href={href}
       className={cx(
         'inline-flex items-center justify-center gap-2 rounded-lg font-medium transition',
-        size === 'sm' ? 'px-3 py-1.5 text-sm' : 'px-4 py-2 text-sm',
+        size === 'sm' ? 'px-3 py-2 text-sm sm:py-1.5' : 'px-4 py-2.5 text-sm sm:py-2',
         VARIANTS[variant],
         className,
       )}
@@ -79,7 +79,7 @@ export function Card({ title, icon, actions, className, children }: {
   return (
     <section className={cx('rounded-xl border border-slate-200 bg-white shadow-sm', className)}>
       {(title || actions) && (
-        <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3">
+        <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
           <h2 className="flex items-center gap-2 font-semibold text-navy-800">
             {icon}
             {title}
@@ -87,16 +87,16 @@ export function Card({ title, icon, actions, className, children }: {
           {actions}
         </header>
       )}
-      <div className="p-5">{children}</div>
+      <div className="p-4 sm:p-5">{children}</div>
     </section>
   );
 }
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 className="text-2xl font-bold text-navy-800">{title}</h1>
+    <div className="mb-4 flex flex-wrap items-end justify-between gap-3 sm:mb-5">
+      <div className="min-w-0">
+        <h1 className="text-xl font-bold text-navy-800 sm:text-2xl">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -170,18 +170,18 @@ export function Modal({ open, title, onClose, children, wide }: {
 }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onClick={onClose}>
       <div
-        className={cx('max-h-[90vh] w-full overflow-y-auto rounded-xl bg-white shadow-xl', wide ? 'max-w-3xl' : 'max-w-lg')}
+        className={cx('max-h-[92vh] w-full overflow-y-auto rounded-t-2xl bg-white shadow-xl sm:max-h-[90vh] sm:rounded-xl', wide ? 'max-w-3xl' : 'max-w-lg')}
         onClick={(e) => e.stopPropagation()}
       >
-        <header className="flex items-center justify-between border-b px-5 py-3">
+        <header className="sticky top-0 flex items-center justify-between border-b bg-white px-4 py-3 sm:px-5">
           <h3 className="font-semibold text-navy-800">{title}</h3>
           <button onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-slate-100" aria-label="ปิด">
             <X className="h-5 w-5" />
           </button>
         </header>
-        <div className="p-5">{children}</div>
+        <div className="p-4 sm:p-5">{children}</div>
       </div>
     </div>
   );

@@ -11,7 +11,29 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
   action?: { label: string; href: (r: RequestSummary) => string };
 }) {
   if (!items.length) return <Empty>{empty}</Empty>;
+  const href = (r: RequestSummary) => (action ? action.href(r) : `/requests/${r.id}`);
   return (
+    <>
+      <ul className="space-y-3 md:hidden">
+        {items.map((r) => (
+          <li key={r.id}>
+            <Link href={href(r)} className="block rounded-xl border border-slate-200 p-3.5 active:bg-slate-50">
+              <div className="flex items-start justify-between gap-2">
+                <span className="font-semibold text-brand-700">{r.requestNo}</span>
+                <StatusBadge status={r.status} />
+              </div>
+              <div className="mt-1.5 text-sm text-slate-800">{r.applicantOrg}</div>
+              <div className="mt-0.5 line-clamp-2 text-sm text-slate-500">{r.purpose}</div>
+              <div className="mt-2 flex flex-wrap justify-between gap-x-3 text-xs text-slate-500">
+                <span>{fmtVisitDate(r)}</span>
+                <span>{r.applicantName}</span>
+              </div>
+              {action && <div className="mt-2 text-right text-xs font-medium text-brand-700">{action.label} →</div>}
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden md:block">
     <Table head={['ลำดับ', 'เลขที่คำขอ', 'วันที่เข้าพื้นที่', 'ผู้ขออนุญาต', 'บริษัท / หน่วยงาน', 'วัตถุประสงค์', 'สถานะ', '']}>
       {items.map((r, i) => (
         <tr key={r.id} className="hover:bg-slate-50">
@@ -28,7 +50,7 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
           </td>
           <td className="px-3 py-2.5 text-right">
             <Link
-              href={action ? action.href(r) : `/requests/${r.id}`}
+              href={href(r)}
               className="whitespace-nowrap rounded-md border border-brand-100 bg-brand-50 px-3 py-1 text-xs font-medium text-brand-700 hover:bg-brand-100"
             >
               {action?.label ?? 'ดูรายละเอียด'}
@@ -37,5 +59,7 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
         </tr>
       ))}
     </Table>
+      </div>
+    </>
   );
 }

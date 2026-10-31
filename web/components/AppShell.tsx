@@ -67,6 +67,11 @@ function Shell({ children }: { children: ReactNode }) {
     .sort((a, b) => b.href.length - a.href.length)[0]?.href;
 
   useEffect(() => setOpen(false), [pathname]);
+  // Keep the page behind the phone drawer from scrolling.
+  useEffect(() => {
+    document.body.style.overflow = open ? 'hidden' : '';
+    return () => { document.body.style.overflow = ''; };
+  }, [open]);
 
   return (
     <div className="min-h-screen">
@@ -74,11 +79,11 @@ function Shell({ children }: { children: ReactNode }) {
       <div className="flex">
         <aside
           className={cx(
-            'no-print fixed inset-y-0 left-0 z-30 w-64 transform bg-gradient-to-b from-navy-800 to-navy-900 pt-16 text-white transition lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] lg:translate-x-0 lg:pt-0',
+            'no-print fixed inset-y-0 left-0 z-30 flex w-72 max-w-[85vw] transform flex-col overflow-y-auto bg-gradient-to-b from-navy-800 to-navy-900 pt-16 text-white transition lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] lg:w-64 lg:translate-x-0 lg:pt-0',
             open ? 'translate-x-0' : '-translate-x-full',
           )}
         >
-          <nav className="space-y-1 p-3">
+          <nav className="flex-1 space-y-1 p-3">
             {items.map((m) => {
               const count = m.badge ? tasks[m.badge] : 0;
               return (
@@ -99,12 +104,12 @@ function Shell({ children }: { children: ReactNode }) {
               );
             })}
           </nav>
-          <div className="absolute inset-x-0 bottom-0 p-5 text-center text-sm italic text-blue-200/80">
+          <div className="hidden p-5 text-center text-sm italic text-blue-200/80 [@media(min-height:640px)]:block">
             “ความปลอดภัย<br />เริ่มต้นจากเรา”
           </div>
         </aside>
         {open && <div className="fixed inset-0 z-20 bg-black/30 lg:hidden" onClick={() => setOpen(false)} />}
-        <main className="min-w-0 flex-1 p-4 sm:p-6">{children}</main>
+        <main className="min-w-0 flex-1 p-3 sm:p-6">{children}</main>
       </div>
     </div>
   );
@@ -122,18 +127,19 @@ function Header({ onMenu }: { onMenu: () => void }) {
   }, []);
 
   return (
-    <header className="no-print sticky top-0 z-40 flex h-16 items-center gap-3 border-b border-slate-200 bg-white px-4 shadow-sm">
-      <button onClick={onMenu} className="rounded p-2 text-slate-600 hover:bg-slate-100 lg:hidden" aria-label="เมนู">
+    <header className="no-print sticky top-0 z-40 flex h-16 items-center gap-2 border-b border-slate-200 bg-white px-3 shadow-sm sm:gap-3 sm:px-4">
+      <button onClick={onMenu} className="rounded p-2.5 text-slate-600 hover:bg-slate-100 lg:hidden" aria-label="เมนู">
         <Menu className="h-5 w-5" />
       </button>
       <Link href="/" className="shrink-0">
         <Brand />
       </Link>
+      <div className="min-w-0 flex-1 truncate text-sm font-bold leading-tight text-brand-700 md:hidden">ขออนุญาตเข้าพื้นที่</div>
       <div className="hidden flex-1 text-center md:block">
         <div className="font-bold text-brand-700 lg:text-lg">ระบบขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ในเขตโรงงาน</div>
         <div className="text-xs text-slate-500">ปลอดภัย เป็นระบบ สนับสนุนการทำงาน ร่วมสร้างสภาพแวดล้อมที่ดี</div>
       </div>
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
         <Notifications />
         <div className="relative" ref={ref}>
           <button onClick={() => setMenuOpen((o) => !o)} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-100">
@@ -205,7 +211,7 @@ function Notifications() {
   }
 
   return (
-    <div className="relative" ref={ref}>
+    <div className="sm:relative" ref={ref}>
       <button onClick={() => setOpen((o) => !o)} className="relative rounded-full p-2 text-brand-600 hover:bg-slate-100" aria-label="การแจ้งเตือน">
         <Bell className="h-6 w-6" />
         {data.unread > 0 && (
@@ -215,7 +221,7 @@ function Notifications() {
         )}
       </button>
       {open && (
-        <div className="absolute right-0 mt-2 w-80 rounded-xl border border-slate-200 bg-white shadow-lg sm:w-96">
+        <div className="fixed inset-x-3 top-[4.25rem] rounded-xl border border-slate-200 bg-white shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96">
           <div className="flex items-center justify-between border-b px-4 py-2.5">
             <span className="font-semibold text-navy-800">การแจ้งเตือน</span>
             {data.unread > 0 && (
@@ -227,7 +233,7 @@ function Notifications() {
               </button>
             )}
           </div>
-          <div className="max-h-96 overflow-y-auto">
+          <div className="max-h-[70vh] overflow-y-auto sm:max-h-96">
             {data.items.length === 0 && <p className="p-6 text-center text-sm text-slate-500">ไม่มีการแจ้งเตือน</p>}
             {data.items.map((n) => (
               <button
