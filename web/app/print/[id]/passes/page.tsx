@@ -1,12 +1,12 @@
 'use client';
 
-import { Camera, CameraOff, CheckCircle2, Download, Leaf, Printer, Share2 } from 'lucide-react';
+import { Camera, CameraOff, CheckCircle2, Download, Info, Leaf, Printer, Share2, Users } from 'lucide-react';
 import { toPng } from 'html-to-image';
 import { QRCodeSVG } from 'qrcode.react';
 import { use, useState, type ReactNode } from 'react';
 import { Alert, Button, cx, Spinner } from '@/components/ui';
 import { useApi } from '@/lib/api';
-import { fmtVisitDate, RISK_LABEL } from '@/lib/format';
+import { fmtDateTime, fmtVisitDate, RISK_LABEL } from '@/lib/format';
 import type { RequestDetail } from '@/lib/types';
 
 const RISK_CHIP = {
@@ -88,7 +88,7 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-brand-50 to-slate-200 py-5 print:bg-white print:py-0">
-      <div className="no-print mx-auto mb-5 flex max-w-[210mm] flex-wrap items-center justify-between gap-3 px-4">
+      <div className="no-print mx-auto mb-5 flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4">
         <div>
           <h1 className="text-lg font-bold text-navy-800">บัตรผ่านเข้าพื้นที่ · คำขอ {r.requestNo}</h1>
           <p className="text-sm text-slate-600">ส่งบัตรให้ผู้เข้าพื้นที่ แล้วแสดง QR ที่ป้อม รปภ. ในวันที่ได้รับอนุญาต</p>
@@ -99,7 +99,8 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
         </div>
       </div>
 
-      <div className="mx-auto grid max-w-[210mm] grid-cols-1 justify-items-center gap-5 px-4 sm:grid-cols-2 print:grid-cols-2 print:gap-4 print:px-0">
+      <div className="mx-auto max-w-5xl px-4 lg:grid lg:grid-cols-[24rem_1fr] lg:items-start lg:gap-8 print:block print:max-w-[210mm] print:px-0">
+      <div className="grid grid-cols-1 justify-items-center gap-5 print:grid-cols-2 print:gap-4">
         {visitors.map((v) => (
           <div key={v.id} className="flex w-full flex-col items-center gap-2 break-inside-avoid">
           <article id={`pass-${v.id}`} className="w-full max-w-sm overflow-hidden rounded-3xl bg-white shadow-lg ring-1 ring-slate-200 print:shadow-none print:ring-slate-400">
@@ -163,6 +164,60 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
           <PassActions cardId={`pass-${v.id}`} fileName={`บัตรผ่าน-${r.requestNo.replace("/", "-")}-${v.fullName}`} />
           </div>
         ))}
+      </div>
+
+      <aside className="no-print mt-6 space-y-4 lg:sticky lg:top-6 lg:mt-0">
+        <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+          <h2 className="flex items-center gap-2 font-semibold text-navy-800"><Share2 className="h-5 w-5 text-brand-600" /> วิธีส่งบัตรให้ผู้เข้าพื้นที่</h2>
+          <ol className="mt-3 space-y-3 text-sm text-slate-700">
+            {[
+              <>กด <b>บันทึกรูป</b> เพื่อเก็บบัตรเป็นรูปภาพ หรือกด <b>ส่งต่อ</b> เพื่อส่งผ่าน LINE / อีเมลทันที</>,
+              <>ส่งบัตรให้ผู้เข้าพื้นที่ <b>แต่ละคน</b> (1 คน ต่อ 1 บัตร)</>,
+              <>ผู้เข้าพื้นที่เปิดรูปบนมือถือหรือพิมพ์บัตร แล้ว <b>แสดง QR ที่ป้อม รปภ.</b> ตอนเข้าและออก</>,
+            ].map((t, i) => (
+              <li key={i} className="flex gap-3">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white">{i + 1}</span>
+                <span>{t}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+          <h2 className="flex items-center gap-2 font-semibold text-navy-800"><Users className="h-5 w-5 text-brand-600" /> สรุปคำขอ {r.requestNo}</h2>
+          <dl className="mt-3 divide-y divide-slate-100 text-sm">
+            {[
+              ['บริษัท / หน่วยงาน', r.applicantOrg],
+              ['วันที่เข้าพื้นที่', `${fmtVisitDate(r)} · ${r.timeFrom}–${r.timeTo} น.`],
+              ['ทะเบียนรถ', visitors.find((v) => v.vehiclePlate)?.vehiclePlate || 'ไม่ได้นำรถเข้ามา'],
+              ['พื้นที่ที่เข้าได้', [...r.areas.map((a) => a.area.name), ...(r.areaOther ? [`อื่นๆ: ${r.areaOther}`] : [])].join(', ')],
+              ['อนุมัติโดย', r.approver ? `${r.approver.fullName}${r.approvedAt ? ' · ' + fmtDateTime(r.approvedAt) : ''}` : '-'],
+            ].map(([k, v]) => (
+              <div key={k} className="flex gap-3 py-2">
+                <dt className="w-28 shrink-0 text-slate-500">{k}</dt>
+                <dd className="min-w-0 flex-1 font-medium text-slate-800">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="mt-3 rounded-xl bg-slate-50 p-3">
+            <div className="mb-1.5 text-xs font-medium text-slate-500">ผู้เข้าพื้นที่ ({visitors.length} คน)</div>
+            <ul className="space-y-1 text-sm">
+              {visitors.map((v, i) => (
+                <li key={v.id} className="flex items-center gap-2">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white text-[11px] font-semibold text-brand-700 ring-1 ring-slate-200">{i + 1}</span>
+                  <span className="min-w-0 flex-1 truncate font-medium">{v.fullName}</span>
+                  {v.position && <span className="truncate text-xs text-slate-500">{v.position}</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        <section className="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+          <p>ผู้เข้าพื้นที่ต้องมาตามวันและเวลาที่อนุญาต รปภ. จะตรวจรายชื่อ ทะเบียนรถ และพื้นที่ให้ตรงกับที่ขออนุญาต หากไม่ตรงอาจไม่อนุญาตให้เข้า</p>
+        </section>
+      </aside>
       </div>
     </div>
   );
