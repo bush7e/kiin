@@ -41,6 +41,11 @@ const gateRequestInclude = {
 
 type GateRequest = Prisma.RequestGetPayload<{ include: typeof gateRequestInclude }>;
 
+const thaiDate = (d: Date) => {
+  const [y, m, day] = dateOnly(d).split('-').map(Number);
+  return `${day}/${m}/${y + 543}`;
+};
+
 @Injectable()
 export class GateService {
   constructor(
@@ -58,10 +63,13 @@ export class GateService {
 
   /** Why this request may not enter right now, or null when it may. */
   denyReason(req: Pick<GateRequest, 'status' | 'visitDateFrom' | 'visitDateTo'>) {
-    if (!['APPROVED', 'IN_PROGRESS'].includes(req.status)) return 'คำขอนี้ยังไม่ได้รับอนุญาต หรือถูกยกเลิก/ปิดไปแล้ว';
     const today = todayBkk();
-    if (today < dateOnly(req.visitDateFrom)) return `ยังไม่ถึงวันที่อนุญาต (เริ่ม ${dateOnly(req.visitDateFrom)})`;
-    if (today > dateOnly(req.visitDateTo)) return 'เลยวันที่อนุญาตแล้ว';
+    // The hourly job may already have closed a past-dated request (EXPIRED / COMPLETED); say "past the date" rather than a vague "closed".
+    if (['APPROVED', 'IN_PROGRESS', 'EXPIRED', 'COMPLETED'].includes(req.status) && today > dateOnly(req.visitDateTo)) {
+      return `เลยกำหนดวันที่ขออนุญาตเข้าแล้ว (สิ้นสุด ${thaiDate(req.visitDateTo)})`;
+    }
+    if (!['APPROVED', 'IN_PROGRESS'].includes(req.status)) return 'คำขอนี้ยังไม่ได้รับอนุญาต หรือถูกยกเลิก/ปิดไปแล้ว';
+    if (today < dateOnly(req.visitDateFrom)) return `ยังไม่ถึงวันที่อนุญาต (เริ่ม ${thaiDate(req.visitDateFrom)})`;
     return null;
   }
 
