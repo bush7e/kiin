@@ -55,7 +55,7 @@ export class RequestsService {
       ...(mineOnly && { requesterId: user.id }),
       ...(q.status && { status: { in: q.status.split(',') as RequestStatus[] } }),
       ...(!mineOnly && !q.status && { status: { not: 'DRAFT' } }),
-      ...(q.approver === 'me' && !user.roles.includes('ADMIN') && { AND: [{ OR: [{ approverId: user.id }, { approverId: null }] }] }),
+      ...(q.approver === 'me' && !user.roles.includes('ADMIN') && { AND: [{ OR: [{ approverIds: { has: user.id } }, { approverIds: { isEmpty: true } }, { approverId: user.id }] }] }),
       ...((q.from || q.to) && {
         visitDateFrom: {
           ...(q.from && { gte: parseDateOnly(q.from) }),
@@ -92,7 +92,15 @@ export class RequestsService {
     if (req.requesterId !== user.id && !this.canViewAll(user)) {
       throw new ForbiddenException('คุณไม่มีสิทธิ์ดูคำขอนี้');
     }
-    return req;
+    // Who may still approve it, and whether the viewer is one of them (empty list = any approver).
+    const pendingApprovers =
+      req.status === 'PENDING_APPROVAL' && req.approverIds.length
+        ? await this.prisma.user.findMany({ where: { id: { in: req.approverIds } }, select: { id: true, fullName: true, position: true }, orderBy: { id: 'asc' } })
+        : [];
+    const canApprove =
+      req.status === 'PENDING_APPROVAL' &&
+      (user.roles.includes('ADMIN') || (req.approverIds.length ? req.approverIds.includes(user.id) : hasRole(user, 'APPROVER')));
+    return { ...req, pendingApprovers, canApprove };
   }
 
   async create(user: AuthUser, dto: RequestDto) {

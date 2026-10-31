@@ -141,9 +141,11 @@ export class MasterController {
       this.prisma.user.findMany({ where: { isActive: true, roles: { some: { role: 'APPROVER' } } }, select: { id: true, fullName: true, departmentId: true } }),
     ]);
     return departments.map((d) => {
-      // Same order the workflow uses: an explicit rule, else an approver belonging to that ฝ่าย.
-      const head = rules.find((r) => r.departmentId === d.id)?.approver ?? approvers.find((x) => x.departmentId === d.id);
-      return { ...d, approver: head?.fullName ?? null, approverId: head?.id ?? null };
+      // Same order the workflow uses: explicit rules, else the approvers belonging to that ฝ่าย.
+      const fromRules = rules.filter((r) => r.departmentId === d.id).map((r) => r.approver);
+      const heads = fromRules.length ? fromRules : approvers.filter((x) => x.departmentId === d.id);
+      const unique = heads.filter((h, i) => heads.findIndex((x) => x.id === h.id) === i);
+      return { ...d, approvers: unique.map((h) => ({ id: h.id, fullName: h.fullName })) };
     });
   }
 
@@ -352,8 +354,8 @@ export class AdminController {
   }
 
   /**
-   * Makes userId the manager of exactly departmentIds. One manager per ฝ่าย: naming someone replaces
-   * that ฝ่าย's previous manager. Rules with a risk level are left alone. Without the APPROVER role
+   * Makes userId a manager of exactly departmentIds. A ฝ่าย may have several managers (any one can approve);
+   * other people's rows are never touched. Rules with a risk level are left alone. Without the APPROVER role
    * the user manages nothing. undefined keeps things as they are (unless APPROVER was removed).
    */
   private async applyHeadOf(tx: Prisma.TransactionClient, userId: number, roles: RoleCode[], departmentIds?: number[]) {
@@ -367,7 +369,6 @@ export class AdminController {
       where: { approverUserId: userId, riskLevel: null, AND: [{ departmentId: { not: null } }, { departmentId: { notIn: unique } }] },
     });
     for (const departmentId of unique) {
-      await tx.approvalRule.deleteMany({ where: { departmentId, riskLevel: null, approverUserId: { not: userId } } });
       const exists = await tx.approvalRule.findFirst({ where: { departmentId, riskLevel: null, approverUserId: userId } });
       if (!exists) await tx.approvalRule.create({ data: { departmentId, riskLevel: null, approverUserId: userId } });
     }

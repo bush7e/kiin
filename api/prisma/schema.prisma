@@ -259,6 +259,9 @@ model Request {
   status           RequestStatus @default(DRAFT)
   approverId       Int?
   approver         User?         @relation("Approver", fields: [approverId], references: [id])
+  /// ผู้ที่อนุมัติเข้าพื้นที่ได้ (หัวหน้าทุกคนของฝ่ายที่เลือก) ตั้งตอน HR อนุมัติ; ว่าง = ผู้มีสิทธิ์หัวหน้าฝ่ายทุกคนอนุมัติได้
+  /// approverId คือคนที่กดอนุมัติจริง
+  approverIds      Int[]         @default([])
   submittedAt      DateTime?
   approvedAt       DateTime?
   cancelReason     String?

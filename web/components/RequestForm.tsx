@@ -294,8 +294,8 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
           {(() => {
             const d = divisions.data?.find((x) => x.id === f.approvalDepartmentId);
             if (!d) return <p className="mt-2 text-xs text-slate-600">เมื่อผู้จัดการฝ่าย HR อนุมัติแล้ว คำขอจะส่งต่อให้ผู้จัดการของฝ่ายที่เลือกนี้ (ไม่จำเป็นต้องเป็นฝ่ายของคุณ)</p>;
-            return d.approver
-              ? <p className="mt-2 text-sm text-slate-700">ผู้อนุมัติ: <b>{d.approver}</b></p>
+            return d.approvers.length
+              ? <p className="mt-2 text-sm text-slate-700">ผู้อนุมัติ: <b>{d.approvers.map((a) => a.fullName).join(' หรือ ')}</b>{d.approvers.length > 1 && ' (คนใดคนหนึ่งอนุมัติได้)'}</p>
               : <p className="mt-2 text-sm text-amber-700">ฝ่ายนี้ยังไม่ได้กำหนดผู้อนุมัติในระบบ — ผู้มีสิทธิ์หัวหน้าฝ่ายทุกคนจะเห็นคำขอนี้ (แจ้งผู้ดูแลระบบให้ตั้งผู้จัดการฝ่ายนี้)</p>;
           })()}
         </div>

@@ -99,6 +99,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
       .join('\n');
 
     await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, id, 'PENDING_SAFETY');
       await tx.riskAssessment.deleteMany({ where: { requestId: id, isDraft: true } });
       await tx.riskAssessment.updateMany({ where: { requestId: id }, data: { isCurrent: false } });
       await tx.riskAssessment.create({
@@ -145,17 +146,19 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     const req = await this.load(id, 'PENDING_HR');
     this.requireReason(dto);
 
-    const approverId = dto.decision === 'APPROVE' ? await this.pickApprover(req) : null;
-    await this.prisma.$transaction((tx) =>
-      this.transition(tx, req, {
+    const approverIds = dto.decision === 'APPROVE' ? await this.pickApprovers(req) : [];
+    await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, id, 'PENDING_HR');
+      await this.transition(tx, req, {
         to: NEXT_STATUS[dto.decision]('PENDING_APPROVAL'),
         step: 'HR',
         action: dto.decision,
         actorId: user.id,
         comment: dto.comment,
-        data: dto.decision === 'APPROVE' ? { approver: approverId ? { connect: { id: approverId } } : { disconnect: true } } : {},
-      }),
-    );
+        // Any of these people may approve; approverId is filled in with whoever actually does.
+        data: dto.decision === 'APPROVE' ? { approver: { disconnect: true }, approverIds: { set: approverIds } } : {},
+      });
+    });
 
     if (dto.decision === 'APPROVE') {
       const area = req.approvalDepartmentId
@@ -167,13 +170,15 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
         title: `คำขอ ${req.requestNo} รอผู้จัดการ${area ? `ฝ่าย${area.replace(/^ฝ่าย/, '')}` : 'ฝ่าย'}อนุมัติเข้าพื้นที่`,
         message: `${req.applicantOrg} — ${req.visitorCount} คน`,
       };
-      if (approverId) await this.notify.toUsers([approverId], msg);
+      if (approverIds.length) await this.notify.toUsers(approverIds, msg);
       else await this.notify.toRole('APPROVER', msg);
-      const head = approverId ? await this.prisma.user.findUnique({ where: { id: approverId }, select: { fullName: true } }) : null;
+      const heads = approverIds.length
+        ? await this.prisma.user.findMany({ where: { id: { in: approverIds } }, select: { fullName: true }, orderBy: { id: 'asc' } })
+        : [];
       await this.notifyProgress(
         req,
         `คำขอ ${req.requestNo} ผู้จัดการฝ่าย HR อนุมัติแล้ว`,
-        `รอ${head ? ` ${head.fullName}` : 'ผู้จัดการ'}${area ? ` (ฝ่าย${area.replace(/^ฝ่าย/, '')})` : ''} อนุมัติเข้าพื้นที่`,
+        `รอ${heads.length ? ` ${heads.map((h) => h.fullName).join(' หรือ ')}` : 'ผู้จัดการ'}${area ? ` (ฝ่าย${area.replace(/^ฝ่าย/, '')})` : ''} อนุมัติเข้าพื้นที่`,
       );
     } else if (dto.decision === 'REJECT') {
       await this.notifyRejected(req, 'ผู้จัดการฝ่าย HR', dto.comment);
@@ -185,13 +190,15 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
   /** ขั้นที่ 4: หัวหน้าฝ่ายของผู้ยื่นคำขอ อนุมัติเข้าพื้นที่ → ออก QR ให้ผู้เข้าพื้นที่ทุกคน */
   async approve(user: AuthUser, id: number, dto: ApproveDto) {
     const req = await this.load(id, 'PENDING_APPROVAL');
-    const isAssigned = req.approverId === user.id || (req.approverId === null && hasRole(user, 'APPROVER'));
+    // approverIds empty = nobody was designated for this ฝ่าย, so any approver may act.
+    const isAssigned = req.approverIds.length ? req.approverIds.includes(user.id) : hasRole(user, 'APPROVER');
     if (!isAssigned && !user.roles.includes('ADMIN')) {
       throw new ForbiddenException('คำขอนี้ไม่ได้อยู่ในความรับผิดชอบของคุณ');
     }
     this.requireReason(dto);
 
     await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, id, 'PENDING_APPROVAL');
       if (dto.decision === 'APPROVE') {
         const visitors = await tx.requestVisitor.findMany({ where: { requestId: id } });
         for (const v of visitors) {
@@ -204,7 +211,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
         action: dto.decision,
         actorId: user.id,
         comment: dto.comment,
-        // Record who actually decided, in case another approver acted on an unassigned request.
+        // Record who actually decided (one of approverIds, or an admin).
         data: { approver: { connect: { id: user.id } }, ...(dto.decision === 'APPROVE' && { approvedAt: new Date() }) },
       });
     });
@@ -284,10 +291,11 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * ผู้จัดการของ "ฝ่ายที่ต้องขออนุมัติ" (ที่ผู้ยื่นเลือก ไม่ใช่ฝ่ายของผู้ยื่น). The most specific approval rule wins (department + risk, department, risk, catch-all);
-   * with no rule, an approver who belongs to that same ฝ่าย. Null = any approver may act.
+   * ผู้จัดการทุกคนของ "ฝ่ายที่ต้องขออนุมัติ" (ที่ผู้ยื่นเลือก ไม่ใช่ฝ่ายของผู้ยื่น) — any one of them may approve.
+   * The most specific tier of approval rules wins (department + risk, department, risk, catch-all) and everyone in
+   * that tier is included; with no rule, every approver who belongs to that same ฝ่าย. Empty = any approver may act.
    */
-  private async pickApprover(req: Request) {
+  private async pickApprovers(req: Request): Promise<number[]> {
     const assessment = await this.prisma.riskAssessment.findFirst({ where: { requestId: req.id, isCurrent: true } });
     const riskLevel = assessment?.riskLevel;
     const rules = await this.prisma.approvalRule.findMany({
@@ -298,15 +306,23 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
       },
     });
     const score = (r: (typeof rules)[number]) => (r.departmentId ? 2 : 0) + (r.riskLevel ? 1 : 0);
-    rules.sort((a, b) => score(b) - score(a) || b.priority - a.priority);
-    if (rules[0]) return rules[0].approverUserId;
+    const best = Math.max(-1, ...rules.map(score));
+    if (best >= 0) return [...new Set(rules.filter((r) => score(r) === best).map((r) => r.approverUserId))];
 
-    if (!req.approvalDepartmentId) return null;
-    const head = await this.prisma.user.findFirst({
+    if (!req.approvalDepartmentId) return [];
+    const heads = await this.prisma.user.findMany({
       where: { isActive: true, departmentId: req.approvalDepartmentId, roles: { some: { role: 'APPROVER' } } },
+      select: { id: true },
       orderBy: { id: 'asc' },
     });
-    return head?.id ?? null;
+    return heads.map((h) => h.id);
+  }
+
+  /** Row-locks the request and re-checks its status, so two people acting at the same moment can't both succeed. */
+  private async lock(tx: Prisma.TransactionClient, id: number, expected: RequestStatus) {
+    await tx.$queryRaw`SELECT id FROM requests WHERE id = ${id} FOR UPDATE`;
+    const fresh = await tx.request.findUniqueOrThrow({ where: { id }, select: { status: true } });
+    if (fresh.status !== expected) throw new BadRequestException('มีผู้อื่นดำเนินการคำขอนี้ไปแล้ว กรุณารีเฟรชหน้า');
   }
 
   /** Keeps the requester informed each time their request moves forward. */

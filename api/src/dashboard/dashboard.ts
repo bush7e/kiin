@@ -82,7 +82,7 @@ export class DashboardService {
         ? this.prisma.request.count({
             where: {
               status: 'PENDING_APPROVAL',
-              ...(user.roles.includes('ADMIN') ? {} : { OR: [{ approverId: user.id }, { approverId: null }] }),
+              ...(user.roles.includes('ADMIN') ? {} : { OR: [{ approverIds: { has: user.id } }, { approverIds: { isEmpty: true } }] }),
             },
           })
         : 0,

@@ -51,9 +51,8 @@ export interface RiskItem {
 
 export interface Division extends Named {
   code: string;
-  /** ผู้อนุมัติที่ระบบจะส่งคำขอให้ — null = ฝ่ายนี้ยังไม่มีผู้อนุมัติในระบบ */
-  approver: string | null;
-  approverId: number | null;
+  /** ผู้จัดการที่ระบบจะส่งคำขอให้ (คนใดคนหนึ่งอนุมัติได้) — ว่าง = ฝ่ายนี้ยังไม่มีผู้อนุมัติในระบบ */
+  approvers: { id: number; fullName: string }[];
 }
 
 export interface Visitor {
@@ -103,7 +102,12 @@ export interface RequestDetail extends RequestSummary {
   approvalDepartment: Named | null;
   visitorTypeOther: string | null;
   approverId: number | null;
+  /** คนที่กดอนุมัติเข้าพื้นที่จริง */
   approver: Person | null;
+  /** ผู้จัดการที่ยังอนุมัติได้ขณะรออนุมัติ (ว่าง = ผู้มีสิทธิ์หัวหน้าฝ่ายทุกคน) */
+  pendingApprovers: Person[];
+  /** ผู้ที่เปิดหน้านี้กดอนุมัติเข้าพื้นที่ได้หรือไม่ */
+  canApprove: boolean;
   approvedAt: string | null;
   cancelReason: string | null;
   requester: Person & { phone: string | null; email: string | null };

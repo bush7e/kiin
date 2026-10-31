@@ -557,7 +557,7 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
 
 // ---------- which ฝ่าย a manager heads ----------
 
-/** Checklist of ฝ่าย for an approver. One manager per ฝ่าย: picking a ฝ่าย that already has someone else replaces them. */
+/** Checklist of ฝ่าย for an approver. A ฝ่าย can have several managers; any one of them can approve. */
 function HeadOfPicker({ divisions, selected, userId, onChange }: {
   divisions: Division[] | null;
   selected: number[];
@@ -573,16 +573,14 @@ function HeadOfPicker({ divisions, selected, userId, onChange }: {
         <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
           {divisions.map((d) => {
             const on = selected.includes(d.id);
-            const other = d.approverId !== null && d.approverId !== userId ? d.approver : null;
+            const others = d.approvers.filter((a) => a.id !== userId).map((a) => a.fullName);
             return (
               <label key={d.id} className="flex items-start gap-2 text-sm">
                 <input type="checkbox" className="mt-0.5" checked={on} onChange={(e) => onChange(e.target.checked ? [...selected, d.id] : selected.filter((x) => x !== d.id))} />
                 <span>
                   {d.name}
-                  {other && (
-                    <span className={on ? 'ml-1 text-xs text-amber-700' : 'ml-1 text-xs text-slate-500'}>
-                      {on ? `(จะแทนที่ ${other})` : `(ตอนนี้: ${other})`}
-                    </span>
+                  {others.length > 0 && (
+                    <span className="ml-1 text-xs text-slate-500">{on ? `(ร่วมกับ ${others.join(', ')})` : `(มีหัวหน้าแล้ว: ${others.join(', ')})`}</span>
                   )}
                 </span>
               </label>
@@ -590,7 +588,7 @@ function HeadOfPicker({ divisions, selected, userId, onChange }: {
           })}
         </div>
       )}
-      <p className="mt-2 text-xs text-slate-600">แต่ละฝ่ายมีหัวหน้าได้ 1 คน — คำขอที่เลือกฝ่ายนี้จะส่งถึงคนนี้หลังผู้จัดการฝ่าย HR อนุมัติ</p>
+      <p className="mt-2 text-xs text-slate-600">แต่ละฝ่ายมีหัวหน้าได้หลายคน — คำขอที่เลือกฝ่ายนี้จะส่งถึงทุกคน และคนใดคนหนึ่งอนุมัติก็ผ่านหลังผู้จัดการฝ่าย HR อนุมัติ</p>
     </div>
   );
 }

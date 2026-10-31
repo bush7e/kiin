@@ -145,7 +145,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
               <Info label="การขออนุญาตถ่ายภาพ">
                 {r.photoRequested ? <span className="flex items-center gap-1 text-amber-700"><Camera className="h-4 w-4" /> ต้องการ — {r.photoReason}</span> : 'ไม่ต้องการ'}
               </Info>
-              <Info label="ฝ่ายที่ขออนุมัติ (ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่)" wide>{r.approvalDepartment?.name ?? '-'}{r.approver && ` — ผู้อนุมัติ ${r.approver.fullName}`}</Info>
+              <Info label="ฝ่ายที่ขออนุมัติ (ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่)" wide>{r.approvalDepartment?.name ?? '-'}{r.approver && ` — ผู้อนุมัติ ${r.approver.fullName}`}{!r.approver && r.pendingApprovers.length > 0 && ` — ผู้อนุมัติ ${r.pendingApprovers.map((p) => p.fullName).join(' หรือ ')}`}</Info>
               <Info label="ประเภทบุคคลภายนอก">{r.visitorType.name}{r.visitorTypeOther && `: ${r.visitorTypeOther}`}</Info>
             </dl>
           </Card>
@@ -206,7 +206,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
               onDone={after}
             />
           )}
-          {r.status === 'PENDING_APPROVAL' && hasRole('APPROVER') && (r.approverId === null || r.approverId === user.id || hasRole('ADMIN')) && (
+          {r.status === 'PENDING_APPROVAL' && r.canApprove && (
             <DecisionPanel
               title="หัวหน้าฝ่ายอนุมัติเข้าพื้นที่"
               hint="เมื่ออนุมัติ ระบบจะออก QR Code บัตรผ่านให้ผู้เข้าพื้นที่ทุกคน"
@@ -215,8 +215,11 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
               onDone={after}
             />
           )}
-          {r.status === 'PENDING_APPROVAL' && r.approver && (
-            <Alert kind="info">รอ <b>{r.approver.fullName}</b> ({r.approver.position ?? 'หัวหน้าฝ่าย'}) อนุมัติเข้าพื้นที่</Alert>
+          {r.status === 'PENDING_APPROVAL' && r.pendingApprovers.length > 0 && (
+            <Alert kind="info">
+              รอ <b>{r.pendingApprovers.map((p) => p.fullName).join(' หรือ ')}</b> อนุมัติเข้าพื้นที่
+              {r.pendingApprovers.length > 1 && ' (คนใดคนหนึ่งอนุมัติก็ได้)'}
+            </Alert>
           )}
           <Progress status={r.status} />
           <Card title="ประวัติการดำเนินการ" icon={<Clock className="h-5 w-5 text-brand-600" />}>

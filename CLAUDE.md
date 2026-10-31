@@ -39,8 +39,11 @@ features were verified with ad-hoc API scripts and the in-app browser.
    Hourly job closes overdue requests (`EXPIRED` / `COMPLETED`).
 
 The requester gets an in-app notification at every step. ADMIN passes every role check.
-Approver routing (`pickApprover`, keyed on `approvalDepartmentId`): most specific `approval_rules` row (dept+risk → dept → risk → any),
-else an APPROVER belonging to that ฝ่าย, else any APPROVER. The form's ฝ่าย list comes from `GET /master/divisions`
+Approver routing (`pickApprovers`, keyed on `approvalDepartmentId`): everyone in the most specific tier of `approval_rules`
+(dept+risk → dept → risk → any), else every APPROVER belonging to that ฝ่าย, else any APPROVER. The list is stored on the
+request as `approverIds` when HR approves; **any one of them may approve** (first to act wins — `WorkflowService.lock`
+row-locks the request so simultaneous clicks can't both succeed), all are notified, `approverId` records who acted.
+The request detail API returns `pendingApprovers` and `canApprove` for the viewer. The form's ฝ่าย list comes from `GET /master/divisions`
 (CyberHRM Cmb1 divisions, upserted as departments `HRM-<id>`, named with the "ฝ่าย" prefix) and shows which approver each ฝ่าย resolves to.
 
 ## HR integration (CyberHRM)
@@ -54,7 +57,8 @@ else an APPROVER belonging to that ฝ่าย, else any APPROVER. The form's �
 - Admin → ตั้งค่าระบบ → ผู้ใช้งานและสิทธิ์ → "เพิ่มพนักงานจาก HR" searches HR and grants roles before first login.
   When APPROVER is ticked (here or in the edit dialog) the admin must also tick **which ฝ่าย the person heads**
   (`HeadOfPicker`; saved as `approval_rules` rows with a department and no risk level via `AdminController.applyHeadOf`).
-  One head per ฝ่าย: naming someone replaces the previous head; removing APPROVER clears their ฝ่าย. Rules with a risk level are untouched.
+  A ฝ่าย may have several heads (customer decision: either may approve); removing APPROVER clears that person's ฝ่าย.
+  Rules with a risk level are untouched.
   HR-sourced profiles are read-only there; only roles and active flag change.
 - Org levels in HR: Cmb1 = ฝ่าย (17), Cmb2 = ส่วน, Cmb3 = แผนก, Cmb4 = หน่วย. Customer chose ฝ่าย for approval.
 
@@ -69,7 +73,7 @@ real employee account** (the user must test with their own credentials — do no
 
 ## Open items / next steps
 
-- Divisions with no APPROVER/rule yet fall back to "every approver sees it" — grant the manager role per ฝ่าย (admin → เพิ่มพนักงานจาก HR).
+- Divisions with no APPROVER/rule yet fall back to "every approver (company-wide) can act" — consider restricting to admin only — grant the manager role per ฝ่าย (admin → เพิ่มพนักงานจาก HR).
 - **Position → role mapping** (proposed, awaiting go-ahead): table in settings mapping exact `PositionNameT`
   values to roles, applied on every login. Relevant HR positions found: พนักงานรักษาความปลอดภัย (64),
   รองหัวหน้ากะรักษาความปลอดภัย (3) → รปภ.; หัวหน้าแผนกความปลอดภัยและอาชีวอนามัย (6) → จป.;
