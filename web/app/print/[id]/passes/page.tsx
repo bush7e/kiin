@@ -1,9 +1,10 @@
 'use client';
 
-import { Camera, CameraOff, CheckCircle2, Download, Info, Leaf, Printer, Share2, Users } from 'lucide-react';
+import { Camera, CameraOff, CheckCircle2, Download, Info, Printer, Share2, Users } from 'lucide-react';
 import { toPng } from 'html-to-image';
 import { QRCodeSVG } from 'qrcode.react';
 import { use, useState, type ReactNode } from 'react';
+import { Brand } from '@/components/Brand';
 import { Alert, Button, cx, Spinner } from '@/components/ui';
 import { useApi } from '@/lib/api';
 import { fmtDateTime, fmtVisitDate, RISK_LABEL } from '@/lib/format';
@@ -108,10 +109,10 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
               <div className="absolute -right-8 -top-8 h-28 w-28 rounded-full bg-white/10" />
               <div className="absolute -bottom-10 right-10 h-24 w-24 rounded-full bg-white/10" />
               <div className="relative flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15 ring-1 ring-white/30"><Leaf className="h-5 w-5" /></span>
+                <span className="rounded-lg bg-white p-1 shadow-sm"><Brand className="h-9" /></span>
                 <div className="leading-tight">
-                  <div className="text-xs font-medium tracking-widest text-blue-100">SURINSUGAR</div>
                   <div className="text-base font-bold">บัตรผ่านเข้าพื้นที่</div>
+                  <div className="text-[11px] text-blue-100">บริษัท น้ำตาลสุรินทร์ จำกัด</div>
                 </div>
                 <span className="ml-auto text-[10px] font-semibold tracking-widest text-blue-100">VISITOR PASS</span>
               </div>
