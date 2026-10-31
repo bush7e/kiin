@@ -18,6 +18,7 @@ import { Response } from 'express';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { uploadOptions } from '../common/files';
 import { ApproveDto, AssessDto, AttachmentMetaDto, CancelDto, HrReviewDto, ListQuery, RequestDto, SubmitDto } from './dto';
+import { buildFormPdf, FormData } from './form-pdf';
 import { RequestsService } from './requests.service';
 import { WorkflowService } from './workflow.service';
 
@@ -31,6 +32,16 @@ export class RequestsController {
   @Get()
   list(@CurrentUser() user: AuthUser, @Query() q: ListQuery) {
     return this.requests.list(user, q);
+  }
+
+  /** FM-51110-60 filled in on the customer's own PDF form. */
+  @Get(':id/pdf')
+  async pdf(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Res() res: Response) {
+    const r = await this.requests.get(user, id);
+    const file = await buildFormPdf(r as unknown as FormData);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(`FM-51110-60-${r.requestNo.replace('/', '-')}.pdf`)}`);
+    res.send(file);
   }
 
   @Get(':id')

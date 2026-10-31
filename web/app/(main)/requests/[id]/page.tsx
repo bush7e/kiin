@@ -77,7 +77,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
           {editable && <LinkButton href={`/requests/${r.id}/edit`} variant="outline"><Pencil className="h-4 w-4" /> แก้ไข</LinkButton>}
           {editable && <SubmitButton id={r.id} returned={r.status === 'RETURNED'} onDone={after} />}
           {hasPasses && <LinkButton href={`/print/${r.id}/passes`} variant="success"><QrCode className="h-4 w-4" /> บัตรผ่าน QR</LinkButton>}
-          <LinkButton href={`/print/${r.id}`} variant="outline"><Printer className="h-4 w-4" /> พิมพ์แบบฟอร์ม</LinkButton>
+          <a href={`/api/requests/${r.id}/pdf`} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 sm:py-2"><Printer className="h-4 w-4" /> พิมพ์แบบฟอร์ม (PDF)</a>
           {cancellable && <Button variant="ghost" className="text-red-600" onClick={() => setShowCancel(true)}><Ban className="h-4 w-4" /> ยกเลิกคำขอ</Button>}
         </div>
       </div>
