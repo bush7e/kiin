@@ -50,8 +50,10 @@ export interface RiskItem {
 }
 
 export interface Division extends Named {
+  code: string;
   /** ผู้อนุมัติที่ระบบจะส่งคำขอให้ — null = ฝ่ายนี้ยังไม่มีผู้อนุมัติในระบบ */
   approver: string | null;
+  approverId: number | null;
 }
 
 export interface Visitor {

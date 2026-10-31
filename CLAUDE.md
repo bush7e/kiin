@@ -52,6 +52,9 @@ else an APPROVER belonging to that ฝ่าย, else any APPROVER. The form's �
   department code `HRM-<id>`), `CurrentTel`. New users get REQUESTER only. `ResignStatus = 1` → blocked + deactivated.
 - **Never select `AccountNO` or `TaxID`** (bank account / tax ID) from `V_Bank`.
 - Admin → ตั้งค่าระบบ → ผู้ใช้งานและสิทธิ์ → "เพิ่มพนักงานจาก HR" searches HR and grants roles before first login.
+  When APPROVER is ticked (here or in the edit dialog) the admin must also tick **which ฝ่าย the person heads**
+  (`HeadOfPicker`; saved as `approval_rules` rows with a department and no risk level via `AdminController.applyHeadOf`).
+  One head per ฝ่าย: naming someone replaces the previous head; removing APPROVER clears their ฝ่าย. Rules with a risk level are untouched.
   HR-sourced profiles are read-only there; only roles and active flag change.
 - Org levels in HR: Cmb1 = ฝ่าย (17), Cmb2 = ส่วน, Cmb3 = แผนก, Cmb4 = หน่วย. Customer chose ฝ่าย for approval.
 

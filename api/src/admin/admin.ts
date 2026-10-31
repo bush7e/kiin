@@ -54,11 +54,14 @@ class UserDto {
   @IsArray() @IsIn(ROLE_CODES, { each: true }) roles: RoleCode[];
   /** Required when creating; optional on update (blank = keep current). */
   @IsOptional() @IsString() @MinLength(8, { message: 'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร' }) password?: string;
+  /** ฝ่ายที่คนนี้เป็นหัวหน้า (ใช้เมื่อมีสิทธิ์ APPROVER); undefined = ไม่เปลี่ยน */
+  @IsOptional() @IsArray() @IsInt({ each: true }) headOfDepartmentIds?: number[];
 }
 
 class ImportEmployeeDto {
   @IsString() @MinLength(1) code: string;
   @IsArray() @IsIn(ROLE_CODES, { each: true }) roles: RoleCode[];
+  @IsOptional() @IsArray() @IsInt({ each: true }) headOfDepartmentIds?: number[];
 }
 
 class RuleDto {
@@ -131,17 +134,17 @@ export class MasterController {
     const departments = await this.prisma.department.findMany({
       where: { isActive: true, ...(ids ? { id: { in: ids } } : {}) },
       orderBy: { name: 'asc' },
-      select: { id: true, name: true },
+      select: { id: true, name: true, code: true },
     });
     const [rules, approvers] = await Promise.all([
-      this.prisma.approvalRule.findMany({ where: { departmentId: { not: null }, approver: { isActive: true } }, select: { departmentId: true, approver: { select: { fullName: true } } } }),
-      this.prisma.user.findMany({ where: { isActive: true, roles: { some: { role: 'APPROVER' } } }, select: { fullName: true, departmentId: true } }),
+      this.prisma.approvalRule.findMany({ where: { departmentId: { not: null }, approver: { isActive: true } }, select: { departmentId: true, approver: { select: { id: true, fullName: true } } } }),
+      this.prisma.user.findMany({ where: { isActive: true, roles: { some: { role: 'APPROVER' } } }, select: { id: true, fullName: true, departmentId: true } }),
     ]);
-    return departments.map((d) => ({
-      ...d,
+    return departments.map((d) => {
       // Same order the workflow uses: an explicit rule, else an approver belonging to that ฝ่าย.
-      approver: rules.find((r) => r.departmentId === d.id)?.approver.fullName ?? approvers.find((a) => a.departmentId === d.id)?.fullName ?? null,
-    }));
+      const head = rules.find((r) => r.departmentId === d.id)?.approver ?? approvers.find((x) => x.departmentId === d.id);
+      return { ...d, approver: head?.fullName ?? null, approverId: head?.id ?? null };
+    });
   }
 
   @Get()
@@ -204,9 +207,16 @@ export class AdminController {
 
   @Get('users')
   async users() {
-    const rows = await this.prisma.user.findMany({ select: { ...userSelect, passwordHash: true }, orderBy: { id: 'asc' } });
+    const [rows, heads] = await Promise.all([
+      this.prisma.user.findMany({ select: { ...userSelect, passwordHash: true }, orderBy: { id: 'asc' } }),
+      this.headRules(),
+    ]);
     // HRM = employee who logs in with CyberHRM; LOCAL = account with a password kept in this system.
-    return rows.map(({ passwordHash, ...u }) => ({ ...u, source: passwordHash ? 'LOCAL' : 'HRM' }));
+    return rows.map(({ passwordHash, ...u }) => ({
+      ...u,
+      source: passwordHash ? 'LOCAL' : 'HRM',
+      headOf: heads.filter((h) => h.approverUserId === u.id).map((h) => ({ id: h.department!.id, name: h.department!.name })),
+    }));
   }
 
   /** ค้นหาพนักงานจาก CyberHRM เพื่อเพิ่มเป็นผู้ใช้และกำหนดสิทธิ์ ก่อนที่เขาจะ login ครั้งแรก */
@@ -215,13 +225,21 @@ export class AdminController {
   async searchEmployees(@Query('q') q = '') {
     if (q.trim().length < 2) throw new BadRequestException('พิมพ์รหัสพนักงานหรือชื่ออย่างน้อย 2 ตัวอักษร');
     const employees = await this.hrm.search(q);
-    const users = await this.prisma.user.findMany({
-      where: { employeeCode: { in: employees.map((e) => e.code) } },
-      select: { id: true, employeeCode: true, roles: { select: { role: true } } },
-    });
+    const [users, heads] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { employeeCode: { in: employees.map((e) => e.code) } },
+        select: { id: true, employeeCode: true, roles: { select: { role: true } } },
+      }),
+      this.headRules(),
+    ]);
     return employees.map((e) => {
       const u = users.find((x) => x.employeeCode === e.code);
-      return { ...e, userId: u?.id ?? null, roles: u?.roles.map((r) => r.role) ?? [] };
+      return {
+        ...e,
+        userId: u?.id ?? null,
+        roles: u?.roles.map((r) => r.role) ?? [],
+        headOfDepartmentIds: u ? heads.filter((h) => h.approverUserId === u.id).map((h) => h.departmentId!) : [],
+      };
     });
   }
 
@@ -234,6 +252,7 @@ export class AdminController {
       const u = await syncEmployee(tx, emp, dto.roles);
       await tx.userRole.deleteMany({ where: { userId: u.id } });
       await tx.userRole.createMany({ data: dto.roles.map((role) => ({ userId: u.id, role })) });
+      await this.applyHeadOf(tx, u.id, dto.roles, dto.headOfDepartmentIds);
       return tx.user.update({ where: { id: u.id }, data: { isActive: true }, select: userSelect });
     });
     await this.audit(user, 'user', row.id, 'IMPORT_HRM', null, row);
@@ -244,13 +263,14 @@ export class AdminController {
   @Roles('ADMIN')
   async createUser(@CurrentUser() user: AuthUser, @Body() dto: UserDto) {
     if (!dto.password) throw new BadRequestException('กรุณากำหนดรหัสผ่าน');
-    const row = await this.prisma.user.create({
-      data: {
-        ...this.userFields(dto),
-        passwordHash: await bcrypt.hash(dto.password, 10),
-        roles: { create: dto.roles.map((role) => ({ role })) },
-      },
-      select: userSelect,
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+    const row = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: { ...this.userFields(dto), passwordHash, roles: { create: dto.roles.map((role) => ({ role })) } },
+        select: userSelect,
+      });
+      await this.applyHeadOf(tx, created.id, dto.roles, dto.headOfDepartmentIds);
+      return created;
     });
     await this.audit(user, 'user', row.id, 'CREATE', null, row);
     return row;
@@ -266,6 +286,7 @@ export class AdminController {
     const isHrm = !before.passwordHash;
     const row = await this.prisma.$transaction(async (tx) => {
       await tx.userRole.deleteMany({ where: { userId: id } });
+      await this.applyHeadOf(tx, id, dto.roles, dto.headOfDepartmentIds);
       return tx.user.update({
         where: { id },
         data: {
@@ -320,6 +341,36 @@ export class AdminController {
   @Get('audit-logs')
   auditLogs() {
     return this.prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 200 });
+  }
+
+  /** Rules that name a ฝ่าย manager outright (no risk-level condition). */
+  private headRules() {
+    return this.prisma.approvalRule.findMany({
+      where: { departmentId: { not: null }, riskLevel: null },
+      select: { approverUserId: true, departmentId: true, department: { select: { id: true, name: true } } },
+    });
+  }
+
+  /**
+   * Makes userId the manager of exactly departmentIds. One manager per ฝ่าย: naming someone replaces
+   * that ฝ่าย's previous manager. Rules with a risk level are left alone. Without the APPROVER role
+   * the user manages nothing. undefined keeps things as they are (unless APPROVER was removed).
+   */
+  private async applyHeadOf(tx: Prisma.TransactionClient, userId: number, roles: RoleCode[], departmentIds?: number[]) {
+    const ids = roles.includes('APPROVER') ? departmentIds : [];
+    if (ids === undefined) return;
+    const unique = [...new Set(ids)];
+    if ((await tx.department.count({ where: { id: { in: unique } } })) !== unique.length) {
+      throw new BadRequestException('ไม่พบฝ่ายที่เลือก กรุณารีเฟรชหน้า');
+    }
+    await tx.approvalRule.deleteMany({
+      where: { approverUserId: userId, riskLevel: null, AND: [{ departmentId: { not: null } }, { departmentId: { notIn: unique } }] },
+    });
+    for (const departmentId of unique) {
+      await tx.approvalRule.deleteMany({ where: { departmentId, riskLevel: null, approverUserId: { not: userId } } });
+      const exists = await tx.approvalRule.findFirst({ where: { departmentId, riskLevel: null, approverUserId: userId } });
+      if (!exists) await tx.approvalRule.create({ data: { departmentId, riskLevel: null, approverUserId: userId } });
+    }
   }
 
   private master(entity: string) {

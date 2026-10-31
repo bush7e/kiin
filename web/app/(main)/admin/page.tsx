@@ -6,7 +6,7 @@ import { Alert, Button, Card, cx, Empty, Field, Modal, PageHeader, Spinner, Tabl
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtDate, fmtDateTime, RISK_LABEL, ROLE_LABEL } from '@/lib/format';
-import type { RiskLevel, RoleCode } from '@/lib/types';
+import type { Division, RiskLevel, RoleCode } from '@/lib/types';
 
 const TABS = [
   ['users', 'ผู้ใช้งานและสิทธิ์'],
@@ -153,6 +153,8 @@ interface UserRow {
   lastLoginAt: string | null;
   roles: { role: RoleCode }[];
   source: 'HRM' | 'LOCAL';
+  /** ฝ่ายที่คนนี้เป็นหัวหน้า (ผู้อนุมัติเข้าพื้นที่) */
+  headOf: { id: number; name: string }[];
 }
 
 const ALL_ROLES: RoleCode[] = ['REQUESTER', 'SAFETY', 'APPROVER', 'HR', 'SECURITY', 'ADMIN'];
@@ -162,7 +164,8 @@ function UsersTab() {
   const isAdmin = useAuth().user.roles.includes('ADMIN');
   const { data, reload } = useApi<UserRow[]>('/admin/users');
   const depts = useApi<{ id: number; name: string }[]>('/admin/master/departments');
-  const [editing, setEditing] = useState<(Partial<UserRow> & { password?: string; roleCodes: RoleCode[] }) | null>(null);
+  const divisions = useApi<Division[]>('/master/divisions');
+  const [editing, setEditing] = useState<(Partial<UserRow> & { password?: string; roleCodes: RoleCode[]; headOfIds: number[] }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const fromHrm = editing?.source === 'HRM';
@@ -180,6 +183,7 @@ function UsersTab() {
       phone: editing.phone ?? undefined,
       isActive: editing.isActive ?? true,
       roles: editing.roleCodes,
+      headOfDepartmentIds: editing.headOfIds,
       ...(editing.password && { password: editing.password }),
     };
     try {
@@ -197,7 +201,7 @@ function UsersTab() {
       actions={isAdmin && (
         <div className="flex gap-2">
           <Button size="sm" onClick={() => setImporting(true)}><Search className="h-4 w-4" /> เพิ่มพนักงานจาก HR</Button>
-          <Button size="sm" variant="outline" onClick={() => { setError(null); setEditing({ isActive: true, roleCodes: ['REQUESTER'], source: 'LOCAL' }); }}>
+          <Button size="sm" variant="outline" onClick={() => { setError(null); setEditing({ isActive: true, roleCodes: ['REQUESTER'], headOfIds: [], source: 'LOCAL' }); }}>
             <Plus className="h-4 w-4" /> บัญชีภายใน
           </Button>
         </div>
@@ -227,10 +231,12 @@ function UsersTab() {
               <td className="px-3 py-2.5">{u.department?.name ?? '-'}</td>
               <td className="px-3 py-2.5">
                 <div className="flex flex-wrap gap-1">{u.roles.map((r) => <span key={r.role} className="rounded bg-brand-50 px-1.5 py-0.5 text-xs text-brand-700">{ROLE_LABEL[r.role]}</span>)}</div>
+                {u.headOf.length > 0 && <div className="mt-1 text-xs text-slate-600">หัวหน้า: {u.headOf.map((d) => d.name).join(', ')}</div>}
+                {u.roles.some((r) => r.role === 'APPROVER') && u.headOf.length === 0 && <div className="mt-1 text-xs text-amber-700">ยังไม่ได้กำหนดว่าเป็นหัวหน้าฝ่ายไหน</div>}
               </td>
               <td className="whitespace-nowrap px-3 py-2.5 text-xs">{fmtDateTime(u.lastLoginAt)}</td>
               <td className="px-3 py-2.5 text-right">
-                {isAdmin && <button onClick={() => { setError(null); setEditing({ ...u, roleCodes: u.roles.map((r) => r.role) }); }} className="rounded p-1.5 text-brand-600 hover:bg-brand-50"><Pencil className="h-4 w-4" /></button>}
+                {isAdmin && <button onClick={() => { setError(null); setEditing({ ...u, roleCodes: u.roles.map((r) => r.role), headOfIds: u.headOf.map((d) => d.id) }); }} className="rounded p-1.5 text-brand-600 hover:bg-brand-50"><Pencil className="h-4 w-4" /></button>}
               </td>
             </tr>
           ))}
@@ -269,6 +275,11 @@ function UsersTab() {
                 ))}
               </div>
             </div>
+            {editing.roleCodes.includes('APPROVER') && (
+              <div className="sm:col-span-2">
+                <HeadOfPicker divisions={divisions.data} selected={editing.headOfIds} userId={editing.id} onChange={(headOfIds) => setEditing({ ...editing, headOfIds })} />
+              </div>
+            )}
             <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={editing.isActive ?? true} onChange={(e) => setEditing({ ...editing, isActive: e.target.checked })} /> เปิดใช้งานบัญชี</label>
             {error && <div className="sm:col-span-2"><Alert>{error}</Alert></div>}
             <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="outline" onClick={() => setEditing(null)}>ยกเลิก</Button><Button type="submit">บันทึก</Button></div>
@@ -440,15 +451,19 @@ interface HrmEmployee {
   code: string;
   fullName: string;
   position: string | null;
+  divisionId: number | null;
   divisionName: string | null;
   userId: number | null;
   roles: RoleCode[];
+  headOfDepartmentIds: number[];
 }
 
 function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<HrmEmployee[] | null>(null);
   const [picked, setPicked] = useState<Record<string, RoleCode[]>>({});
+  const [headOf, setHeadOf] = useState<Record<string, number[]>>({});
+  const divisions = useApi<Division[]>(open ? '/master/divisions' : null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
 
@@ -460,6 +475,7 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
       const found = await api<HrmEmployee[]>(`/admin/hrm/employees?q=${encodeURIComponent(q.trim())}`);
       setRows(found);
       setPicked(Object.fromEntries(found.map((x) => [x.code, x.roles.length ? x.roles : (['REQUESTER'] as RoleCode[])])));
+      setHeadOf(Object.fromEntries(found.map((x) => [x.code, x.headOfDepartmentIds])));
     } catch (err) {
       setMessage({ kind: 'error', text: (err as Error).message });
     } finally {
@@ -470,10 +486,13 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
   async function save(emp: HrmEmployee) {
     const roles = picked[emp.code] ?? [];
     if (!roles.length) return setMessage({ kind: 'error', text: 'เลือกสิทธิ์อย่างน้อย 1 อย่าง' });
+    if (roles.includes('APPROVER') && !(headOf[emp.code] ?? []).length) {
+      return setMessage({ kind: 'error', text: `เลือกฝ่ายที่ ${emp.fullName} เป็นหัวหน้าอย่างน้อย 1 ฝ่าย` });
+    }
     setBusy(emp.code);
     setMessage(null);
     try {
-      const u = await api<{ id: number }>('/admin/hrm/employees', { body: { code: emp.code, roles } });
+      const u = await api<{ id: number }>('/admin/hrm/employees', { body: { code: emp.code, roles, headOfDepartmentIds: headOf[emp.code] ?? [] } });
       setRows((rs) => rs?.map((x) => (x.code === emp.code ? { ...x, userId: u.id, roles } : x)) ?? null);
       setMessage({ kind: 'success', text: `บันทึกสิทธิ์ของ ${emp.fullName} แล้ว` });
       onDone();
@@ -484,8 +503,14 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
     }
   }
 
-  const toggle = (code: string, role: RoleCode, on: boolean) =>
-    setPicked((p) => ({ ...p, [code]: on ? [...(p[code] ?? []), role] : (p[code] ?? []).filter((r) => r !== role) }));
+  const toggle = (emp: HrmEmployee, role: RoleCode, on: boolean) => {
+    setPicked((p) => ({ ...p, [emp.code]: on ? [...(p[emp.code] ?? []), role] : (p[emp.code] ?? []).filter((r) => r !== role) }));
+    // First time APPROVER is ticked, suggest the employee's own ฝ่าย (they can change it).
+    if (role === 'APPROVER' && on && !(headOf[emp.code] ?? []).length && emp.divisionId !== null) {
+      const own = divisions.data?.find((d) => d.code === `HRM-${emp.divisionId}`);
+      if (own) setHeadOf((h) => ({ ...h, [emp.code]: [own.id] }));
+    }
+  };
 
   return (
     <Modal open={open} title="เพิ่มพนักงานจากระบบ HR (CyberHRM)" onClose={onClose} wide>
@@ -509,10 +534,15 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
               <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
                 {ALL_ROLES.map((r) => (
                   <label key={r} className="flex items-center gap-1.5 text-sm">
-                    <input type="checkbox" checked={picked[emp.code]?.includes(r) ?? false} onChange={(e) => toggle(emp.code, r, e.target.checked)} />
+                    <input type="checkbox" checked={picked[emp.code]?.includes(r) ?? false} onChange={(e) => toggle(emp, r, e.target.checked)} />
                     {ROLE_LABEL[r]}
                   </label>
                 ))}
+                {picked[emp.code]?.includes('APPROVER') && (
+                  <div className="mt-2 w-full">
+                    <HeadOfPicker divisions={divisions.data} selected={headOf[emp.code] ?? []} userId={emp.userId ?? undefined} onChange={(ids) => setHeadOf((h) => ({ ...h, [emp.code]: ids }))} />
+                  </div>
+                )}
                 <Button size="sm" className="ml-auto" loading={busy === emp.code} disabled={!!busy} onClick={() => save(emp)}>
                   {emp.userId ? 'บันทึกสิทธิ์' : 'เพิ่มเป็นผู้ใช้'}
                 </Button>
@@ -522,5 +552,45 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
         </ul>
       )}
     </Modal>
+  );
+}
+
+// ---------- which ฝ่าย a manager heads ----------
+
+/** Checklist of ฝ่าย for an approver. One manager per ฝ่าย: picking a ฝ่าย that already has someone else replaces them. */
+function HeadOfPicker({ divisions, selected, userId, onChange }: {
+  divisions: Division[] | null;
+  selected: number[];
+  userId?: number;
+  onChange: (ids: number[]) => void;
+}) {
+  return (
+    <div className="rounded-lg border border-brand-100 bg-brand-50 p-3">
+      <div className="mb-2 text-sm font-medium text-navy-800">เป็นหัวหน้า (ผู้อนุมัติเข้าพื้นที่) ของฝ่าย <span className="text-red-500">*</span></div>
+      {!divisions ? (
+        <span className="text-sm text-slate-500">กำลังโหลดรายชื่อฝ่าย...</span>
+      ) : (
+        <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
+          {divisions.map((d) => {
+            const on = selected.includes(d.id);
+            const other = d.approverId !== null && d.approverId !== userId ? d.approver : null;
+            return (
+              <label key={d.id} className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-0.5" checked={on} onChange={(e) => onChange(e.target.checked ? [...selected, d.id] : selected.filter((x) => x !== d.id))} />
+                <span>
+                  {d.name}
+                  {other && (
+                    <span className={on ? 'ml-1 text-xs text-amber-700' : 'ml-1 text-xs text-slate-500'}>
+                      {on ? `(จะแทนที่ ${other})` : `(ตอนนี้: ${other})`}
+                    </span>
+                  )}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+      <p className="mt-2 text-xs text-slate-600">แต่ละฝ่ายมีหัวหน้าได้ 1 คน — คำขอที่เลือกฝ่ายนี้จะส่งถึงคนนี้หลังผู้จัดการฝ่าย HR อนุมัติ</p>
+    </div>
   );
 }
