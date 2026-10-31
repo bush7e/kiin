@@ -164,6 +164,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
                   {r.areaOther && <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs ring-1 ring-amber-200">อื่นๆ: {r.areaOther}</span>}
                 </div>
               </Info>
+              <Info label="โซนที่เข้า" wide>{r.factoryAccess === false ? 'เฉพาะโซนออฟฟิศ (ป้อม 1)' : 'โซนออฟฟิศ + โซนโรงงาน (ป้อม 1 และป้อม 2)'}</Info>
               <Info label="การขออนุญาตถ่ายภาพ">
                 {r.photoRequested ? <span className="flex items-center gap-1 text-amber-700"><Camera className="h-4 w-4" /> ต้องการ — {r.photoReason}</span> : 'ไม่ต้องการ'}
               </Info>

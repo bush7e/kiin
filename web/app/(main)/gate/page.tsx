@@ -28,6 +28,8 @@ interface GateRequest {
   host: { fullName: string; phone: string | null };
   areas: string[];
   approvalDepartment: string | null;
+  factoryAccess: boolean;
+  factoryDenyReason: string | null;
   approval: { by: string; position: string | null; at: string | null } | null;
   assessment: { result: keyof typeof RESULT_LABEL; by: string; at: string } | null;
   timeWarning: string | null;
@@ -267,6 +269,17 @@ function GateDetail({ r, highlight, canRecord, gate, method, onDone }: {
           <div className="text-sm">{r.denyReason ?? `${fmtVisitDate(r)} เวลา ${r.timeFrom}–${r.timeTo} น.`}</div>
         </div>
       </div>
+      {allowed && (
+        <div className={cx('flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold ring-1', r.factoryAccess ? 'bg-violet-50 text-violet-800 ring-violet-200' : 'bg-amber-50 text-amber-900 ring-amber-300')}>
+          {r.factoryAccess ? 'อนุญาตเข้า: โซนออฟฟิศ + โซนโรงงาน (ผ่านป้อม 1 แล้วเข้าป้อม 2)' : 'อนุญาตเข้า: เฉพาะโซนออฟฟิศ (ป้อม 1) — ห้ามเข้าโซนโรงงาน'}
+        </div>
+      )}
+      {allowed && gate === 'FACTORY' && !r.factoryAccess && (
+        <div className="flex items-center gap-3 rounded-2xl bg-red-50 p-4 text-red-800 ring-1 ring-red-200">
+          <XCircle className="h-10 w-10 shrink-0" />
+          <div><div className="text-lg font-bold">ไม่อนุญาตให้เข้าโซนโรงงาน</div><div className="text-sm">{r.factoryDenyReason}</div></div>
+        </div>
+      )}
       {allowed && r.timeWarning && (
         <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
           <Clock className="h-5 w-5 shrink-0" /> {r.timeWarning} — โปรดตรวจสอบกับผู้พาเข้าก่อนอนุญาต
@@ -342,9 +355,9 @@ function GateDetail({ r, highlight, canRecord, gate, method, onDone }: {
             <td className="px-3 py-2.5 text-right">
               {canRecord && gate === 'ENTRANCE' && allowed && v.gateStatus !== 'INSIDE' && <GateButton visitorId={v.id} direction="in" gate={gate} method={v.id === highlight ? method : 'MANUAL'} plate={v.vehiclePlate} onDone={onDone} />}
               {canRecord && gate === 'ENTRANCE' && v.gateStatus === 'INSIDE' && <GateButton visitorId={v.id} direction="out" gate={gate} method={v.id === highlight ? method : 'MANUAL'} onDone={onDone} />}
-              {canRecord && gate === 'FACTORY' && allowed && v.gateStatus === 'INSIDE' && !v.inFactory && <GateButton visitorId={v.id} direction="in" gate={gate} method={v.id === highlight ? method : 'MANUAL'} plate={v.vehiclePlate} onDone={onDone} />}
+              {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus === 'INSIDE' && !v.inFactory && <GateButton visitorId={v.id} direction="in" gate={gate} method={v.id === highlight ? method : 'MANUAL'} plate={v.vehiclePlate} onDone={onDone} />}
               {canRecord && gate === 'FACTORY' && v.inFactory && <GateButton visitorId={v.id} direction="out" gate={gate} method={v.id === highlight ? method : 'MANUAL'} onDone={onDone} />}
-              {canRecord && gate === 'FACTORY' && allowed && v.gateStatus !== 'INSIDE' && <span className="text-xs font-medium text-amber-700">ต้องผ่านป้อม 1 ก่อน</span>}
+              {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus !== 'INSIDE' && <span className="text-xs font-medium text-amber-700">ต้องผ่านป้อม 1 ก่อน</span>}
               {canRecord && !gate && <span className="text-xs font-medium text-amber-700">เลือกป้อมก่อน</span>}
             </td>
           </tr>

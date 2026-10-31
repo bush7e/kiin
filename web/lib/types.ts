@@ -100,6 +100,8 @@ export interface RequestDetail extends RequestSummary {
   applicantPhone: string | null;
   hasAttachment: boolean;
   photoRequested: boolean;
+  /** true = เข้าโซนโรงงานด้วย; false = เฉพาะโซนออฟฟิศ; null = ร่างที่ยังไม่เลือก */
+  factoryAccess: boolean | null;
   photoReason: string | null;
   visitorTypeId: number;
   approvalDepartmentId: number | null;

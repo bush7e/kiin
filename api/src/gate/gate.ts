@@ -26,6 +26,8 @@ class GateActionDto {
   @IsOptional() @IsString() @MaxLength(500) note?: string;
 }
 
+export const FACTORY_DENIED = 'คำขอนี้ได้รับอนุญาตเฉพาะโซนออฟฟิศ ไม่อนุญาตให้เข้าโซนโรงงาน';
+
 export const GATE_LABEL: Record<GateKind, string> = {
   ENTRANCE: 'ป้อม 1 (โซนออฟฟิศ)',
   FACTORY: 'ป้อม 2 (โซนโรงงาน)',
@@ -154,6 +156,7 @@ export class GateService {
     if (reason) throw new BadRequestException(reason);
 
     if (gate === 'FACTORY') {
+      if (visitor.request.factoryAccess === false) throw new BadRequestException(FACTORY_DENIED);
       // Everyone must come through ป้อม 1 (office zone) first; ป้อม 2 only lets them into the factory zone.
       if (visitor.gateStatus !== 'INSIDE') throw new BadRequestException('ต้องผ่านป้อม 1 (โซนออฟฟิศ) และบันทึกเข้าก่อน จึงจะเข้าโซนโรงงานได้');
       if (visitor.inFactory) throw new BadRequestException('บุคคลนี้บันทึกเข้าโซนโรงงานแล้ว');
@@ -274,6 +277,8 @@ export class GateService {
       host: r.requester,
       areas: [...r.areas.map((a) => a.area.name), ...(r.areaOther ? [`อื่นๆ: ${r.areaOther}`] : [])],
       approvalDepartment: r.approvalDepartment?.name ?? null,
+      factoryAccess: r.factoryAccess !== false,
+      factoryDenyReason: r.factoryAccess === false ? FACTORY_DENIED : null,
       approval: r.approver ? { by: r.approver.fullName, position: r.approver.position, at: r.approvedAt } : null,
       assessment: r.assessments[0]
         ? { result: r.assessments[0].result, by: r.assessments[0].assessor.fullName, at: r.assessments[0].assessedAt }

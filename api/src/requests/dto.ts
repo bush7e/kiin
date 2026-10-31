@@ -46,6 +46,9 @@ export class RequestDto {
   /** พื้นที่อื่นๆ นอกรายการ (พิมพ์ระบุเอง) */
   @IsOptional() @IsString() @MaxLength(200) areaOther?: string;
 
+  /** true = ขอเข้าโซนโรงงาน (ป้อม 2) ด้วย; false = เฉพาะโซนออฟฟิศ; ว่าง = ยังไม่เลือก (ร่าง) */
+  @IsOptional() @IsBoolean() factoryAccess?: boolean | null;
+
   @IsBoolean() hasAttachment: boolean;
 
   @IsArray() @IsInt({ each: true }) areaIds: number[];

@@ -192,6 +192,7 @@ export class RequestsService {
     if (!r.purpose.trim()) missing.push('วัตถุประสงค์');
     if (!r.approvalDepartmentId) missing.push('ฝ่ายที่บุคคลภายนอกจะไปทำงาน');
     if (!r.areas.length && !r.areaOther) missing.push('พื้นที่ที่จะเข้า');
+    if (r.factoryAccess === null) missing.push('โซนที่จะเข้า (ออฟฟิศอย่างเดียว / เข้าโรงงานด้วย)');
     if (!r.visitors.length) missing.push('รายชื่อผู้เข้าพื้นที่');
     else if (r.visitors.some((v) => !v.position?.trim())) missing.push('ตำแหน่งของผู้เข้าพื้นที่ทุกคน');
     if (missing.length) throw new BadRequestException(`กรอกข้อมูลไม่ครบ: ${missing.join(', ')}`);
@@ -299,6 +300,7 @@ export class RequestsService {
       approvalDepartmentId: dto.approvalDepartmentId ?? null,
       visitorTypeOther: dto.visitorTypeOther?.trim() || null,
       areaOther: dto.areaOther?.trim() || null,
+      factoryAccess: dto.factoryAccess ?? null,
     };
   }
 

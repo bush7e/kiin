@@ -84,6 +84,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
     approvalDepartmentId: existing?.approvalDepartmentId ?? 0,
     visitorTypeOther: existing?.visitorTypeOther ?? '',
     areaOther: existing?.areaOther ?? '',
+    factoryAccess: (existing?.factoryAccess ?? null) as boolean | null,
     hasAttachment: existing?.hasAttachment ?? false,
   }));
   const [areaOtherOn, setAreaOtherOn] = useState(!!existing?.areaOther);
@@ -134,6 +135,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
       if (!f.purpose.trim()) return setError('กรุณาระบุวัตถุประสงค์ (ส่วนที่ 2)');
       if (areaOtherOn && !f.areaOther.trim()) return setError('กรุณาระบุพื้นที่อื่นๆ ที่ต้องการเข้า (ส่วนที่ 2)');
       if (!areaIds.length && !areaOtherOn) return setError('กรุณาเลือกพื้นที่ที่จะเข้าอย่างน้อย 1 พื้นที่');
+      if (f.factoryAccess === null) return setError('กรุณาเลือกโซนที่จะเข้า: เฉพาะโซนออฟฟิศ หรือเข้าโซนโรงงานด้วย (ส่วนที่ 2)');
       if (!hostConfirmed) return setError('กรุณาติ๊กรับรองว่าคุณเป็นผู้พาบุคคลภายนอกเข้าพื้นที่ (ด้านล่าง)');
     }
 
@@ -370,6 +372,20 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
           {areaOtherOn && (
             <input className="input mt-2" placeholder="ระบุพื้นที่อื่นๆ ที่ต้องการเข้า" value={f.areaOther} onChange={(e) => set('areaOther', e.target.value)} required />
           )}
+        </div>
+        <div>
+          <span className="mb-2 block text-sm font-medium text-slate-700">โซนที่จะเข้า <span className="text-red-500">*</span></span>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {([
+              [false, 'เฉพาะโซนออฟฟิศ', 'ผ่านป้อม 1 เท่านั้น ไม่เข้าโรงงาน'],
+              [true, 'เข้าโซนโรงงานด้วย', 'ผ่านป้อม 1 แล้วเข้าโซนโรงงานที่ป้อม 2'],
+            ] as const).map(([value, title, hint]) => (
+              <label key={String(value)} className={cx('flex min-h-14 cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 text-sm transition', f.factoryAccess === value ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-slate-200 hover:border-brand-200 hover:bg-slate-50')}>
+                <input type="radio" name="zone" className="mt-0.5" checked={f.factoryAccess === value} onChange={() => set('factoryAccess', value)} />
+                <span><b className="block text-slate-800">{title}</b><span className="text-xs text-slate-500">{hint}</span></span>
+              </label>
+            ))}
+          </div>
         </div>
         <div>
           <span className="mb-2 block text-sm font-medium text-slate-700">การขออนุญาตถ่ายภาพ</span>

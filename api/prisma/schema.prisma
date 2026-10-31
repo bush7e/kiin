@@ -264,6 +264,8 @@ model Request {
   visitorTypeOther String?
   /// พื้นที่อื่นๆ ที่ไม่อยู่ในรายการพื้นที่ (ผู้ขอพิมพ์ระบุเอง)
   areaOther        String?
+  /// true = ขอเข้าโซนโรงงาน (ผ่านป้อม 2) ด้วย; false = อยู่เฉพาะโซนออฟฟิศ. คำขอเดิมถูกตั้งเป็น true; ร่างที่ยังไม่เลือก = null (บังคับเลือกตอนส่ง)
+  factoryAccess    Boolean?
 
   // Workflow
   status           RequestStatus @default(DRAFT)

@@ -139,6 +139,7 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
                 <Row label="เวลา">{r.timeFrom} – {r.timeTo} น.</Row>
                 {v.vehiclePlate && <Row label="ทะเบียนรถ">{v.vehiclePlate}</Row>}
                 <Row label="ผู้พาเข้า">{r.requester.fullName}{r.requester.phone && <span className="font-normal text-slate-500"> · โทร {r.requester.phone}</span>}</Row>
+                <Row label="โซน"><span className={r.factoryAccess === false ? 'text-amber-700' : 'text-violet-700'}>{r.factoryAccess === false ? 'เฉพาะโซนออฟฟิศ' : 'ออฟฟิศ + โรงงาน'}</span></Row>
                 <Row label="พื้นที่">
                   <span className="flex flex-wrap gap-1">
                     {r.areas.map((a) => <span key={a.area.id} className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">{a.area.name}</span>)}
@@ -190,6 +191,7 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
               ['บริษัท / หน่วยงาน', r.applicantOrg],
               ['วันที่เข้าพื้นที่', `${fmtVisitDate(r)} · ${r.timeFrom}–${r.timeTo} น.`],
               ['ทะเบียนรถ', visitors.find((v) => v.vehiclePlate)?.vehiclePlate || 'ไม่ได้นำรถเข้ามา'],
+              ['โซนที่เข้าได้', r.factoryAccess === false ? 'เฉพาะโซนออฟฟิศ (ป้อม 1)' : 'ออฟฟิศ + โรงงาน (ป้อม 1 และป้อม 2)'],
               ['พื้นที่ที่เข้าได้', [...r.areas.map((a) => a.area.name), ...(r.areaOther ? [`อื่นๆ: ${r.areaOther}`] : [])].join(', ')],
               ['อนุมัติโดย', r.approver ? `${r.approver.fullName}${r.approvedAt ? ' · ' + fmtDateTime(r.approvedAt) : ''}` : '-'],
             ].map(([k, v]) => (
