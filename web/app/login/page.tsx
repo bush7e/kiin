@@ -66,7 +66,7 @@ export default function LoginPage() {
           <p className="text-lg font-semibold italic text-blue-100">“ความปลอดภัย เริ่มต้นจากเรา”</p>
         </div>
         <div className="p-8 sm:p-10">
-          <Brand />
+          <Brand nameFrom="always" className="h-12" />
           <h1 className="mt-8 text-xl font-bold text-navy-800">เข้าสู่ระบบ</h1>
           <p className="mb-6 mt-1 text-sm text-slate-500">ใช้รหัสพนักงานและรหัสผ่านเดียวกับระบบ HR (CyberHRM)</p>
           <Suspense>

@@ -109,7 +109,7 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
               <div className="absolute -right-8 -top-8 h-28 w-28 rounded-full bg-white/10" />
               <div className="absolute -bottom-10 right-10 h-24 w-24 rounded-full bg-white/10" />
               <div className="relative flex items-center gap-3">
-                <span className="rounded-lg bg-white p-1 shadow-sm"><Brand className="h-9" /></span>
+                <span className="rounded-lg bg-white p-1 shadow-sm"><Brand className="h-9" nameFrom="none" /></span>
                 <div className="leading-tight">
                   <div className="text-base font-bold">บัตรผ่านเข้าพื้นที่</div>
                   <div className="text-[11px] text-blue-100">บริษัท น้ำตาลสุรินทร์ จำกัด</div>
