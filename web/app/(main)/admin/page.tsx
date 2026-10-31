@@ -152,9 +152,27 @@ interface UserRow {
   isActive: boolean;
   lastLoginAt: string | null;
   roles: { role: RoleCode }[];
+  gate: GateKind | null;
   source: 'HRM' | 'LOCAL';
   /** ฝ่ายที่คนนี้เป็นหัวหน้า (ผู้อนุมัติเข้าพื้นที่) */
   headOf: { id: number; name: string }[];
+}
+
+type GateKind = 'ENTRANCE' | 'FACTORY';
+const GATE_NAME: Record<GateKind, string> = { ENTRANCE: 'ป้อม 1 (โซนออฟฟิศ)', FACTORY: 'ป้อม 2 (โซนโรงงาน)' };
+
+/** Which gate a security guard works at; the guard's gate page is then fixed to it. */
+function GatePicker({ value, onChange }: { value: GateKind | null; onChange: (g: GateKind | null) => void }) {
+  return (
+    <label className="block rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+      <span className="mb-1 block font-medium text-slate-700">ป้อมที่ รปภ. คนนี้ประจำ</span>
+      <select className="input bg-white" value={value ?? ''} onChange={(e) => onChange((e.target.value || null) as GateKind | null)}>
+        <option value="">ไม่กำหนด (เลือกเองหน้างาน)</option>
+        <option value="ENTRANCE">{GATE_NAME.ENTRANCE} — ทุกคนต้องผ่านก่อน</option>
+        <option value="FACTORY">{GATE_NAME.FACTORY}</option>
+      </select>
+    </label>
+  );
 }
 
 const ALL_ROLES: RoleCode[] = ['REQUESTER', 'SAFETY', 'APPROVER', 'HR', 'SECURITY', 'ADMIN'];
@@ -183,6 +201,7 @@ function UsersTab() {
       phone: editing.phone ?? undefined,
       isActive: editing.isActive ?? true,
       roles: editing.roleCodes,
+      gate: editing.gate ?? null,
       headOfDepartmentIds: editing.headOfIds,
       ...(editing.password && { password: editing.password }),
     };
@@ -231,6 +250,8 @@ function UsersTab() {
               <td className="px-3 py-2.5">{u.department?.name ?? '-'}</td>
               <td className="px-3 py-2.5">
                 <div className="flex flex-wrap gap-1">{u.roles.map((r) => <span key={r.role} className="rounded bg-brand-50 px-1.5 py-0.5 text-xs text-brand-700">{ROLE_LABEL[r.role]}</span>)}</div>
+                {u.gate && <div className="mt-1 text-xs text-slate-600">ประจำ {GATE_NAME[u.gate]}</div>}
+                {u.roles.some((r) => r.role === 'SECURITY') && !u.gate && <div className="mt-1 text-xs text-amber-700">ยังไม่ได้กำหนดป้อมที่ประจำ</div>}
                 {u.headOf.length > 0 && <div className="mt-1 text-xs text-slate-600">หัวหน้า: {u.headOf.map((d) => d.name).join(', ')}</div>}
                 {u.roles.some((r) => r.role === 'APPROVER') && u.headOf.length === 0 && <div className="mt-1 text-xs text-amber-700">ยังไม่ได้กำหนดว่าเป็นหัวหน้าฝ่ายไหน</div>}
               </td>
@@ -275,6 +296,9 @@ function UsersTab() {
                 ))}
               </div>
             </div>
+            {editing.roleCodes.includes('SECURITY') && (
+              <div className="sm:col-span-2"><GatePicker value={editing.gate ?? null} onChange={(gate) => setEditing({ ...editing, gate })} /></div>
+            )}
             {editing.roleCodes.includes('APPROVER') && (
               <div className="sm:col-span-2">
                 <HeadOfPicker divisions={divisions.data} selected={editing.headOfIds} userId={editing.id} onChange={(headOfIds) => setEditing({ ...editing, headOfIds })} />
@@ -468,6 +492,7 @@ interface HrmEmployee {
   divisionName: string | null;
   userId: number | null;
   roles: RoleCode[];
+  gate: GateKind | null;
   headOfDepartmentIds: number[];
 }
 
@@ -476,6 +501,7 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
   const [rows, setRows] = useState<HrmEmployee[] | null>(null);
   const [picked, setPicked] = useState<Record<string, RoleCode[]>>({});
   const [headOf, setHeadOf] = useState<Record<string, number[]>>({});
+  const [gates, setGates] = useState<Record<string, GateKind | null>>({});
   const divisions = useApi<Division[]>(open ? '/master/divisions' : null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
@@ -489,6 +515,7 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
       setRows(found);
       setPicked(Object.fromEntries(found.map((x) => [x.code, x.roles.length ? x.roles : (['REQUESTER'] as RoleCode[])])));
       setHeadOf(Object.fromEntries(found.map((x) => [x.code, x.headOfDepartmentIds])));
+      setGates(Object.fromEntries(found.map((x) => [x.code, x.gate])));
     } catch (err) {
       setMessage({ kind: 'error', text: (err as Error).message });
     } finally {
@@ -505,7 +532,7 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
     setBusy(emp.code);
     setMessage(null);
     try {
-      const u = await api<{ id: number }>('/admin/hrm/employees', { body: { code: emp.code, roles, headOfDepartmentIds: headOf[emp.code] ?? [] } });
+      const u = await api<{ id: number }>('/admin/hrm/employees', { body: { code: emp.code, roles, gate: gates[emp.code] ?? null, headOfDepartmentIds: headOf[emp.code] ?? [] } });
       setRows((rs) => rs?.map((x) => (x.code === emp.code ? { ...x, userId: u.id, roles } : x)) ?? null);
       setMessage({ kind: 'success', text: `บันทึกสิทธิ์ของ ${emp.fullName} แล้ว` });
       onDone();
@@ -551,6 +578,9 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
                     {ROLE_LABEL[r]}
                   </label>
                 ))}
+                {picked[emp.code]?.includes('SECURITY') && (
+                  <div className="mt-2 w-full"><GatePicker value={gates[emp.code] ?? null} onChange={(g) => setGates((x) => ({ ...x, [emp.code]: g }))} /></div>
+                )}
                 {picked[emp.code]?.includes('APPROVER') && (
                   <div className="mt-2 w-full">
                     <HeadOfPicker divisions={divisions.data} selected={headOf[emp.code] ?? []} userId={emp.userId ?? undefined} onChange={(ids) => setHeadOf((h) => ({ ...h, [emp.code]: ids }))} />

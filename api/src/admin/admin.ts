@@ -52,6 +52,8 @@ class UserDto {
   @IsOptional() @IsString() @MaxLength(30) phone?: string;
   @IsOptional() @IsBoolean() isActive?: boolean;
   @IsArray() @IsIn(ROLE_CODES, { each: true }) roles: RoleCode[];
+  /** ป้อมที่ รปภ. ประจำ (ENTRANCE = ป้อม 1, FACTORY = ป้อม 2); null = ไม่กำหนด */
+  @IsOptional() @IsIn(['ENTRANCE', 'FACTORY', null]) gate?: 'ENTRANCE' | 'FACTORY' | null;
   /** Required when creating; optional on update (blank = keep current). */
   @IsOptional() @IsString() @MinLength(8, { message: 'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร' }) password?: string;
   /** ฝ่ายที่คนนี้เป็นหัวหน้า (ใช้เมื่อมีสิทธิ์ APPROVER); undefined = ไม่เปลี่ยน */
@@ -61,6 +63,7 @@ class UserDto {
 class ImportEmployeeDto {
   @IsString() @MinLength(1) code: string;
   @IsArray() @IsIn(ROLE_CODES, { each: true }) roles: RoleCode[];
+  @IsOptional() @IsIn(['ENTRANCE', 'FACTORY', null]) gate?: 'ENTRANCE' | 'FACTORY' | null;
   @IsOptional() @IsArray() @IsInt({ each: true }) headOfDepartmentIds?: number[];
 }
 
@@ -92,6 +95,7 @@ const userSelect = {
   email: true,
   phone: true,
   isActive: true,
+  gate: true,
   lastLoginAt: true,
   roles: { select: { role: true } },
 } satisfies Prisma.UserSelect;
@@ -230,7 +234,7 @@ export class AdminController {
     const [users, heads] = await Promise.all([
       this.prisma.user.findMany({
         where: { employeeCode: { in: employees.map((e) => e.code) } },
-        select: { id: true, employeeCode: true, roles: { select: { role: true } } },
+        select: { id: true, employeeCode: true, gate: true, roles: { select: { role: true } } },
       }),
       this.headRules(),
     ]);
@@ -240,6 +244,7 @@ export class AdminController {
         ...e,
         userId: u?.id ?? null,
         roles: u?.roles.map((r) => r.role) ?? [],
+        gate: u?.gate ?? null,
         headOfDepartmentIds: u ? heads.filter((h) => h.approverUserId === u.id).map((h) => h.departmentId!) : [],
       };
     });
@@ -255,7 +260,7 @@ export class AdminController {
       await tx.userRole.deleteMany({ where: { userId: u.id } });
       await tx.userRole.createMany({ data: dto.roles.map((role) => ({ userId: u.id, role })) });
       await this.applyHeadOf(tx, u.id, dto.roles, dto.headOfDepartmentIds);
-      return tx.user.update({ where: { id: u.id }, data: { isActive: true }, select: userSelect });
+      return tx.user.update({ where: { id: u.id }, data: { isActive: true, ...this.gateField(dto) }, select: userSelect });
     });
     await this.audit(user, 'user', row.id, 'IMPORT_HRM', null, row);
     return row;
@@ -268,7 +273,7 @@ export class AdminController {
     const passwordHash = await bcrypt.hash(dto.password, 10);
     const row = await this.prisma.$transaction(async (tx) => {
       const created = await tx.user.create({
-        data: { ...this.userFields(dto), passwordHash, roles: { create: dto.roles.map((role) => ({ role })) } },
+        data: { ...this.userFields(dto), ...this.gateField(dto), passwordHash, roles: { create: dto.roles.map((role) => ({ role })) } },
         select: userSelect,
       });
       await this.applyHeadOf(tx, created.id, dto.roles, dto.headOfDepartmentIds);
@@ -294,6 +299,7 @@ export class AdminController {
         data: {
           // Employee profile and password belong to CyberHRM; only roles and the active flag are edited here.
           ...(isHrm ? { isActive: dto.isActive ?? true } : this.userFields(dto)),
+          ...this.gateField(dto),
           ...(!isHrm && dto.password && { passwordHash: await bcrypt.hash(dto.password, 10) }),
           roles: { create: dto.roles.map((role) => ({ role })) },
         },
@@ -384,6 +390,12 @@ export class AdminController {
     return Object.fromEntries(
       fields.filter((f) => dto[f as keyof MasterDto] !== undefined).map((f) => [f, dto[f as keyof MasterDto]]),
     );
+  }
+
+  /** Only a security guard has a gate; undefined means "leave as is". */
+  private gateField(dto: { roles: RoleCode[]; gate?: 'ENTRANCE' | 'FACTORY' | null }) {
+    if (!dto.roles.includes('SECURITY')) return { gate: null };
+    return dto.gate === undefined ? {} : { gate: dto.gate };
   }
 
   private userFields(dto: UserDto) {

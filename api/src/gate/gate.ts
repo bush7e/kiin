@@ -11,7 +11,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { GateKind, Prisma } from '@prisma/client';
 import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { dateOnly, parseDateOnly, timeBkk, todayBkk } from '../common/dates';
@@ -20,10 +20,16 @@ import { WorkflowService } from '../requests/workflow.service';
 
 class GateActionDto {
   @IsIn(['QR', 'MANUAL']) method: 'QR' | 'MANUAL';
-  @IsOptional() @IsString() @MaxLength(50) gateName?: string;
+  /** ป้อมที่บันทึก — ใช้เมื่อ รปภ. ยังไม่ถูกกำหนดป้อมประจำ; ถ้ามีป้อมประจำ ระบบใช้ป้อมนั้นเสมอ */
+  @IsOptional() @IsIn(['ENTRANCE', 'FACTORY']) gate?: GateKind;
   @IsOptional() @IsString() @MaxLength(30) vehiclePlateChecked?: string;
   @IsOptional() @IsString() @MaxLength(500) note?: string;
 }
+
+export const GATE_LABEL: Record<GateKind, string> = {
+  ENTRANCE: 'ป้อม 1 (โซนออฟฟิศ)',
+  FACTORY: 'ป้อม 2 (โซนโรงงาน)',
+};
 
 const gateRequestInclude = {
   visitorType: { select: { name: true } },
@@ -32,7 +38,7 @@ const gateRequestInclude = {
   approver: { select: { fullName: true, position: true } },
   approvalDepartment: { select: { name: true } },
   areas: { include: { area: { select: { name: true } } } },
-  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, vehiclePlate: true, gateStatus: true } },
+  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, vehiclePlate: true, gateStatus: true, inFactory: true } },
   assessments: {
     where: { isCurrent: true },
     select: { riskLevel: true, result: true, conditions: true, assessedAt: true, assessor: { select: { fullName: true } }, measures: { select: { measure: { select: { name: true } } } } },
@@ -133,16 +139,37 @@ export class GateService {
     });
   }
 
+  /** The guard's own gate if the admin assigned one, otherwise the one chosen on screen. */
+  private async gateFor(user: AuthUser, dto: GateActionDto): Promise<GateKind> {
+    const me = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { gate: true } });
+    const gate = me.gate ?? dto.gate;
+    if (!gate) throw new BadRequestException('กรุณาเลือกป้อมที่ประจำอยู่ก่อนบันทึก');
+    return gate;
+  }
+
   async checkIn(user: AuthUser, visitorId: number, dto: GateActionDto) {
     const visitor = await this.visitorWithRequest(visitorId);
+    const gate = await this.gateFor(user, dto);
     const reason = this.denyReason(visitor.request);
     if (reason) throw new BadRequestException(reason);
+
+    if (gate === 'FACTORY') {
+      // Everyone must come through ป้อม 1 (office zone) first; ป้อม 2 only lets them into the factory zone.
+      if (visitor.gateStatus !== 'INSIDE') throw new BadRequestException('ต้องผ่านป้อม 1 (โซนออฟฟิศ) และบันทึกเข้าก่อน จึงจะเข้าโซนโรงงานได้');
+      if (visitor.inFactory) throw new BadRequestException('บุคคลนี้บันทึกเข้าโซนโรงงานแล้ว');
+      await this.prisma.$transaction([
+        this.prisma.requestVisitor.update({ where: { id: visitorId }, data: { inFactory: true } }),
+        this.prisma.gateLog.create({ data: this.log(user, visitor, 'IN', dto, gate) }),
+      ]);
+      return;
+    }
+
     if (visitor.gateStatus === 'INSIDE') throw new BadRequestException('บุคคลนี้บันทึกเข้าพื้นที่แล้ว');
 
     const first = visitor.request.status === 'APPROVED';
     await this.prisma.$transaction(async (tx) => {
       await tx.requestVisitor.update({ where: { id: visitorId }, data: { gateStatus: 'INSIDE' } });
-      await tx.gateLog.create({ data: this.log(user, visitor, 'IN', dto) });
+      await tx.gateLog.create({ data: this.log(user, visitor, 'IN', dto, gate) });
       if (visitor.request.status === 'APPROVED') {
         await this.workflow.transition(tx, visitor.request, {
           to: 'IN_PROGRESS',
@@ -157,18 +184,33 @@ export class GateService {
       await this.workflow.notifyProgress(
         visitor.request,
         `คำขอ ${visitor.request.requestNo} ผู้เข้าพื้นที่เข้าโรงงานแล้ว`,
-        `${visitor.fullName} ผ่านป้อม รปภ.${dto.gateName ? ` (${dto.gateName})` : ''} เวลา ${timeBkk()} น.`,
+        `${visitor.fullName} ผ่าน ${GATE_LABEL[gate]} เวลา ${timeBkk()} น.`,
       );
     }
   }
 
   async checkOut(user: AuthUser, visitorId: number, dto: GateActionDto) {
     const visitor = await this.visitorWithRequest(visitorId);
+    const gate = await this.gateFor(user, dto);
     if (visitor.gateStatus !== 'INSIDE') throw new BadRequestException('บุคคลนี้ยังไม่ได้บันทึกเข้าพื้นที่');
 
+    if (gate === 'FACTORY') {
+      // Leaving the factory zone only; the final exit is recorded at ป้อม 1.
+      if (!visitor.inFactory) throw new BadRequestException('บุคคลนี้ไม่ได้อยู่ในโซนโรงงาน');
+      await this.prisma.$transaction([
+        this.prisma.requestVisitor.update({ where: { id: visitorId }, data: { inFactory: false } }),
+        this.prisma.gateLog.create({ data: this.log(user, visitor, 'OUT', dto, gate) }),
+      ]);
+      return;
+    }
+    // Leaving the company at ป้อม 1 while the record still says "in the factory" (ป้อม 2 exit forgotten): allow, and note it.
+    const forgotFactoryExit = visitor.inFactory;
+
     const completed = await this.prisma.$transaction(async (tx) => {
-      await tx.requestVisitor.update({ where: { id: visitorId }, data: { gateStatus: 'LEFT' } });
-      await tx.gateLog.create({ data: this.log(user, visitor, 'OUT', dto) });
+      await tx.requestVisitor.update({ where: { id: visitorId }, data: { gateStatus: 'LEFT', inFactory: false } });
+      await tx.gateLog.create({
+        data: this.log(user, visitor, 'OUT', forgotFactoryExit ? { ...dto, note: [dto.note, 'ออกที่ป้อม 1 โดยไม่ได้บันทึกออกจากโซนโรงงานที่ป้อม 2'].filter(Boolean).join(' · ') } : dto, gate),
+      });
       const remaining = await tx.requestVisitor.count({
         where: { requestId: visitor.requestId, gateStatus: { not: 'LEFT' } },
       });
@@ -200,14 +242,15 @@ export class GateService {
     return v;
   }
 
-  private log(user: AuthUser, v: { id: number; requestId: number }, direction: 'IN' | 'OUT', dto: GateActionDto) {
+  private log(user: AuthUser, v: { id: number; requestId: number }, direction: 'IN' | 'OUT', dto: GateActionDto, gate: GateKind) {
     return {
       requestId: v.requestId,
       visitorId: v.id,
       direction,
       guardId: user.id,
       method: dto.method,
-      gateName: dto.gateName || null,
+      gate,
+      gateName: GATE_LABEL[gate],
       vehiclePlateChecked: dto.vehiclePlateChecked || null,
       note: dto.note || null,
     };

@@ -106,3 +106,10 @@ real employee account** (the user must test with their own credentials — do no
 - New PostgreSQL clusters must be UTF-8 (`initdbFlags` in `scripts/dev-db.mjs`); Thai Windows defaults to WIN874.
 - API endpoints that return nothing use `@HttpCode(204)`; `web/lib/api.ts` handles empty bodies.
 - Git author is configured as `bush7e <levelgoup@gmail.com>`; the user's work email is papavarin.s@surinsugar.com.
+
+## Gates (ป้อม รปภ.)
+
+Two gates: `GateKind.ENTRANCE` = ป้อม 1 (โซนออฟฟิศ, everyone must pass first) and `FACTORY` = ป้อม 2 (โซนโรงงาน).
+Admin assigns each guard a gate (`User.gate`, shown in the user edit dialog when SECURITY is ticked); a guard without one picks it on the gate page.
+Rules (`GateService.checkIn/checkOut`): ป้อม 2 entry needs the visitor already INSIDE via ป้อม 1 (`RequestVisitor.inFactory` marks "in the factory zone");
+ป้อม 2 exit only clears `inFactory`; the final exit is at ป้อม 1 (allowed even if the ป้อม 2 exit was forgotten, noted in the log).

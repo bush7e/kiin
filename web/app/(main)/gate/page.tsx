@@ -42,6 +42,7 @@ interface InsideRow {
   id: number;
   fullName: string;
   vehiclePlate: string | null;
+  inFactory?: boolean;
   enteredAt: string | null;
   request: { id: number; requestNo: string; applicantOrg: string; timeTo: string };
 }
@@ -57,10 +58,12 @@ interface LogRow {
   guard: { fullName: string };
 }
 
-const GATE_KEY = 'svp_gate_name';
+type GateKind = 'ENTRANCE' | 'FACTORY';
+const GATE_KEY = 'svp_gate_kind';
+const GATE_NAME: Record<GateKind, string> = { ENTRANCE: 'ป้อม 1 (โซนออฟฟิศ)', FACTORY: 'ป้อม 2 (โซนโรงงาน)' };
 
 export default function GatePage() {
-  const { hasRole } = useAuth();
+  const { user, hasRole } = useAuth();
   const canRecord = hasRole('SECURITY');
   const [tab, setTab] = useState<'today' | 'inside' | 'logs'>('today');
   const [q, setQ] = useState('');
@@ -69,13 +72,17 @@ export default function GatePage() {
   const [token, setToken] = useState('');
   const [selected, setSelected] = useState<{ request: GateRequest; highlight?: number } | null>(null);
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
-  const [gateName, setGateName] = useState(() => {
+  // The admin may assign each guard a gate; otherwise the guard picks one (remembered on this device).
+  const [pickedGate, setPickedGate] = useState<GateKind | null>(() => {
     try {
-      return localStorage.getItem(GATE_KEY) ?? 'ป้อม 1';
+      const v = localStorage.getItem(GATE_KEY);
+      return v === 'ENTRANCE' || v === 'FACTORY' ? v : null;
     } catch {
-      return 'ป้อม 1';
+      return null;
     }
   });
+  const assigned = user.gate;
+  const gate: GateKind | null = assigned ?? pickedGate;
 
   const today = useApi<GateRequest[]>(`/gate/today${search ? `?q=${encodeURIComponent(search)}` : ''}`);
   const inside = useApi<InsideRow[]>('/gate/inside');
@@ -112,13 +119,25 @@ export default function GatePage() {
         title="ตรวจสอบการเข้าพื้นที่ (รปภ.)"
         subtitle="สแกน QR Code หรือค้นหารายชื่อ บันทึกเวลาเข้า-ออก และตรวจทะเบียนรถ"
         actions={
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            จุดตรวจ
-            <input className="input w-32" value={gateName} onChange={(e) => {
-              setGateName(e.target.value);
-              try { localStorage.setItem(GATE_KEY, e.target.value); } catch {}
-            }} />
-          </label>
+          assigned ? (
+            <div className="flex items-center gap-2 rounded-xl bg-brand-50 px-4 py-2 text-sm ring-1 ring-brand-100">
+              <span className="text-slate-600">คุณประจำ</span>
+              <b className="text-brand-700">{GATE_NAME[assigned]}</b>
+            </div>
+          ) : canRecord ? (
+            <label className="flex items-center gap-2 text-sm text-slate-600">
+              ป้อมที่ประจำ
+              <select className={cx('input w-52', !gate && 'border-amber-400 ring-2 ring-amber-100')} value={gate ?? ''} onChange={(e) => {
+                const v = (e.target.value || null) as GateKind | null;
+                setPickedGate(v);
+                try { v ? localStorage.setItem(GATE_KEY, v) : localStorage.removeItem(GATE_KEY); } catch {}
+              }}>
+                <option value="">— เลือกป้อม —</option>
+                <option value="ENTRANCE">{GATE_NAME.ENTRANCE}</option>
+                <option value="FACTORY">{GATE_NAME.FACTORY}</option>
+              </select>
+            </label>
+          ) : null
         }
       />
 
@@ -172,13 +191,13 @@ export default function GatePage() {
               <Table head={['ชื่อ - สกุล', 'บริษัท', 'ทะเบียนรถ', 'เวลาเข้า', 'กำหนดออก', '']}>
                 {inside.data.map((v) => (
                   <tr key={v.id}>
-                    <td className="px-3 py-2.5">{v.fullName}</td>
+                    <td className="px-3 py-2.5">{v.fullName}<div className={cx('text-xs', v.inFactory ? 'text-violet-600' : 'text-blue-600')}>{v.inFactory ? 'อยู่ในโซนโรงงาน' : 'อยู่โซนออฟฟิศ'}</div></td>
                     <td className="px-3 py-2.5">{v.request.applicantOrg}<div className="text-xs text-slate-500">{v.request.requestNo}</div></td>
                     <td className="px-3 py-2.5">{v.vehiclePlate ?? '-'}</td>
                     <td className="px-3 py-2.5">{fmtTime(v.enteredAt)}</td>
                     <td className="px-3 py-2.5">{v.request.timeTo}</td>
                     <td className="px-3 py-2.5 text-right">
-                      {canRecord && <GateButton visitorId={v.id} direction="out" gateName={gateName} method="MANUAL" onDone={refreshSelected} />}
+                      {canRecord && (gate === 'ENTRANCE' || (gate === 'FACTORY' && v.inFactory)) && <GateButton visitorId={v.id} direction="out" gate={gate} method="MANUAL" onDone={refreshSelected} />}
                     </td>
                   </tr>
                 ))}
@@ -221,7 +240,7 @@ export default function GatePage() {
 
       <Modal open={!!selected} title={selected ? `คำขอ ${selected.request.requestNo}` : ''} onClose={() => setSelected(null)} wide>
         {selected && (
-          <GateDetail r={selected.request} highlight={selected.highlight} canRecord={canRecord} gateName={gateName}
+          <GateDetail r={selected.request} highlight={selected.highlight} canRecord={canRecord} gate={gate}
             method={selected.highlight ? 'QR' : 'MANUAL'} onDone={refreshSelected} />
         )}
       </Modal>
@@ -229,11 +248,11 @@ export default function GatePage() {
   );
 }
 
-function GateDetail({ r, highlight, canRecord, gateName, method, onDone }: {
+function GateDetail({ r, highlight, canRecord, gate, method, onDone }: {
   r: GateRequest;
   highlight?: number;
   canRecord: boolean;
-  gateName: string;
+  gate: GateKind | null;
   method: 'QR' | 'MANUAL';
   onDone: () => void;
 }) {
@@ -319,10 +338,14 @@ function GateDetail({ r, highlight, canRecord, gateName, method, onDone }: {
           <tr key={v.id} className={cx(v.id === highlight && 'bg-blue-50')}>
             <td className="px-3 py-2.5">{v.fullName}<div className="text-xs text-slate-500">{v.position}</div></td>
             <td className="px-3 py-2.5">{v.vehiclePlate ? <span className="flex items-center gap-1"><Car className="h-4 w-4 text-slate-400" />{v.vehiclePlate}</span> : '-'}</td>
-            <td className="px-3 py-2.5">{{ NOT_ARRIVED: 'ยังไม่เข้า', INSIDE: <span className="font-medium text-blue-600">อยู่ในพื้นที่</span>, LEFT: <span className="text-green-600">ออกแล้ว</span> }[v.gateStatus]}</td>
+            <td className="px-3 py-2.5">{v.gateStatus === 'INSIDE' && v.inFactory ? <span className="font-medium text-violet-600">อยู่ในโซนโรงงาน</span> : { NOT_ARRIVED: 'ยังไม่เข้า', INSIDE: <span className="font-medium text-blue-600">อยู่ในพื้นที่ (โซนออฟฟิศ)</span>, LEFT: <span className="text-green-600">ออกแล้ว</span> }[v.gateStatus]}</td>
             <td className="px-3 py-2.5 text-right">
-              {canRecord && allowed && v.gateStatus !== 'INSIDE' && <GateButton visitorId={v.id} direction="in" gateName={gateName} method={v.id === highlight ? method : 'MANUAL'} plate={v.vehiclePlate} onDone={onDone} />}
-              {canRecord && v.gateStatus === 'INSIDE' && <GateButton visitorId={v.id} direction="out" gateName={gateName} method={v.id === highlight ? method : 'MANUAL'} onDone={onDone} />}
+              {canRecord && gate === 'ENTRANCE' && allowed && v.gateStatus !== 'INSIDE' && <GateButton visitorId={v.id} direction="in" gate={gate} method={v.id === highlight ? method : 'MANUAL'} plate={v.vehiclePlate} onDone={onDone} />}
+              {canRecord && gate === 'ENTRANCE' && v.gateStatus === 'INSIDE' && <GateButton visitorId={v.id} direction="out" gate={gate} method={v.id === highlight ? method : 'MANUAL'} onDone={onDone} />}
+              {canRecord && gate === 'FACTORY' && allowed && v.gateStatus === 'INSIDE' && !v.inFactory && <GateButton visitorId={v.id} direction="in" gate={gate} method={v.id === highlight ? method : 'MANUAL'} plate={v.vehiclePlate} onDone={onDone} />}
+              {canRecord && gate === 'FACTORY' && v.inFactory && <GateButton visitorId={v.id} direction="out" gate={gate} method={v.id === highlight ? method : 'MANUAL'} onDone={onDone} />}
+              {canRecord && gate === 'FACTORY' && allowed && v.gateStatus !== 'INSIDE' && <span className="text-xs font-medium text-amber-700">ต้องผ่านป้อม 1 ก่อน</span>}
+              {canRecord && !gate && <span className="text-xs font-medium text-amber-700">เลือกป้อมก่อน</span>}
             </td>
           </tr>
         ))}
@@ -331,10 +354,10 @@ function GateDetail({ r, highlight, canRecord, gateName, method, onDone }: {
   );
 }
 
-function GateButton({ visitorId, direction, gateName, method, plate, onDone }: {
+function GateButton({ visitorId, direction, gate, method, plate, onDone }: {
   visitorId: number;
   direction: 'in' | 'out';
-  gateName: string;
+  gate: GateKind | null;
   method: 'QR' | 'MANUAL';
   plate?: string | null;
   onDone: () => void;
@@ -354,7 +377,7 @@ function GateButton({ visitorId, direction, gateName, method, plate, onDone }: {
         }
         setBusy(true);
         try {
-          await api(`/gate/visitors/${visitorId}/${direction}`, { body: { method, gateName, vehiclePlateChecked } });
+          await api(`/gate/visitors/${visitorId}/${direction}`, { body: { method, gate: gate ?? undefined, vehiclePlateChecked } });
           onDone();
         } catch (e) {
           alert((e as Error).message);
@@ -363,7 +386,9 @@ function GateButton({ visitorId, direction, gateName, method, plate, onDone }: {
         }
       }}
     >
-      {direction === 'in' ? <><LogIn className="h-4 w-4" /> บันทึกเข้า</> : <><LogOut className="h-4 w-4" /> บันทึกออก</>}
+      {direction === 'in'
+        ? <><LogIn className="h-4 w-4" /> {gate === 'FACTORY' ? 'เข้าโซนโรงงาน' : 'บันทึกเข้า'}</>
+        : <><LogOut className="h-4 w-4" /> {gate === 'FACTORY' ? 'ออกจากโซนโรงงาน' : 'บันทึกออก'}</>}
     </Button>
   );
 }

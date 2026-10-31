@@ -98,6 +98,7 @@ export class AuthController {
       email: user.email,
       phone: user.phone,
       department: user.department,
+      gate: user.gate,
       roles: user.roles.map((r) => r.role),
       source: user.passwordHash ? 'LOCAL' : 'HRM',
     };

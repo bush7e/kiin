@@ -21,6 +21,8 @@ export interface Me {
   email: string | null;
   phone: string | null;
   department: { id: number; name: string } | null;
+  /** ป้อมที่ รปภ. ประจำ (ตั้งโดยผู้ดูแลระบบ) */
+  gate: 'ENTRANCE' | 'FACTORY' | null;
   roles: RoleCode[];
   /** HRM = employee signing in with CyberHRM; LOCAL = account kept in this system. */
   source: 'HRM' | 'LOCAL';
@@ -63,6 +65,8 @@ export interface Visitor {
   vehiclePlate: string | null;
   qrToken?: string | null;
   gateStatus: 'NOT_ARRIVED' | 'INSIDE' | 'LEFT';
+  /** ผ่านป้อม 2 เข้าโซนโรงงานแล้ว */
+  inFactory?: boolean;
 }
 
 export interface RequestSummary {

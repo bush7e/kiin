@@ -117,6 +117,12 @@ model Department {
   @@map("departments")
 }
 
+/// ป้อม รปภ.: ENTRANCE = ป้อม 1 (โซนออฟฟิศ, ทุกคนต้องผ่านก่อน), FACTORY = ป้อม 2 (โซนโรงงาน)
+enum GateKind {
+  ENTRANCE
+  FACTORY
+}
+
 model User {
   id           Int          @id @default(autoincrement())
   employeeCode String       @unique
@@ -129,6 +135,8 @@ model User {
   email        String?
   phone        String?
   lineUserId   String?
+  /// ป้อมที่ รปภ. คนนี้ประจำ (ตั้งโดยผู้ดูแลระบบ); ว่าง = เลือกเองหน้างาน
+  gate         GateKind?
   isActive     Boolean      @default(true)
   lastLoginAt  DateTime?
   createdAt    DateTime     @default(now())
@@ -294,6 +302,8 @@ model RequestVisitor {
   vehiclePlate String?
   qrToken      String?    @unique
   gateStatus   GateStatus @default(NOT_ARRIVED)
+  /// ผ่านป้อม 2 เข้าโซนโรงงานแล้ว (ยังไม่ออกจากโซนโรงงาน)
+  inFactory    Boolean    @default(false)
   gateLogs     GateLog[]
 
   @@index([vehiclePlate])
@@ -402,6 +412,7 @@ model GateLog {
   guardId             Int
   guard               User           @relation(fields: [guardId], references: [id])
   gateName            String?
+  gate                GateKind?
   vehiclePlateChecked String?
   method              GateMethod
   note                String?
