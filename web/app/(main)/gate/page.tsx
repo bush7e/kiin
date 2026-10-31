@@ -1,12 +1,12 @@
 'use client';
 
-import { Camera, Car, CheckCircle2, LogIn, LogOut, ScanLine, Search, ShieldAlert, Users, XCircle } from 'lucide-react';
+import { BadgeCheck, Camera, Car, CheckCircle2, ClipboardCheck, Clock, LogIn, LogOut, ScanLine, Search, ShieldAlert, Users, XCircle } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import { Alert, Button, Card, cx, Empty, Modal, PageHeader, RiskBadge, Spinner, Table } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { fmtTime, fmtVisitDate } from '@/lib/format';
+import { fmtDateTime, fmtTime, fmtVisitDate, RESULT_LABEL } from '@/lib/format';
 import type { RiskLevel, Visitor } from '@/lib/types';
 
 const QrScanner = dynamic(() => import('@/components/QrScanner').then((m) => m.QrScanner), { ssr: false });
@@ -27,6 +27,10 @@ interface GateRequest {
   department: string | null;
   host: { fullName: string; phone: string | null };
   areas: string[];
+  approvalDepartment: string | null;
+  approval: { by: string; position: string | null; at: string | null } | null;
+  assessment: { result: keyof typeof RESULT_LABEL; by: string; at: string } | null;
+  timeWarning: string | null;
   riskLevel: RiskLevel | null;
   measures: string[];
   riskConditions: string | null;
@@ -234,24 +238,61 @@ function GateDetail({ r, highlight, canRecord, gateName, method, onDone }: {
   onDone: () => void;
 }) {
   const allowed = !r.denyReason;
+  const scanned = r.visitors.find((v) => v.id === highlight);
   return (
     <div className="space-y-4">
-      <div className={cx('flex items-center gap-3 rounded-xl p-4', allowed ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800')}>
-        {allowed ? <CheckCircle2 className="h-10 w-10" /> : <XCircle className="h-10 w-10" />}
+      <div className={cx('flex items-center gap-3 rounded-2xl p-4 ring-1', allowed ? 'bg-green-50 text-green-800 ring-green-200' : 'bg-red-50 text-red-800 ring-red-200')}>
+        {allowed ? <CheckCircle2 className="h-12 w-12 shrink-0" /> : <XCircle className="h-12 w-12 shrink-0" />}
         <div>
-          <div className="text-xl font-bold">{allowed ? 'อนุญาตให้เข้าพื้นที่' : 'ไม่อนุญาตให้เข้าพื้นที่'}</div>
+          <div className="text-xl font-bold">{allowed ? 'ได้รับอนุมัติ — อนุญาตให้เข้าพื้นที่ได้' : 'ไม่อนุญาตให้เข้าพื้นที่'}</div>
           <div className="text-sm">{r.denyReason ?? `${fmtVisitDate(r)} เวลา ${r.timeFrom}–${r.timeTo} น.`}</div>
         </div>
       </div>
+      {allowed && r.timeWarning && (
+        <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
+          <Clock className="h-5 w-5 shrink-0" /> {r.timeWarning} — โปรดตรวจสอบกับผู้พาเข้าก่อนอนุญาต
+        </div>
+      )}
 
-      <dl className="grid gap-3 text-sm sm:grid-cols-2">
-        <div><dt className="text-xs text-slate-500">บริษัท / หน่วยงาน</dt><dd>{r.applicantOrg} ({r.visitorType})</dd></div>
-        <div className="rounded-lg bg-brand-50 px-3 py-2">
+      {scanned && (
+        <div className="rounded-2xl border-2 border-brand-500 bg-brand-50 p-4">
+          <div className="text-xs font-semibold text-brand-700">ผู้ถือบัตรที่สแกน — ตรวจให้ตรงกับตัวบุคคลและรถ</div>
+          <div className="mt-1 text-2xl font-bold text-navy-800">{scanned.fullName}</div>
+          <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-700">
+            {scanned.position && <span>ตำแหน่ง {scanned.position}</span>}
+            <span className="flex items-center gap-1"><Car className="h-4 w-4" /> ทะเบียนรถ <b>{scanned.vehiclePlate || 'ไม่ได้ระบุ'}</b></span>
+          </div>
+        </div>
+      )}
+
+      <ul className="grid gap-2 sm:grid-cols-2">
+        <li className={cx('flex items-start gap-2 rounded-xl p-3 text-sm ring-1', r.assessment ? 'bg-white ring-slate-200' : 'bg-red-50 ring-red-200')}>
+          <ClipboardCheck className={cx('mt-0.5 h-5 w-5 shrink-0', r.assessment ? 'text-green-600' : 'text-red-500')} />
+          <div>
+            <div className="font-semibold text-navy-800">{r.assessment ? 'ผ่านการประเมินความเสี่ยงแล้ว' : 'ยังไม่มีผลการประเมินความเสี่ยง'}</div>
+            {r.assessment && <div className="text-slate-600">{RESULT_LABEL[r.assessment.result]} · จป. {r.assessment.by}<br />{fmtDateTime(r.assessment.at)}</div>}
+          </div>
+        </li>
+        <li className={cx('flex items-start gap-2 rounded-xl p-3 text-sm ring-1', r.approval ? 'bg-white ring-slate-200' : 'bg-amber-50 ring-amber-200')}>
+          <BadgeCheck className={cx('mt-0.5 h-5 w-5 shrink-0', r.approval ? 'text-green-600' : 'text-amber-500')} />
+          <div>
+            <div className="font-semibold text-navy-800">{r.approval ? 'ผู้จัดการฝ่ายอนุมัติแล้ว' : 'อนุมัติเข้าพื้นที่แล้ว'}</div>
+            {r.approval && <div className="text-slate-600">{r.approval.by}{r.approval.position && ` (${r.approval.position})`}{r.approval.at && <><br />{fmtDateTime(r.approval.at)}</>}</div>}
+          </div>
+        </li>
+      </ul>
+
+      <dl className="grid gap-3 rounded-xl border border-slate-200 p-4 text-sm sm:grid-cols-2">
+        <div><dt className="text-xs text-slate-500">บริษัท / หน่วยงาน</dt><dd className="font-medium">{r.applicantOrg} ({r.visitorType})</dd></div>
+        <div><dt className="text-xs text-slate-500">ผู้ขออนุญาต (หัวหน้าคณะ)</dt><dd className="font-medium">{r.applicantName}</dd></div>
+        <div><dt className="text-xs text-slate-500">วัน - เวลาที่อนุญาต</dt><dd className="font-medium">{fmtVisitDate(r)} · {r.timeFrom}–{r.timeTo} น.</dd></div>
+        <div><dt className="text-xs text-slate-500">ฝ่ายที่ไปทำงาน</dt><dd className="font-medium">{r.approvalDepartment ?? '-'}</dd></div>
+        <div className="sm:col-span-2"><dt className="text-xs text-slate-500">พื้นที่ที่อนุญาตให้เข้า</dt><dd className="mt-1 flex flex-wrap gap-1.5">{r.areas.map((a) => <span key={a} className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">{a}</span>)}</dd></div>
+        <div className="sm:col-span-2"><dt className="text-xs text-slate-500">วัตถุประสงค์</dt><dd>{r.purpose}</dd></div>
+        <div className="rounded-lg bg-brand-50 px-3 py-2 sm:col-span-2">
           <dt className="text-xs font-medium text-brand-700">พนักงานผู้พาเข้า (ติดต่อได้ที่)</dt>
           <dd className="font-semibold text-navy-800">{r.host.fullName}{r.host.phone && ` · โทร ${r.host.phone}`}{r.department && <span className="font-normal text-slate-600"> · {r.department}</span>}</dd>
         </div>
-        <div><dt className="text-xs text-slate-500">วัตถุประสงค์</dt><dd>{r.purpose}</dd></div>
-        <div><dt className="text-xs text-slate-500">พื้นที่ที่อนุญาต</dt><dd>{r.areas.join(', ')}</dd></div>
       </dl>
 
       <div className="flex flex-wrap gap-2">

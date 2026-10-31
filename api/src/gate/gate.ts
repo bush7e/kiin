@@ -29,11 +29,13 @@ const gateRequestInclude = {
   visitorType: { select: { name: true } },
   department: { select: { name: true } },
   requester: { select: { fullName: true, phone: true } },
+  approver: { select: { fullName: true, position: true } },
+  approvalDepartment: { select: { name: true } },
   areas: { include: { area: { select: { name: true } } } },
   visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, vehiclePlate: true, gateStatus: true } },
   assessments: {
     where: { isCurrent: true },
-    select: { riskLevel: true, result: true, conditions: true, measures: { select: { measure: { select: { name: true } } } } },
+    select: { riskLevel: true, result: true, conditions: true, assessedAt: true, assessor: { select: { fullName: true } }, measures: { select: { measure: { select: { name: true } } } } },
   },
 } satisfies Prisma.RequestInclude;
 
@@ -45,6 +47,14 @@ export class GateService {
     private readonly prisma: PrismaService,
     private readonly workflow: WorkflowService,
   ) {}
+
+  /** Outside the allowed hours on an otherwise valid day: a warning for the guard, not a refusal. */
+  timeWarning(req: Pick<GateRequest, 'timeFrom' | 'timeTo'>) {
+    const now = timeBkk();
+    if (now < req.timeFrom) return `ยังไม่ถึงเวลาที่อนุญาต (เริ่ม ${req.timeFrom} น.) ขณะนี้ ${now} น.`;
+    if (now > req.timeTo) return `เลยเวลาที่อนุญาตแล้ว (ถึง ${req.timeTo} น.) ขณะนี้ ${now} น.`;
+    return null;
+  }
 
   /** Why this request may not enter right now, or null when it may. */
   denyReason(req: Pick<GateRequest, 'status' | 'visitDateFrom' | 'visitDateTo'>) {
@@ -212,6 +222,12 @@ export class GateService {
       department: r.department?.name ?? null,
       host: r.requester,
       areas: r.areas.map((a) => a.area.name),
+      approvalDepartment: r.approvalDepartment?.name ?? null,
+      approval: r.approver ? { by: r.approver.fullName, position: r.approver.position, at: r.approvedAt } : null,
+      assessment: r.assessments[0]
+        ? { result: r.assessments[0].result, by: r.assessments[0].assessor.fullName, at: r.assessments[0].assessedAt }
+        : null,
+      timeWarning: this.timeWarning(r),
       riskLevel: r.assessments[0]?.riskLevel ?? null,
       measures: r.assessments[0]?.measures.map((m) => m.measure.name) ?? [],
       riskConditions: r.assessments[0]?.result === 'CONDITIONAL' ? r.assessments[0].conditions : null,
