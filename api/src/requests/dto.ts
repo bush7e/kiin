@@ -18,15 +18,15 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export class VisitorDto {
   @IsString() @MinLength(1) @MaxLength(150) fullName: string;
-  @IsOptional() @IsString() @MaxLength(100) position?: string;
+  @IsString() @MinLength(1, { message: 'กรุณาระบุตำแหน่งของผู้เข้าพื้นที่ทุกคน' }) @MaxLength(100) position: string;
   @IsOptional() @IsString() @MaxLength(30) vehiclePlate?: string;
 }
 
 export class RequestDto {
   @IsString() @MinLength(1) @MaxLength(150) applicantName: string;
   @IsString() @MinLength(1) @MaxLength(200) applicantOrg: string;
-  @IsOptional() @IsString() @MaxLength(500) applicantAddress?: string;
-  @IsOptional() @IsString() @MaxLength(30) applicantPhone?: string;
+  @IsString() @MinLength(1, { message: 'กรุณากรอกที่อยู่' }) @MaxLength(500) applicantAddress: string;
+  @IsString() @MinLength(1, { message: 'กรุณากรอกเบอร์ติดต่อ' }) @MaxLength(30) applicantPhone: string;
 
   @Matches(DATE, { message: 'วันที่ไม่ถูกต้อง' }) visitDateFrom: string;
   @Matches(DATE, { message: 'วันที่ไม่ถูกต้อง' }) visitDateTo: string;
