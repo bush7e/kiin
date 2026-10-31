@@ -191,7 +191,7 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
             {[
               ['บริษัท / หน่วยงาน', r.applicantOrg],
               ['วันที่เข้าพื้นที่', `${fmtVisitDate(r)} · ${r.timeFrom}–${r.timeTo} น.`],
-              ['ทะเบียนรถ', visitors.find((v) => v.vehiclePlate)?.vehiclePlate || 'ไม่ได้นำรถเข้ามา'],
+              ['ทะเบียนรถ', [...new Set(visitors.map((v) => v.vehiclePlate).filter(Boolean))].join(', ') || 'ไม่ได้นำรถเข้ามา'],
               ['โซนที่เข้าได้', r.factoryAccess === false ? 'เฉพาะโซนออฟฟิศ (ป้อม 1)' : 'ออฟฟิศ + โรงงาน (ป้อม 1 และป้อม 2)'],
               ['พื้นที่ที่เข้าได้', [...r.areas.map((a) => a.area.name), ...(r.areaOther ? [`อื่นๆ: ${r.areaOther}`] : [])].join(', ')],
               ['อนุมัติโดย', r.approver ? `${r.approver.fullName}${r.approvedAt ? ' · ' + fmtDateTime(r.approvedAt) : ''}` : '-'],

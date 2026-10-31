@@ -1,17 +1,20 @@
 'use client';
 
-import { FileText, Plus, Save, Send, Trash2, UploadCloud, UserCheck } from 'lucide-react';
+import { FileText, Plus, Users, Save, Send, Trash2, UploadCloud, UserCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fileSize, RISK_LABEL, todayIso } from '@/lib/format';
 import type { Division, Master, RequestDetail } from '@/lib/types';
-import { Alert, Button, cx, Field, Spinner } from './ui';
+import { Alert, Button, cx, Field, Modal, Spinner } from './ui';
 
 interface VisitorRow {
   fullName: string;
   position: string;
+  vehiclePlate: string;
+  /** ติ๊ก "ไม่ได้นำรถเข้ามา" แทนการกรอกทะเบียน */
+  noCar: boolean;
 }
 
 interface PendingFile {
@@ -23,7 +26,7 @@ interface PendingFile {
 
 const MAX_FILE = 10 * 1024 * 1024;
 
-const emptyVisitor = (): VisitorRow => ({ fullName: '', position: '' });
+const emptyVisitor = (): VisitorRow => ({ fullName: '', position: '', vehiclePlate: '', noCar: false });
 
 function Section({ no, title, hint, children }: { no: number; title: string; hint?: string; children: ReactNode }) {
   return (
@@ -59,14 +62,10 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<'draft' | 'submit' | null>(null);
   const [hostConfirmed, setHostConfirmed] = useState(false);
-  // ทะเบียนรถกรอกครั้งเดียวสำหรับทั้งคณะ (เพิ่มได้หลายคัน) แล้วบันทึกต่อกันด้วย "," ให้ผู้เข้าพื้นที่ทุกคน
-  const [plates, setPlates] = useState<string[]>(() => {
-    const saved = existing?.visitors.find((v) => v.vehiclePlate)?.vehiclePlate;
-    const list = saved ? saved.split(',').map((p) => p.trim()).filter(Boolean) : [];
-    return list.length ? list : [''];
-  });
-  const plateText = plates.map((p) => p.trim()).filter(Boolean).join(', ');
-  const [noCar, setNoCar] = useState(() => !!existing && !existing.visitors.some((v) => v.vehiclePlate));
+  // "มาเป็นกลุ่ม": ใส่ทะเบียนให้ผู้เข้าพื้นที่หลายคนพร้อมกัน (รถคันเดียวกัน)
+  const [groupOpen, setGroupOpen] = useState(false);
+  const [groupPlate, setGroupPlate] = useState('');
+  const [groupSel, setGroupSel] = useState<number[]>([]);
 
   const [f, setF] = useState(() => ({
     applicantName: existing?.applicantName ?? '',
@@ -90,7 +89,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   const [areaOtherOn, setAreaOtherOn] = useState(!!existing?.areaOther);
   const [areaIds, setAreaIds] = useState<number[]>(existing?.areas.map((a) => a.area.id) ?? []);
   const [visitors, setVisitors] = useState<VisitorRow[]>(
-    existing?.visitors.map((v) => ({ fullName: v.fullName, position: v.position ?? '' })) ?? [
+    existing?.visitors.map((v) => ({ fullName: v.fullName, position: v.position ?? '', vehiclePlate: v.vehiclePlate ?? '', noCar: !v.vehiclePlate })) ?? [
       emptyVisitor(),
     ],
   );
@@ -111,7 +110,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   useEffect(() => setError(null), [f, areaIds, visitors, pending, hostConfirmed]);
 
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
-  const setVisitor = (i: number, k: keyof VisitorRow, v: string) =>
+  const setVisitor = (i: number, k: keyof VisitorRow, v: string | boolean) =>
     setVisitors((rows) => rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
 
   if (!master.data) return <Spinner />;
@@ -128,9 +127,8 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
       if (!f.applicantAddress.trim()) return setError('กรุณากรอกที่อยู่ (ส่วนที่ 1)');
       if (!f.applicantPhone.trim()) return setError('กรุณากรอกเบอร์ติดต่อ (ส่วนที่ 1)');
       if (!rows.length) return setError('กรุณากรอกรายชื่อผู้เข้าพื้นที่อย่างน้อย 1 คน');
-      const missing = rows.findIndex((v) => !v.position.trim());
-      if (missing >= 0) return setError(`กรุณากรอกตำแหน่งของผู้เข้าพื้นที่คนที่ ${missing + 1}`);
-      if (!noCar && !plateText) return setError('กรุณากรอกทะเบียนรถ (ส่วนที่ 1) — ถ้าไม่ได้นำรถเข้ามา ให้ติ๊ก "ไม่ได้นำรถเข้ามา"');
+      const missing = rows.findIndex((v) => !v.position.trim() || (!v.noCar && !v.vehiclePlate.trim()));
+      if (missing >= 0) return setError(`กรุณากรอกตำแหน่งและทะเบียนรถของผู้เข้าพื้นที่คนที่ ${missing + 1} (ถ้าไม่ได้นำรถเข้ามา ให้ติ๊ก "ไม่ได้นำรถเข้ามา")`);
       if (!f.approvalDepartmentId) return setError('กรุณาเลือกฝ่ายที่บุคคลภายนอกจะไปทำงาน เพื่อขออนุมัติจากผู้จัดการฝ่ายนั้น (ส่วนที่ 2)');
       if (!f.purpose.trim()) return setError('กรุณาระบุวัตถุประสงค์ (ส่วนที่ 2)');
       if (areaOtherOn && !f.areaOther.trim()) return setError('กรุณาระบุพื้นที่อื่นๆ ที่ต้องการเข้า (ส่วนที่ 2)');
@@ -142,7 +140,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
     setSaving(mode);
     try {
       // "เอกสารแนบ มี/ไม่มี" on the FM form follows the files actually attached.
-      const body = { ...f, areaOther: areaOtherOn ? f.areaOther.trim() : '', hasAttachment: attachments.length + pending.length > 0, areaIds, visitors: rows.map((v) => ({ fullName: v.fullName, position: v.position.trim(), vehiclePlate: noCar ? '' : plateText })) };
+      const body = { ...f, areaOther: areaOtherOn ? f.areaOther.trim() : '', hasAttachment: attachments.length + pending.length > 0, areaIds, visitors: rows.map((v) => ({ fullName: v.fullName, position: v.position.trim(), vehiclePlate: v.noCar ? '' : v.vehiclePlate.trim() })) };
       const saved = existing
         ? await api<{ id: number }>(`/requests/${existing.id}`, { method: 'PUT', body })
         : await api<{ id: number }>('/requests', { body });
@@ -218,38 +216,6 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
           <Field label="เบอร์ติดต่อ" required className="col-span-2 md:col-span-1">
             <input className="input" inputMode="tel" value={f.applicantPhone} onChange={(e) => set('applicantPhone', e.target.value)} required />
           </Field>
-          <div className="col-span-2 md:col-span-4">
-            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-medium text-slate-700">
-                ทะเบียนรถ{!noCar && <span className="text-red-500"> *</span>}
-                <span className="ml-2 text-xs font-normal text-slate-500">กรอกครั้งเดียวสำหรับทั้งคณะ</span>
-              </span>
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
-                <input type="checkbox" checked={noCar} onChange={(e) => setNoCar(e.target.checked)} /> ไม่ได้นำรถเข้ามา
-              </label>
-            </div>
-            {noCar ? (
-              <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm text-slate-500">ไม่ได้นำรถเข้ามา</p>
-            ) : (
-              <div className="space-y-2">
-                {plates.map((p, i) => (
-                  <div key={i} className="flex items-center gap-2">
-                    <span className="w-6 shrink-0 text-center text-xs text-slate-400">{i + 1}</span>
-                    <input className="input" value={p} placeholder="เช่น กข 1234 สุรินทร์"
-                      onChange={(e) => setPlates((ps) => ps.map((x, j) => (j === i ? e.target.value : x)))} />
-                    {plates.length > 1 && (
-                      <button type="button" onClick={() => setPlates((ps) => ps.filter((_, j) => j !== i))} className="rounded-full p-2 text-red-500 hover:bg-red-50" aria-label="ลบทะเบียน">
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-                <Button type="button" variant="outline" size="sm" onClick={() => setPlates((ps) => [...ps, ''])}>
-                  <Plus className="h-4 w-4" /> เพิ่มทะเบียนรถ
-                </Button>
-              </div>
-            )}
-          </div>
         </div>
 
         <div className="border-t border-slate-100 pt-5">
@@ -257,18 +223,33 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
             title="รายชื่อผู้เข้าพื้นที่"
             note={`(${visitors.filter((v) => v.fullName.trim()).length} คน)`}
             right={
-              <Button type="button" variant="outline" size="sm" onClick={() => setVisitors((v) => [...v, emptyVisitor()])}>
-                <Plus className="h-4 w-4" /> เพิ่มรายชื่อ
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => {
+                  setGroupPlate('');
+                  setGroupSel(visitors.map((v, i) => (!v.vehiclePlate.trim() ? i : -1)).filter((i) => i >= 0));
+                  setGroupOpen(true);
+                }}>
+                  <Users className="h-4 w-4" /> มาเป็นกลุ่ม (ใช้รถคันเดียวกัน)
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => setVisitors((v) => [...v, emptyVisitor()])}>
+                  <Plus className="h-4 w-4" /> เพิ่มรายชื่อ
+                </Button>
+              </div>
             }
           />
           <ul className="space-y-3">
             {visitors.map((v, i) => (
               <li key={i} className="relative rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:p-4">
-                <div className="grid gap-3 sm:grid-cols-[2rem_1.4fr_1fr] sm:items-end">
+                <div className="grid gap-3 sm:grid-cols-[2rem_1.3fr_1fr_1fr] sm:items-start">
                   <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-sm font-semibold text-brand-700 ring-1 ring-slate-200">{i + 1}</span>
                   <Field label="ชื่อ - สกุล" required><input className="input" value={v.fullName} onChange={(e) => setVisitor(i, 'fullName', e.target.value)} /></Field>
                   <Field label="ตำแหน่ง" required><input className="input" value={v.position} onChange={(e) => setVisitor(i, 'position', e.target.value)} /></Field>
+                  <Field label="ทะเบียนรถ" required={!v.noCar}>
+                    <input className="input" value={v.noCar ? '' : v.vehiclePlate} disabled={v.noCar} placeholder={v.noCar ? 'ไม่ได้นำรถเข้ามา' : 'กข 1234 สุรินทร์'} onChange={(e) => setVisitor(i, 'vehiclePlate', e.target.value)} />
+                    <span className="mt-1.5 flex items-center gap-2 text-xs text-slate-600">
+                      <input type="checkbox" checked={v.noCar} onChange={(e) => setVisitor(i, 'noCar', e.target.checked)} /> ไม่ได้นำรถเข้ามา
+                    </span>
+                  </Field>
                 </div>
                 {visitors.length > 1 && (
                   <button type="button" onClick={() => setVisitors((rows) => rows.filter((_, j) => j !== i))} className="absolute right-2 top-2 rounded-full p-2 text-red-500 hover:bg-red-50 sm:right-3 sm:top-3" aria-label="ลบรายชื่อ">
@@ -422,6 +403,44 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
           และจะดูแลให้ปฏิบัติตามระเบียบและมาตรการความปลอดภัยของบริษัทตลอดเวลาที่อยู่ในพื้นที่
         </span>
       </label>
+
+      <Modal open={groupOpen} title="มาเป็นกลุ่ม — ใช้ทะเบียนรถคันเดียวกัน" onClose={() => setGroupOpen(false)}>
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600">เลือกผู้เข้าพื้นที่ที่มาด้วยรถคันเดียวกัน แล้วกรอกทะเบียนครั้งเดียว ระบบจะใส่ให้ทุกคนที่เลือก (ถ้ามีหลายคัน ทำซ้ำทีละคัน)</p>
+          <Field label="ทะเบียนรถ" required>
+            <input className="input" autoFocus value={groupPlate} placeholder="เช่น กข 1234 สุรินทร์" onChange={(e) => setGroupPlate(e.target.value)} />
+          </Field>
+          <div>
+            <div className="mb-1.5 flex items-center justify-between text-sm">
+              <span className="font-medium text-slate-700">คนที่มากับรถคันนี้ ({groupSel.length} คน)</span>
+              <span className="flex gap-3 text-xs">
+                <button type="button" className="text-brand-600 hover:underline" onClick={() => setGroupSel(visitors.map((_, i) => i))}>เลือกทั้งหมด</button>
+                <button type="button" className="text-slate-500 hover:underline" onClick={() => setGroupSel([])}>ล้าง</button>
+              </span>
+            </div>
+            <ul className="max-h-64 space-y-1.5 overflow-y-auto">
+              {visitors.map((v, i) => (
+                <li key={i}>
+                  <label className={cx('flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm', groupSel.includes(i) ? 'border-brand-500 bg-brand-50' : 'border-slate-200')}>
+                    <input type="checkbox" checked={groupSel.includes(i)} onChange={(e) => setGroupSel((sel) => (e.target.checked ? [...sel, i] : sel.filter((x) => x !== i)))} />
+                    <span className="w-5 text-xs text-slate-400">{i + 1}</span>
+                    <span className="min-w-0 flex-1 truncate">{v.fullName || <span className="text-slate-400">(ยังไม่ได้กรอกชื่อ)</span>}</span>
+                    {v.vehiclePlate && !v.noCar && <span className="shrink-0 text-xs text-slate-500">{v.vehiclePlate}</span>}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setGroupOpen(false)}>ยกเลิก</Button>
+            <Button type="button" disabled={!groupPlate.trim() || !groupSel.length} onClick={() => {
+              const plate = groupPlate.trim();
+              setVisitors((rows) => rows.map((r, i) => (groupSel.includes(i) ? { ...r, vehiclePlate: plate, noCar: false } : r)));
+              setGroupOpen(false);
+            }}>ใส่ทะเบียนให้ {groupSel.length} คน</Button>
+          </div>
+        </div>
+      </Modal>
 
       {error && <Alert>{error}</Alert>}
 
