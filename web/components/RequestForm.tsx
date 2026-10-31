@@ -7,7 +7,7 @@ import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fileSize, RISK_LABEL, todayIso } from '@/lib/format';
 import type { Division, Master, RequestDetail } from '@/lib/types';
-import { Alert, Button, Card, cx, Field, Spinner } from './ui';
+import { Alert, Button, cx, Field, Spinner } from './ui';
 
 interface VisitorRow {
   fullName: string;
@@ -26,18 +26,29 @@ const MAX_FILE = 10 * 1024 * 1024;
 
 const emptyVisitor = (): VisitorRow => ({ fullName: '', position: '', vehiclePlate: '' });
 
-function Section({ no, title, children }: { no: number; title: string; children: ReactNode }) {
+function Section({ no, title, hint, children }: { no: number; title: string; hint?: string; children: ReactNode }) {
   return (
-    <Card
-      title={
-        <span>
-          <span className="mr-2 rounded bg-brand-600 px-2 py-0.5 text-xs text-white">ส่วนที่ {no}</span>
-          {title}
-        </span>
-      }
-    >
-      {children}
-    </Card>
+    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <header className="flex items-start gap-3 border-b border-slate-100 bg-gradient-to-r from-brand-50 to-white px-4 py-3.5 sm:px-6">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-bold text-white shadow-sm">{no}</span>
+        <div className="min-w-0">
+          <h2 className="font-semibold leading-snug text-navy-800">{title}</h2>
+          {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
+        </div>
+      </header>
+      <div className="space-y-5 p-4 sm:p-6">{children}</div>
+    </section>
+  );
+}
+
+function SubHead({ title, note, right }: { title: string; note?: string; right?: ReactNode }) {
+  return (
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <h3 className="text-sm font-semibold text-navy-800">
+        {title} {note && <span className="font-normal text-slate-500">{note}</span>}
+      </h3>
+      {right}
+    </div>
   );
 }
 
@@ -141,9 +152,9 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   }
 
   return (
-    <form onSubmit={(e) => save(e, 'submit')} className="space-y-5">
-      <div className="flex flex-wrap items-center gap-4 rounded-xl border border-brand-100 bg-brand-50 px-5 py-4">
-        <UserCheck className="h-8 w-8 shrink-0 text-brand-600" />
+    <form onSubmit={(e) => save(e, 'submit')} className="mx-auto max-w-5xl space-y-4 sm:space-y-5">
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-brand-100 bg-gradient-to-r from-brand-50 to-white px-4 py-4 shadow-sm sm:gap-4 sm:px-6">
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white shadow"><UserCheck className="h-6 w-6" /></span>
         <div className="min-w-0 flex-1">
           <div className="text-xs font-medium text-brand-700">พนักงานผู้พาเข้า (ผู้รับผิดชอบบุคคลภายนอก)</div>
           <div className="font-semibold text-navy-800">
@@ -158,8 +169,8 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
         </p>
       </div>
 
-      <Section no={1} title="ข้อมูลทั่วไป สำหรับผู้ขออนุญาต / บุคคลภายนอก">
-        <div className="grid gap-4 md:grid-cols-4">
+      <Section no={1} title="ข้อมูลทั่วไป" hint="วัน เวลา และข้อมูลผู้ขออนุญาต / บุคคลภายนอก">
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           <Field label="วันที่เข้าพื้นที่" required>
             <input type="date" className="input" value={f.visitDateFrom} min={existing ? undefined : todayIso()}
               onChange={(e) => setF((p) => ({ ...p, visitDateFrom: e.target.value, visitDateTo: p.visitDateTo < e.target.value ? e.target.value : p.visitDateTo }))} required />
@@ -173,68 +184,51 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
           <Field label="เวลาสิ้นสุด" required>
             <input type="time" className="input" value={f.timeTo} onChange={(e) => set('timeTo', e.target.value)} required />
           </Field>
-          <Field label="ชื่อผู้ขออนุญาต (หัวหน้าคณะบุคคลภายนอก)" required className="md:col-span-2">
+          <Field label="ชื่อผู้ขออนุญาต (หัวหน้าคณะบุคคลภายนอก)" required className="col-span-2">
             <input className="input" value={f.applicantName} onChange={(e) => set('applicantName', e.target.value)} required />
           </Field>
-          <Field label="ชื่อหน่วยงาน / บริษัท" required className="md:col-span-2">
+          <Field label="ชื่อหน่วยงาน / บริษัท" required className="col-span-2">
             <input className="input" value={f.applicantOrg} onChange={(e) => set('applicantOrg', e.target.value)} required />
           </Field>
-          <Field label="ที่อยู่" className="md:col-span-3">
+          <Field label="ที่อยู่" className="col-span-2 md:col-span-3">
             <input className="input" value={f.applicantAddress} onChange={(e) => set('applicantAddress', e.target.value)} />
           </Field>
-          <Field label="เบอร์ติดต่อ">
+          <Field label="เบอร์ติดต่อ" className="col-span-2 md:col-span-1">
             <input className="input" value={f.applicantPhone} onChange={(e) => set('applicantPhone', e.target.value)} />
           </Field>
         </div>
 
-        <div className="mt-6">
-          <div className="mb-2 flex items-center justify-between">
-            <h3 className="font-semibold text-navy-800">
-              รายชื่อผู้เข้าพื้นที่ <span className="text-sm font-normal text-slate-500">(จำนวน {visitors.filter((v) => v.fullName.trim()).length} คน)</span>
-            </h3>
-            <Button type="button" variant="outline" size="sm" onClick={() => setVisitors((v) => [...v, emptyVisitor()])}>
-              <Plus className="h-4 w-4" /> เพิ่มรายชื่อ
-            </Button>
-          </div>
-          <div className="overflow-x-auto rounded-lg border border-slate-200">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-left text-slate-600">
-                <tr>
-                  <th className="w-14 px-3 py-2">ลำดับ</th>
-                  <th className="px-3 py-2">ชื่อ - สกุล *</th>
-                  <th className="px-3 py-2">ตำแหน่ง</th>
-                  <th className="px-3 py-2">ทะเบียนรถ</th>
-                  <th className="w-12" />
-                </tr>
-              </thead>
-              <tbody>
-                {visitors.map((v, i) => (
-                  <tr key={i} className="border-t border-slate-100">
-                    <td className="px-3 py-1.5 text-center text-slate-500">{i + 1}</td>
-                    <td className="px-2 py-1.5"><input className="input" value={v.fullName} onChange={(e) => setVisitor(i, 'fullName', e.target.value)} /></td>
-                    <td className="px-2 py-1.5"><input className="input" value={v.position} onChange={(e) => setVisitor(i, 'position', e.target.value)} /></td>
-                    <td className="px-2 py-1.5"><input className="input" value={v.vehiclePlate} placeholder="เช่น กข 1234 สุรินทร์" onChange={(e) => setVisitor(i, 'vehiclePlate', e.target.value)} /></td>
-                    <td className="px-2 text-center">
-                      {visitors.length > 1 && (
-                        <button type="button" onClick={() => setVisitors((rows) => rows.filter((_, j) => j !== i))} className="rounded p-1.5 text-red-500 hover:bg-red-50" aria-label="ลบแถว">
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <div className="border-t border-slate-100 pt-5">
+          <SubHead
+            title="รายชื่อผู้เข้าพื้นที่"
+            note={`(${visitors.filter((v) => v.fullName.trim()).length} คน)`}
+            right={
+              <Button type="button" variant="outline" size="sm" onClick={() => setVisitors((v) => [...v, emptyVisitor()])}>
+                <Plus className="h-4 w-4" /> เพิ่มรายชื่อ
+              </Button>
+            }
+          />
+          <ul className="space-y-3">
+            {visitors.map((v, i) => (
+              <li key={i} className="relative rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:p-4">
+                <div className="grid gap-3 sm:grid-cols-[2rem_1.4fr_1fr_1fr] sm:items-end">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-sm font-semibold text-brand-700 ring-1 ring-slate-200">{i + 1}</span>
+                  <Field label="ชื่อ - สกุล" required><input className="input" value={v.fullName} onChange={(e) => setVisitor(i, 'fullName', e.target.value)} /></Field>
+                  <Field label="ตำแหน่ง"><input className="input" value={v.position} onChange={(e) => setVisitor(i, 'position', e.target.value)} /></Field>
+                  <Field label="ทะเบียนรถ"><input className="input" value={v.vehiclePlate} placeholder="กข 1234 สุรินทร์" onChange={(e) => setVisitor(i, 'vehiclePlate', e.target.value)} /></Field>
+                </div>
+                {visitors.length > 1 && (
+                  <button type="button" onClick={() => setVisitors((rows) => rows.filter((_, j) => j !== i))} className="absolute right-2 top-2 rounded-full p-2 text-red-500 hover:bg-red-50 sm:right-3 sm:top-3" aria-label="ลบรายชื่อ">
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
 
-        <div className="mt-6">
-          <div className="mb-2 flex items-baseline justify-between gap-2">
-            <h3 className="font-semibold text-navy-800">
-              แนบเอกสารประกอบ <span className="text-sm font-normal text-slate-500">(ถ้ามี เช่น หนังสือขออนุญาต ใบรับรองพนักงาน แผนงาน รายการเครื่องมือ)</span>
-            </h3>
-            <span className="text-xs text-slate-500">{fileCount ? `แนบแล้ว ${fileCount} ไฟล์` : 'ยังไม่มีไฟล์แนบ'}</span>
-          </div>
+        <div className="border-t border-slate-100 pt-5">
+          <SubHead title="แนบเอกสารประกอบ" note="(ถ้ามี เช่น หนังสือขออนุญาต ใบรับรองพนักงาน แผนงาน)" right={<span className="text-xs text-slate-500">{fileCount ? `แนบแล้ว ${fileCount} ไฟล์` : 'ยังไม่มีไฟล์แนบ'}</span>} />
           <label
             onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
             onDragLeave={() => setDragging(false)}
@@ -283,8 +277,8 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
         </div>
       </Section>
 
-      <Section no={2} title="วัตถุประสงค์ในการเข้าพื้นที่">
-        <div className="mb-4 rounded-lg border border-brand-100 bg-brand-50 p-4">
+      <Section no={2} title="วัตถุประสงค์ในการเข้าพื้นที่" hint="เลือกฝ่ายที่ไปทำงาน พื้นที่ และการถ่ายภาพ">
+        <div className="rounded-xl border border-brand-100 bg-brand-50 p-4">
           <Field label="ฝ่ายที่บุคคลภายนอกจะไปทำงาน (ขออนุมัติจากผู้จัดการฝ่ายนี้)" required>
             <select className="input bg-white" value={f.approvalDepartmentId || ''} onChange={(e) => set('approvalDepartmentId', Number(e.target.value))}>
               <option value="">— เลือกฝ่าย เช่น ฝ่ายผลิต —</option>
@@ -302,11 +296,11 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
         <Field label="โปรดระบุวัตถุประสงค์" required>
           <textarea className="input min-h-24" value={f.purpose} onChange={(e) => set('purpose', e.target.value)} required />
         </Field>
-        <div className="mt-4">
-          <span className="mb-2 block text-sm font-medium text-slate-700">พื้นที่ที่ต้องการเข้า *</span>
+        <div>
+          <span className="mb-2 block text-sm font-medium text-slate-700">พื้นที่ที่ต้องการเข้า <span className="text-red-500">*</span></span>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {master.data.areas.map((a) => (
-              <label key={a.id} className={cx('flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm', areaIds.includes(a.id) ? 'border-brand-500 bg-brand-50' : 'border-slate-200')}>
+              <label key={a.id} className={cx('flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm transition', areaIds.includes(a.id) ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-slate-200 hover:border-brand-200 hover:bg-slate-50')}>
                 <input type="checkbox" checked={areaIds.includes(a.id)}
                   onChange={(e) => setAreaIds((ids) => (e.target.checked ? [...ids, a.id] : ids.filter((x) => x !== a.id)))} />
                 <span className="flex-1">{a.name}</span>
@@ -319,7 +313,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
             ))}
           </div>
         </div>
-        <div className="mt-4">
+        <div>
           <span className="mb-2 block text-sm font-medium text-slate-700">การขออนุญาตถ่ายภาพ</span>
           <div className="flex flex-wrap items-center gap-6 text-sm">
             <label className="flex items-center gap-2"><input type="radio" checked={!f.photoRequested} onChange={() => set('photoRequested', false)} /> ไม่ต้องการ</label>
@@ -331,15 +325,15 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
         </div>
       </Section>
 
-      <Section no={3} title="ประเภทบุคคลภายนอก">
-        <div className="space-y-2">
+      <Section no={3} title="ประเภทบุคคลภายนอก" hint="เลือกได้ 1 ประเภท">
+        <div className="grid gap-2 sm:grid-cols-2">
           {types.map((t) => (
-            <label key={t.id} className="flex items-center gap-2 text-sm">
+            <label key={t.id} className={cx('flex min-h-11 cursor-pointer flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm transition', f.visitorTypeId === t.id ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-slate-200 hover:bg-slate-50')}>
               <input type="radio" name="visitorType" checked={f.visitorTypeId === t.id}
                 onChange={() => setF((p) => ({ ...p, visitorTypeId: t.id, visitorTypeOther: t.requiresOtherText ? p.visitorTypeOther : '' }))} />
               {t.name}
               {t.requiresOtherText && f.visitorTypeId === t.id && (
-                <input className="input ml-2 max-w-md" placeholder="โปรดระบุ" value={f.visitorTypeOther}
+                <input className="input mt-1 w-full" placeholder="โปรดระบุ" value={f.visitorTypeOther}
                   onChange={(e) => set('visitorTypeOther', e.target.value)} required />
               )}
             </label>
@@ -347,7 +341,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
         </div>
       </Section>
 
-      <label className={cx('flex cursor-pointer items-start gap-3 rounded-xl border-2 bg-white p-4 text-sm', hostConfirmed ? 'border-leaf-500' : 'border-amber-300')}>
+      <label className={cx('flex cursor-pointer items-start gap-3 rounded-2xl border-2 bg-white p-4 text-sm shadow-sm', hostConfirmed ? 'border-leaf-500' : 'border-amber-300')}>
         <input type="checkbox" className="mt-0.5 h-5 w-5 accent-green-600" checked={hostConfirmed} onChange={(e) => setHostConfirmed(e.target.checked)} />
         <span>
           <b>ข้าพเจ้า {user.fullName} เป็นผู้พาบุคคลภายนอกตามรายชื่อข้างต้นเข้าพื้นที่</b> รับรองว่าข้อมูลเป็นความจริง
@@ -357,7 +351,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
 
       {error && <Alert>{error}</Alert>}
 
-      <div className="flex flex-wrap justify-end gap-2 pb-6">
+      <div className="sticky bottom-0 z-10 -mx-3 flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-white/95 px-3 py-3 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0 sm:pb-6 sm:backdrop-blur-none">
         <Button type="button" variant="outline" onClick={() => router.back()}>ยกเลิก</Button>
         <Button type="button" variant="outline" loading={saving === 'draft'} disabled={!!saving} onClick={(e) => save(e, 'draft')}>
           <Save className="h-4 w-4" /> บันทึกร่าง

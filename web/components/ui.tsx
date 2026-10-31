@@ -77,9 +77,9 @@ export function Card({ title, icon, actions, className, children }: {
   children: ReactNode;
 }) {
   return (
-    <section className={cx('rounded-xl border border-slate-200 bg-white shadow-sm', className)}>
+    <section className={cx('rounded-2xl border border-slate-200 bg-white shadow-sm', className)}>
       {(title || actions) && (
-        <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
+        <header className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/60 px-4 py-3 sm:px-5">
           <h2 className="flex items-center gap-2 font-semibold text-navy-800">
             {icon}
             {title}
@@ -113,7 +113,7 @@ export function Field({ label, required, hint, className, children }: {
 }) {
   return (
     <label className={cx('block', className)}>
-      <span className="mb-1 block text-sm font-medium text-slate-700">
+      <span className="mb-1.5 block text-sm font-medium text-slate-700">
         {label}
         {required && <span className="text-red-500"> *</span>}
       </span>

@@ -134,9 +134,9 @@ function Header({ onMenu }: { onMenu: () => void }) {
       <Link href="/" className="shrink-0">
         <Brand />
       </Link>
-      <div className="min-w-0 flex-1 truncate text-sm font-bold leading-tight text-brand-700 md:hidden">ขออนุญาตเข้าพื้นที่</div>
-      <div className="hidden flex-1 text-center md:block">
-        <div className="font-bold text-brand-700 lg:text-lg">ระบบขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ในเขตโรงงาน</div>
+      <div className="min-w-0 flex-1 truncate text-sm font-bold leading-tight text-brand-700 sm:hidden">ขออนุญาตเข้าพื้นที่</div>
+      <div className="hidden flex-1 text-center sm:block">
+        <div className="font-bold text-brand-700 max-md:text-sm lg:text-lg">ระบบขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ในเขตโรงงาน</div>
         <div className="text-xs text-slate-500">ปลอดภัย เป็นระบบ สนับสนุนการทำงาน ร่วมสร้างสภาพแวดล้อมที่ดี</div>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
