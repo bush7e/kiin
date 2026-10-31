@@ -1,5 +1,6 @@
 import { Controller, Get, Injectable, Query, Res } from '@nestjs/common';
 import { Prisma, RequestStatus } from '@prisma/client';
+import ExcelJS from 'exceljs';
 import { Response } from 'express';
 import { AuthUser, CurrentUser, hasRole, Roles } from '../common/auth';
 import { dateOnly, parseDateOnly, todayBkk } from '../common/dates';
@@ -167,7 +168,7 @@ export class DashboardService {
     };
   }
 
-  async exportCsv(from?: string, to?: string) {
+  async exportXlsx(from?: string, to?: string) {
     const requests = await this.prisma.request.findMany({
       where: {
         status: { not: 'DRAFT' },
@@ -178,34 +179,117 @@ export class DashboardService {
       include: {
         ...requestListInclude,
         approver: { select: { fullName: true } },
+        approvalDepartment: { select: { name: true } },
         visitors: { orderBy: { seq: 'asc' } },
         assessments: { where: { isCurrent: true }, select: { riskLevel: true } },
       },
       orderBy: { requestNo: 'asc' },
     });
-    const header = ['เลขที่คำขอ', 'สถานะ', 'วันที่เข้า', 'ถึงวันที่', 'เวลา', 'ผู้ขออนุญาต', 'หน่วยงาน/บริษัท', 'ประเภท',
-      'วัตถุประสงค์', 'จำนวนคน', 'รายชื่อ', 'ทะเบียนรถ', 'ระดับความเสี่ยง', 'ผู้สร้างคำขอ', 'หน่วยงานภายใน', 'ผู้อนุมัติ'];
-    const rows = requests.map((r) => [
-      r.requestNo,
-      STATUS_TH[r.status],
-      dateOnly(r.visitDateFrom),
-      dateOnly(r.visitDateTo),
-      `${r.timeFrom}-${r.timeTo}`,
-      r.applicantName,
-      r.applicantOrg,
-      r.visitorTypeOther ? `${r.visitorType.name}: ${r.visitorTypeOther}` : r.visitorType.name,
-      r.purpose,
-      r.visitorCount,
-      r.visitors.map((v) => v.fullName).join(', '),
-      r.visitors.map((v) => v.vehiclePlate).filter(Boolean).join(', '),
-      r.assessments[0]?.riskLevel ?? '',
-      r.requester.fullName,
-      r.department?.name ?? '',
-      r.approver?.fullName ?? '',
-    ]);
-    const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    // BOM so Excel opens Thai text correctly.
-    return '﻿' + [header, ...rows].map((row) => row.map(cell).join(',')).join('\r\n');
+
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'ระบบขออนุญาตเข้าพื้นที่';
+    const ws = wb.addWorksheet('คำขอเข้าพื้นที่', { views: [{ state: 'frozen', ySplit: 4, xSplit: 2 }] });
+    const cols: { header: string; key: string; width: number; center?: boolean; date?: boolean }[] = [
+      { header: 'ลำดับ', key: 'no', width: 7, center: true },
+      { header: 'เลขที่คำขอ', key: 'requestNo', width: 13, center: true },
+      { header: 'สถานะ', key: 'status', width: 22 },
+      { header: 'วันที่เข้า', key: 'from', width: 13, center: true, date: true },
+      { header: 'ถึงวันที่', key: 'to', width: 13, center: true, date: true },
+      { header: 'เวลา', key: 'time', width: 14, center: true },
+      { header: 'ผู้ขออนุญาต', key: 'applicant', width: 24 },
+      { header: 'หน่วยงาน / บริษัท', key: 'org', width: 28 },
+      { header: 'ประเภท', key: 'type', width: 26 },
+      { header: 'วัตถุประสงค์', key: 'purpose', width: 40 },
+      { header: 'จำนวนคน', key: 'count', width: 10, center: true },
+      { header: 'รายชื่อผู้เข้าพื้นที่', key: 'names', width: 36 },
+      { header: 'ทะเบียนรถ', key: 'plates', width: 18 },
+      { header: 'ระดับความเสี่ยง', key: 'risk', width: 14, center: true },
+      { header: 'พนักงานผู้พาเข้า', key: 'host', width: 24 },
+      { header: 'หน่วยงานผู้พาเข้า', key: 'dept', width: 26 },
+      { header: 'ฝ่ายที่ไปทำงาน', key: 'workDept', width: 26 },
+      { header: 'ผู้อนุมัติ', key: 'approver', width: 24 },
+      { header: 'วันที่ส่งคำขอ', key: 'submitted', width: 17, center: true, date: true },
+      { header: 'วันที่อนุมัติ', key: 'approved', width: 17, center: true, date: true },
+    ];
+    ws.columns = cols.map((c) => ({ key: c.key, width: c.width }));
+    const last = cols.length;
+
+    ws.mergeCells(1, 1, 1, last);
+    ws.getCell('A1').value = 'รายงานคำขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ในเขตโรงงาน — บริษัท น้ำตาลสุรินทร์ จำกัด';
+    ws.getCell('A1').font = { name: 'Tahoma', size: 14, bold: true, color: { argb: 'FF0F2A5C' } };
+    ws.mergeCells(2, 1, 2, last);
+    const range = from || to ? `วันที่เข้าพื้นที่ ${from || 'เริ่มต้น'} ถึง ${to || 'ปัจจุบัน'}` : 'ทุกช่วงเวลา';
+    ws.getCell('A2').value = `${range} · จำนวน ${requests.length} คำขอ · ออกรายงาน ${todayBkk()}`;
+    ws.getCell('A2').font = { name: 'Tahoma', size: 10, color: { argb: 'FF64748B' } };
+    ws.getRow(1).height = 26;
+
+    const head = ws.getRow(4);
+    cols.forEach((c, i) => (head.getCell(i + 1).value = c.header));
+    head.height = 28;
+    head.eachCell((cell) => {
+      cell.font = { name: 'Tahoma', bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D4ED8' } };
+      cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+      cell.border = { bottom: { style: 'thin', color: { argb: 'FF0F2A5C' } } };
+    });
+
+    const RISK_TH: Record<string, string> = { LOW: 'ต่ำ', MEDIUM: 'ปานกลาง', HIGH: 'สูง' };
+    const STATUS_FILL: Record<string, string> = {
+      APPROVED: 'FFDCFCE7', IN_PROGRESS: 'FFCFFAFE', COMPLETED: 'FFDBEAFE',
+      REJECTED: 'FFFEE2E2', CANCELLED: 'FFF1F5F9', EXPIRED: 'FFF1F5F9',
+    };
+    const RISK_FILL: Record<string, string> = { LOW: 'FFDCFCE7', MEDIUM: 'FFFEF3C7', HIGH: 'FFFEE2E2' };
+    const bkk = (d: Date | null) => (d ? new Date(d.getTime() + 7 * 3_600_000) : null);
+
+    requests.forEach((r, idx) => {
+      const risk = r.assessments[0]?.riskLevel;
+      const row = ws.addRow({
+        no: idx + 1,
+        requestNo: r.requestNo,
+        status: STATUS_TH[r.status],
+        from: r.visitDateFrom,
+        to: r.visitDateTo,
+        time: `${r.timeFrom} - ${r.timeTo}`,
+        applicant: r.applicantName,
+        org: r.applicantOrg,
+        type: r.visitorTypeOther ? `${r.visitorType.name}: ${r.visitorTypeOther}` : r.visitorType.name,
+        purpose: r.purpose,
+        count: r.visitorCount,
+        names: r.visitors.map((v) => v.fullName).join('\n'),
+        plates: r.visitors.map((v) => v.vehiclePlate).filter(Boolean).join('\n'),
+        risk: risk ? RISK_TH[risk] : '-',
+        host: r.requester.fullName,
+        dept: r.department?.name ?? '',
+        workDept: r.approvalDepartment?.name ?? '',
+        approver: r.approver?.fullName ?? '',
+        submitted: bkk(r.submittedAt),
+        approved: bkk(r.approvedAt),
+      });
+      row.font = { name: 'Tahoma', size: 10 };
+      row.eachCell({ includeEmpty: true }, (cell, n) => {
+        const c = cols[n - 1];
+        if (!c) return;
+        cell.alignment = { vertical: 'top', horizontal: c.center ? 'center' : 'left', wrapText: true };
+        cell.border = { bottom: { style: 'hair', color: { argb: 'FFCBD5E1' } } };
+        if (c.key === 'from' || c.key === 'to') cell.numFmt = 'dd/mm/yyyy';
+        if (c.key === 'submitted' || c.key === 'approved') cell.numFmt = 'dd/mm/yyyy hh:mm';
+      });
+      const fill = (key: string, argb?: string) => {
+        if (!argb) return;
+        row.getCell(key).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb } };
+      };
+      fill('status', STATUS_FILL[r.status]);
+      fill('risk', risk && RISK_FILL[risk]);
+      if (idx % 2) {
+        row.eachCell({ includeEmpty: true }, (cell) => {
+          if (!cell.fill || cell.fill.type !== 'pattern') cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+        });
+      }
+    });
+
+    ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: last } };
+    ws.pageSetup = { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+    return Buffer.from(await wb.xlsx.writeBuffer());
   }
 }
 
@@ -249,9 +333,9 @@ export class DashboardController {
   @Get('export')
   @Roles('HR')
   async export(@Query('from') from: string | undefined, @Query('to') to: string | undefined, @Res() res: Response) {
-    const csv = await this.dashboard.exportCsv(from, to);
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="visitor-requests-${todayBkk()}.csv"`);
-    res.send(csv);
+    const file = await this.dashboard.exportXlsx(from, to);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="visitor-requests-${todayBkk()}.xlsx"`);
+    res.send(file);
   }
 }

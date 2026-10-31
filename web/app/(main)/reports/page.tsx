@@ -271,7 +271,7 @@ export default function ReportsPage() {
 
           {hasRole('HR') && (
             <div id="export">
-              <Card title="ส่งออกข้อมูล (Excel / CSV)" icon={<Download className="h-5 w-5 text-brand-600" />}>
+              <Card title="ส่งออกข้อมูล (Excel)" icon={<Download className="h-5 w-5 text-brand-600" />}>
                 <div className="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
                   <label className="block text-sm font-medium text-slate-700">วันที่เข้าพื้นที่ ตั้งแต่<input type="date" className="input mt-1.5" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
                   <label className="block text-sm font-medium text-slate-700">ถึง<input type="date" className="input mt-1.5" value={to} onChange={(e) => setTo(e.target.value)} /></label>
@@ -279,7 +279,7 @@ export default function ReportsPage() {
                     <Download className="h-4 w-4" /> ดาวน์โหลด
                   </a>
                 </div>
-                <p className="mt-3 text-xs text-slate-500">ไฟล์ CSV เปิดด้วย Excel ได้ทันที (รองรับภาษาไทย) — เว้นวันที่ว่างไว้เพื่อดึงทั้งหมด</p>
+                <p className="mt-3 text-xs text-slate-500">ไฟล์ Excel (.xlsx) จัดรูปแบบพร้อมใช้งาน มีตัวกรองในหัวตาราง — เว้นวันที่ว่างไว้เพื่อดึงทั้งหมด</p>
               </Card>
             </div>
           )}
