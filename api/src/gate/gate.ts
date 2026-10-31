@@ -221,7 +221,7 @@ export class GateService {
       visitorType: r.visitorType.name,
       department: r.department?.name ?? null,
       host: r.requester,
-      areas: r.areas.map((a) => a.area.name),
+      areas: [...r.areas.map((a) => a.area.name), ...(r.areaOther ? [`อื่นๆ: ${r.areaOther}`] : [])],
       approvalDepartment: r.approvalDepartment?.name ?? null,
       approval: r.approver ? { by: r.approver.fullName, position: r.approver.position, at: r.approvedAt } : null,
       assessment: r.assessments[0]

@@ -254,6 +254,8 @@ model Request {
   visitorTypeId    Int
   visitorType      VisitorType   @relation(fields: [visitorTypeId], references: [id])
   visitorTypeOther String?
+  /// พื้นที่อื่นๆ ที่ไม่อยู่ในรายการพื้นที่ (ผู้ขอพิมพ์ระบุเอง)
+  areaOther        String?
 
   // Workflow
   status           RequestStatus @default(DRAFT)

@@ -161,6 +161,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
                   {r.areas.map((a) => (
                     <span key={a.area.id} className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs">{a.area.name}</span>
                   ))}
+                  {r.areaOther && <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs ring-1 ring-amber-200">อื่นๆ: {r.areaOther}</span>}
                 </div>
               </Info>
               <Info label="การขออนุญาตถ่ายภาพ">

@@ -101,6 +101,7 @@ export interface RequestDetail extends RequestSummary {
   approvalDepartmentId: number | null;
   approvalDepartment: Named | null;
   visitorTypeOther: string | null;
+  areaOther: string | null;
   approverId: number | null;
   /** คนที่กดอนุมัติเข้าพื้นที่จริง */
   approver: Person | null;

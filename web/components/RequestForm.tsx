@@ -83,8 +83,10 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
     visitorTypeId: existing?.visitorTypeId ?? 0,
     approvalDepartmentId: existing?.approvalDepartmentId ?? 0,
     visitorTypeOther: existing?.visitorTypeOther ?? '',
+    areaOther: existing?.areaOther ?? '',
     hasAttachment: existing?.hasAttachment ?? false,
   }));
+  const [areaOtherOn, setAreaOtherOn] = useState(!!existing?.areaOther);
   const [areaIds, setAreaIds] = useState<number[]>(existing?.areas.map((a) => a.area.id) ?? []);
   const [visitors, setVisitors] = useState<VisitorRow[]>(
     existing?.visitors.map((v) => ({ fullName: v.fullName, position: v.position ?? '' })) ?? [
@@ -130,14 +132,15 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
       if (!noCar && !plateText) return setError('กรุณากรอกทะเบียนรถ (ส่วนที่ 1) — ถ้าไม่ได้นำรถเข้ามา ให้ติ๊ก "ไม่ได้นำรถเข้ามา"');
       if (!f.approvalDepartmentId) return setError('กรุณาเลือกฝ่ายที่บุคคลภายนอกจะไปทำงาน เพื่อขออนุมัติจากผู้จัดการฝ่ายนั้น (ส่วนที่ 2)');
       if (!f.purpose.trim()) return setError('กรุณาระบุวัตถุประสงค์ (ส่วนที่ 2)');
-      if (!areaIds.length) return setError('กรุณาเลือกพื้นที่ที่จะเข้าอย่างน้อย 1 พื้นที่');
+      if (areaOtherOn && !f.areaOther.trim()) return setError('กรุณาระบุพื้นที่อื่นๆ ที่ต้องการเข้า (ส่วนที่ 2)');
+      if (!areaIds.length && !areaOtherOn) return setError('กรุณาเลือกพื้นที่ที่จะเข้าอย่างน้อย 1 พื้นที่');
       if (!hostConfirmed) return setError('กรุณาติ๊กรับรองว่าคุณเป็นผู้พาบุคคลภายนอกเข้าพื้นที่ (ด้านล่าง)');
     }
 
     setSaving(mode);
     try {
       // "เอกสารแนบ มี/ไม่มี" on the FM form follows the files actually attached.
-      const body = { ...f, hasAttachment: attachments.length + pending.length > 0, areaIds, visitors: rows.map((v) => ({ fullName: v.fullName, position: v.position.trim(), vehiclePlate: noCar ? '' : plateText })) };
+      const body = { ...f, areaOther: areaOtherOn ? f.areaOther.trim() : '', hasAttachment: attachments.length + pending.length > 0, areaIds, visitors: rows.map((v) => ({ fullName: v.fullName, position: v.position.trim(), vehiclePlate: noCar ? '' : plateText })) };
       const saved = existing
         ? await api<{ id: number }>(`/requests/${existing.id}`, { method: 'PUT', body })
         : await api<{ id: number }>('/requests', { body });
@@ -359,7 +362,14 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
                 )}
               </label>
             ))}
+            <label className={cx('flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm transition', areaOtherOn ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-slate-200 hover:border-brand-200 hover:bg-slate-50')}>
+              <input type="checkbox" checked={areaOtherOn} onChange={(e) => setAreaOtherOn(e.target.checked)} />
+              <span className="flex-1">อื่นๆ (ระบุ)</span>
+            </label>
           </div>
+          {areaOtherOn && (
+            <input className="input mt-2" placeholder="ระบุพื้นที่อื่นๆ ที่ต้องการเข้า" value={f.areaOther} onChange={(e) => set('areaOther', e.target.value)} required />
+          )}
         </div>
         <div>
           <span className="mb-2 block text-sm font-medium text-slate-700">การขออนุญาตถ่ายภาพ</span>

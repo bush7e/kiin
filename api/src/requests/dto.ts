@@ -43,6 +43,9 @@ export class RequestDto {
   @IsOptional() @IsInt() approvalDepartmentId?: number;
   @IsOptional() @IsString() @MaxLength(200) visitorTypeOther?: string;
 
+  /** พื้นที่อื่นๆ นอกรายการ (พิมพ์ระบุเอง) */
+  @IsOptional() @IsString() @MaxLength(200) areaOther?: string;
+
   @IsBoolean() hasAttachment: boolean;
 
   @IsArray() @IsInt({ each: true }) areaIds: number[];

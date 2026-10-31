@@ -77,7 +77,7 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
         (max, a) => (ORDER.indexOf(a.area.defaultRiskLevel) > ORDER.indexOf(max) ? a.area.defaultRiskLevel : max),
         'LOW',
       );
-      setItems({ area: { level: areaRisk, note: r.areas.map((a) => a.area.name).join(', ') } });
+      setItems({ area: { level: areaRisk, note: [...r.areas.map((a) => a.area.name), ...(r.areaOther ? [`อื่นๆ: ${r.areaOther}`] : [])].join(', ') } });
     }
     setInitialised(true);
   }, [initialised, r, draft.loading, draft.data]);
@@ -170,7 +170,7 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
               <Row label="เลขที่คำขอ"><span className="rounded-md bg-brand-50 px-2 py-0.5 font-semibold text-brand-700">{r.requestNo}</span></Row>
               <Row label="ประเภทงาน">{r.purpose}</Row>
               <Row label="ชื่อบริษัท">{r.applicantOrg}</Row>
-              <Row label="พื้นที่ปฏิบัติงาน">{r.areas.map((a) => a.area.name).join(', ')}</Row>
+              <Row label="พื้นที่ปฏิบัติงาน">{[...r.areas.map((a) => a.area.name), ...(r.areaOther ? [`อื่นๆ: ${r.areaOther}`] : [])].join(', ')}</Row>
               <Row label="ผู้ประสานงาน">{r.requester.fullName}</Row>
               <Row label="จำนวนคน">{r.visitorCount} คน</Row>
               <Row label="เบอร์โทรศัพท์">{r.applicantPhone || r.requester.phone || '-'}</Row>

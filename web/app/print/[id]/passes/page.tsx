@@ -141,6 +141,7 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
                 <Row label="พื้นที่">
                   <span className="flex flex-wrap gap-1">
                     {r.areas.map((a) => <span key={a.area.id} className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">{a.area.name}</span>)}
+                    {r.areaOther && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">อื่นๆ: {r.areaOther}</span>}
                   </span>
                 </Row>
               </dl>
