@@ -81,7 +81,7 @@ real employee account** (the user must test with their own credentials — do no
 
 ## Demo accounts (local, password `demo1234`)
 
-`admin`, `hr`, `safety`, `approver` (head of ฝ่ายวิศวกรรมฯ), `requester`, `guard`.
+`admin` (department "ผู้ดูแลระบบ (IT)", separate from HR), `hr`, `safety`, `approver` (head of ฝ่ายวิศวกรรมฯ), `requester`, `guard`.
 
 ## Gotchas
 

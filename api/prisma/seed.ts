@@ -21,13 +21,14 @@ async function main() {
     return;
   }
 
-  const [hrDept, prodDept, engDept, safetyDept, secDept] = await Promise.all(
+  const [hrDept, prodDept, engDept, safetyDept, secDept, itDept] = await Promise.all(
     [
       ['HR', 'ฝ่ายบริหารทรัพยากรมนุษย์'],
       ['PROD', 'ฝ่ายผลิต'],
       ['ENG', 'ฝ่ายวิศวกรรมและซ่อมบำรุง'],
       ['SHE', 'ฝ่ายความปลอดภัยและสิ่งแวดล้อม'],
       ['SEC', 'แผนกรักษาความปลอดภัย'],
+      ['IT', 'ผู้ดูแลระบบ (IT)'], // kept apart from HR so admin is not mistaken for HR staff
     ].map(([code, name]) => prisma.department.create({ data: { code, name } })),
   );
 
@@ -93,7 +94,7 @@ async function main() {
       },
     });
 
-  const admin = await user('E0001', 'admin', 'ผู้ดูแลระบบ', 'ผู้ดูแลระบบ', hrDept.id, ['ADMIN']);
+  const admin = await user('E0001', 'admin', 'ผู้ดูแลระบบ', 'ผู้ดูแลระบบ', itDept.id, ['ADMIN']);
   const hr = await user('E0002', 'hr', 'นางสาวสมใจ ใจดี', 'ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล', hrDept.id, ['HR', 'REQUESTER']);
   const safety = await user('E0003', 'safety', 'นายปลอดภัย มั่นคง', 'เจ้าหน้าที่ความปลอดภัยวิชาชีพ (จป.)', safetyDept.id, ['SAFETY']);
   const approver = await user('E0004', 'approver', 'นายอนุมัติ เห็นชอบ', 'ผู้จัดการฝ่ายวิศวกรรมและซ่อมบำรุง', engDept.id, ['APPROVER']);
