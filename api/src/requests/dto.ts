@@ -38,6 +38,9 @@ export class RequestDto {
   @IsOptional() @IsString() @MaxLength(500) photoReason?: string;
 
   @IsInt() visitorTypeId: number;
+
+  /** ฝ่ายที่บุคคลภายนอกจะไปทำงาน — ผู้จัดการฝ่ายนี้เป็นผู้อนุมัติขั้นสุดท้าย */
+  @IsInt() approvalDepartmentId: number;
   @IsOptional() @IsString() @MaxLength(200) visitorTypeOther?: string;
 
   @IsBoolean() hasAttachment: boolean;

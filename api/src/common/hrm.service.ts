@@ -70,6 +70,17 @@ export class HrmService implements OnModuleDestroy {
     return rows.map(toEmployee);
   }
 
+  /** ฝ่าย (Cmb1) ที่มีพนักงานทำงานอยู่จริง — ใช้เป็นตัวเลือก "ฝ่ายที่ต้องขออนุมัติ" */
+  async divisions(): Promise<{ id: number; name: string }[]> {
+    const rows = await this.query<{ id: number; name: string }>(
+      `SELECT Cmb1ID AS id, MAX(Cmb1NameT) AS name FROM V_Bank
+       WHERE ResignStatus = 0 AND Cmb1ID IS NOT NULL AND Cmb1NameT IS NOT NULL AND Cmb1NameT NOT IN ('NONE', '-') AND Cmb1NameT NOT LIKE 'NONE(%'
+       GROUP BY Cmb1ID ORDER BY MAX(Cmb1NameT)`,
+      {},
+    );
+    return rows.map((r) => ({ id: Number(r.id), name: r.name.trim() }));
+  }
+
   async findActive(code: string): Promise<HrmEmployee | null> {
     const rows = await this.query<Row>(
       `SELECT TOP (1) ${COLUMNS} FROM V_Bank WHERE PersonCode = @code AND ResignStatus = 0 ORDER BY StartDate DESC`,

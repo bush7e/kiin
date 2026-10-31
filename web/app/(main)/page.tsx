@@ -50,12 +50,12 @@ interface News {
   publishedAt: string;
 }
 
-// ตามขั้นตอน SD-50000-100: พนักงาน → จป. → ผู้จัดการฝ่าย HR → หัวหน้าฝ่ายของผู้ยื่น → รปภ.
+// ตามขั้นตอน SD-50000-100: พนักงาน → จป. → ผู้จัดการฝ่าย HR → ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่ → รปภ.
 const STEPS = [
   { icon: FileText, title: 'พนักงานยื่นคำขอ', desc: 'กรอกข้อมูลบุคคลภายนอกที่จะพาเข้า', color: 'bg-blue-100 text-blue-600' },
   { icon: ShieldCheck, title: 'จป. ประเมินความเสี่ยง', desc: 'รับข้อมูลจากพนักงาน กำหนดมาตรการ', color: 'bg-cyan-100 text-cyan-600' },
   { icon: BadgeCheck, title: 'ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล', desc: 'ตรวจสอบ อนุมัติ / ไม่อนุมัติ', color: 'bg-indigo-100 text-indigo-600' },
-  { icon: CheckCircle2, title: 'หัวหน้าฝ่ายของผู้ยื่นคำขอ', desc: 'ตรวจสอบ อนุมัติเข้าพื้นที่ (ออก QR)', color: 'bg-green-100 text-green-600' },
+  { icon: CheckCircle2, title: 'ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่', desc: 'ตรวจสอบ อนุมัติเข้าพื้นที่ (ออก QR)', color: 'bg-green-100 text-green-600' },
   { icon: ScanLine, title: 'รปภ.', desc: 'ควบคุมการเข้า-ออก', color: 'bg-emerald-100 text-emerald-600' },
 ];
 

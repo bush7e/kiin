@@ -24,7 +24,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { syncEmployee } from '../auth/employees';
+import { divisionLabel, hrmDepartmentCode, syncEmployee } from '../auth/employees';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { HrmService } from '../common/hrm.service';
 import { PrismaService } from '../common/prisma.service';
@@ -96,7 +96,53 @@ const userSelect = {
 /** Lookups every logged-in user needs (form dropdowns). */
 @Controller('master')
 export class MasterController {
-  constructor(private readonly prisma: PrismaService) {}
+  private divisionsCache?: { at: number; ids: number[] };
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly hrm: HrmService,
+  ) {}
+
+  /**
+   * ฝ่ายที่เลือกเป็นผู้อนุมัติได้ (ฝ่ายจาก CyberHRM) พร้อมชื่อผู้อนุมัติที่ระบบจะส่งให้ —
+   * ฝ่ายถูกสร้างในระบบทันทีที่ดึงจาก HR จึงไม่ต้องรอให้ใครในฝ่ายนั้น login ก่อน
+   */
+  @Get('divisions')
+  async divisions() {
+    let ids = this.divisionsCache && Date.now() - this.divisionsCache.at < 10 * 60_000 ? this.divisionsCache.ids : null;
+    if (!ids && this.hrm.enabled) {
+      try {
+        const divs = await this.hrm.divisions();
+        const rows = await Promise.all(
+          divs.map((d) =>
+            this.prisma.department.upsert({
+              where: { code: hrmDepartmentCode(d.id) },
+              create: { code: hrmDepartmentCode(d.id), name: divisionLabel(d.name) },
+              update: { name: divisionLabel(d.name) },
+            }),
+          ),
+        );
+        ids = rows.map((r) => r.id);
+        this.divisionsCache = { at: Date.now(), ids };
+      } catch {
+        ids = null; // HR unreachable: fall back to the departments already in the system
+      }
+    }
+    const departments = await this.prisma.department.findMany({
+      where: { isActive: true, ...(ids ? { id: { in: ids } } : {}) },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true },
+    });
+    const [rules, approvers] = await Promise.all([
+      this.prisma.approvalRule.findMany({ where: { departmentId: { not: null }, approver: { isActive: true } }, select: { departmentId: true, approver: { select: { fullName: true } } } }),
+      this.prisma.user.findMany({ where: { isActive: true, roles: { some: { role: 'APPROVER' } } }, select: { fullName: true, departmentId: true } }),
+    ]);
+    return departments.map((d) => ({
+      ...d,
+      // Same order the workflow uses: an explicit rule, else an approver belonging to that ฝ่าย.
+      approver: rules.find((r) => r.departmentId === d.id)?.approver.fullName ?? approvers.find((a) => a.departmentId === d.id)?.fullName ?? null,
+    }));
+  }
 
   @Get()
   async all() {

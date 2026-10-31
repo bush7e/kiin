@@ -6,7 +6,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fileSize, RISK_LABEL, todayIso } from '@/lib/format';
-import type { Master, RequestDetail } from '@/lib/types';
+import type { Division, Master, RequestDetail } from '@/lib/types';
 import { Alert, Button, Card, cx, Field, Spinner } from './ui';
 
 interface VisitorRow {
@@ -45,6 +45,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   const router = useRouter();
   const { user, refreshTasks } = useAuth();
   const master = useApi<Master>('/master');
+  const divisions = useApi<Division[]>('/master/divisions');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<'draft' | 'submit' | null>(null);
   const [hostConfirmed, setHostConfirmed] = useState(false);
@@ -62,6 +63,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
     photoRequested: existing?.photoRequested ?? false,
     photoReason: existing?.photoReason ?? '',
     visitorTypeId: existing?.visitorTypeId ?? 0,
+    approvalDepartmentId: existing?.approvalDepartmentId ?? 0,
     visitorTypeOther: existing?.visitorTypeOther ?? '',
     hasAttachment: existing?.hasAttachment ?? false,
   }));
@@ -97,6 +99,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   async function save(e: FormEvent, mode: 'draft' | 'submit') {
     e.preventDefault();
     setError(null);
+    if (!f.approvalDepartmentId) return setError('กรุณาเลือกฝ่ายที่บุคคลภายนอกจะไปทำงาน เพื่อขออนุมัติจากผู้จัดการฝ่ายนั้น (ส่วนที่ 2)');
     if (!f.visitorTypeId) return setError('กรุณาเลือกประเภทบุคคลภายนอก (ส่วนที่ 3)');
     if (mode === 'submit' && !hostConfirmed) return setError('กรุณาติ๊กรับรองว่าคุณเป็นผู้พาบุคคลภายนอกเข้าพื้นที่ (ด้านล่าง)');
     if (mode === 'submit' && !areaIds.length) return setError('กรุณาเลือกพื้นที่ที่จะเข้าอย่างน้อย 1 พื้นที่');
@@ -281,6 +284,21 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
       </Section>
 
       <Section no={2} title="วัตถุประสงค์ในการเข้าพื้นที่">
+        <div className="mb-4 rounded-lg border border-brand-100 bg-brand-50 p-4">
+          <Field label="ฝ่ายที่บุคคลภายนอกจะไปทำงาน (ขออนุมัติจากผู้จัดการฝ่ายนี้)" required>
+            <select className="input bg-white" value={f.approvalDepartmentId || ''} onChange={(e) => set('approvalDepartmentId', Number(e.target.value))}>
+              <option value="">— เลือกฝ่าย เช่น ฝ่ายผลิต —</option>
+              {divisions.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </Field>
+          {(() => {
+            const d = divisions.data?.find((x) => x.id === f.approvalDepartmentId);
+            if (!d) return <p className="mt-2 text-xs text-slate-600">เมื่อผู้จัดการฝ่าย HR อนุมัติแล้ว คำขอจะส่งต่อให้ผู้จัดการของฝ่ายที่เลือกนี้ (ไม่จำเป็นต้องเป็นฝ่ายของคุณ)</p>;
+            return d.approver
+              ? <p className="mt-2 text-sm text-slate-700">ผู้อนุมัติ: <b>{d.approver}</b></p>
+              : <p className="mt-2 text-sm text-amber-700">ฝ่ายนี้ยังไม่ได้กำหนดผู้อนุมัติในระบบ — ผู้มีสิทธิ์หัวหน้าฝ่ายทุกคนจะเห็นคำขอนี้ (แจ้งผู้ดูแลระบบให้ตั้งผู้จัดการฝ่ายนี้)</p>;
+          })()}
+        </div>
         <Field label="โปรดระบุวัตถุประสงค์" required>
           <textarea className="input min-h-24" value={f.purpose} onChange={(e) => set('purpose', e.target.value)} required />
         </Field>

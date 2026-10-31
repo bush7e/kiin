@@ -31,14 +31,17 @@ features were verified with ad-hoc API scripts and the in-app browser.
    the submitter is recorded as "พนักงานผู้พาเข้า". → `PENDING_SAFETY`
 2. จป. (SAFETY) scores every active risk criterion (overall = highest), picks measures, result:
    PASS / CONDITIONAL (conditions required) / REJECT / RETURN; drafts allowed. → `PENDING_HR`
-3. ผู้จัดการฝ่าย HR (HR) approves / rejects / returns. → `PENDING_APPROVAL`, routed to the head of the requester's ฝ่าย
-4. หัวหน้าฝ่ายของผู้ยื่น (APPROVER) approves → `APPROVED`, QR token issued per visitor.
+3. ผู้จัดการฝ่าย HR (HR) approves / rejects / returns. → `PENDING_APPROVAL`, routed to the manager of the ฝ่าย the
+   **requester chose on the form** (`Request.approvalDepartmentId` = the ฝ่าย where the outsiders will work, e.g. ฝ่ายผลิต —
+   NOT necessarily the requester's own ฝ่าย; a requester from accounting can bring a contractor to the factory)
+4. ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่ (APPROVER) approves → `APPROVED`, QR token issued per visitor.
 5. รปภ. (SECURITY) scans QR / searches, records in/out per person → `IN_PROGRESS` → `COMPLETED` when all leave.
    Hourly job closes overdue requests (`EXPIRED` / `COMPLETED`).
 
 The requester gets an in-app notification at every step. ADMIN passes every role check.
-Approver routing (`pickApprover`): most specific `approval_rules` row (dept+risk → dept → risk → any),
-else an APPROVER in the requester's own department, else any APPROVER.
+Approver routing (`pickApprover`, keyed on `approvalDepartmentId`): most specific `approval_rules` row (dept+risk → dept → risk → any),
+else an APPROVER belonging to that ฝ่าย, else any APPROVER. The form's ฝ่าย list comes from `GET /master/divisions`
+(CyberHRM Cmb1 divisions, upserted as departments `HRM-<id>`, named with the "ฝ่าย" prefix) and shows which approver each ฝ่าย resolves to.
 
 ## HR integration (CyberHRM)
 
@@ -63,6 +66,7 @@ real employee account** (the user must test with their own credentials — do no
 
 ## Open items / next steps
 
+- Divisions with no APPROVER/rule yet fall back to "every approver sees it" — grant the manager role per ฝ่าย (admin → เพิ่มพนักงานจาก HR).
 - **Position → role mapping** (proposed, awaiting go-ahead): table in settings mapping exact `PositionNameT`
   values to roles, applied on every login. Relevant HR positions found: พนักงานรักษาความปลอดภัย (64),
   รองหัวหน้ากะรักษาความปลอดภัย (3) → รปภ.; หัวหน้าแผนกความปลอดภัยและอาชีวอนามัย (6) → จป.;

@@ -145,6 +145,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
               <Info label="การขออนุญาตถ่ายภาพ">
                 {r.photoRequested ? <span className="flex items-center gap-1 text-amber-700"><Camera className="h-4 w-4" /> ต้องการ — {r.photoReason}</span> : 'ไม่ต้องการ'}
               </Info>
+              <Info label="ฝ่ายที่ขออนุมัติ (ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่)" wide>{r.approvalDepartment?.name ?? '-'}{r.approver && ` — ผู้อนุมัติ ${r.approver.fullName}`}</Info>
               <Info label="ประเภทบุคคลภายนอก">{r.visitorType.name}{r.visitorTypeOther && `: ${r.visitorTypeOther}`}</Info>
             </dl>
           </Card>
@@ -199,7 +200,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
           {r.status === 'PENDING_HR' && hasRole('HR') && (
             <DecisionPanel
               title="ผู้จัดการฝ่าย HR พิจารณา"
-              hint="เมื่ออนุมัติ คำขอจะส่งต่อให้หัวหน้าฝ่ายของผู้ยื่นคำขออนุมัติเข้าพื้นที่"
+              hint="เมื่ออนุมัติ คำขอจะส่งต่อให้ผู้จัดการของฝ่ายที่บุคคลภายนอกจะไปทำงานอนุมัติเข้าพื้นที่"
               path={`/requests/${r.id}/hr-review`}
               options={DECISIONS}
               onDone={after}

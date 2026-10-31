@@ -15,6 +15,7 @@ const PAGE_SIZE = 20;
 export const requestDetailInclude = {
   requester: { select: { id: true, fullName: true, position: true, phone: true, email: true } },
   department: true,
+  approvalDepartment: true,
   approver: { select: { id: true, fullName: true, position: true } },
   visitorType: true,
   areas: { include: { area: true } },
@@ -270,6 +271,7 @@ export class RequestsService {
       photoRequested: dto.photoRequested,
       photoReason: dto.photoRequested ? dto.photoReason?.trim() || null : null,
       visitorTypeId: dto.visitorTypeId,
+      approvalDepartmentId: dto.approvalDepartmentId,
       visitorTypeOther: dto.visitorTypeOther?.trim() || null,
     };
   }

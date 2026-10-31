@@ -81,6 +81,7 @@ export default function PrintFormPage({ params }: { params: Promise<{ id: string
         <div className="space-y-1.5 pl-2">
           <p>โปรดระบุ <Line>{r.purpose}</Line></p>
           <p>พื้นที่ที่เข้า <Line>{r.areas.map((a) => a.area.name).join(', ')}</Line></p>
+          <p>ขออนุมัติจากผู้จัดการฝ่าย <Line>{r.approvalDepartment?.name}</Line></p>
           <p>* การขออนุญาตถ่ายภาพ <Box on={!r.photoRequested} />ไม่ต้องการ <Box on={r.photoRequested} />ต้องการ ระบุเหตุผล <Line>{r.photoReason}</Line></p>
         </div>
 

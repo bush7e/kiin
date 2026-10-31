@@ -158,10 +158,13 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     );
 
     if (dto.decision === 'APPROVE') {
+      const area = req.approvalDepartmentId
+        ? (await this.prisma.department.findUnique({ where: { id: req.approvalDepartmentId }, select: { name: true } }))?.name
+        : null;
       const msg = {
         requestId: id,
         type: 'NEED_APPROVE',
-        title: `คำขอ ${req.requestNo} รอหัวหน้าฝ่ายอนุมัติเข้าพื้นที่`,
+        title: `คำขอ ${req.requestNo} รอผู้จัดการ${area ? `ฝ่าย${area.replace(/^ฝ่าย/, '')}` : 'ฝ่าย'}อนุมัติเข้าพื้นที่`,
         message: `${req.applicantOrg} — ${req.visitorCount} คน`,
       };
       if (approverId) await this.notify.toUsers([approverId], msg);
@@ -170,7 +173,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
       await this.notifyProgress(
         req,
         `คำขอ ${req.requestNo} ผู้จัดการฝ่าย HR อนุมัติแล้ว`,
-        `รอ${head ? ` ${head.fullName}` : 'หัวหน้าฝ่าย'} อนุมัติเข้าพื้นที่`,
+        `รอ${head ? ` ${head.fullName}` : 'ผู้จัดการ'}${area ? ` (ฝ่าย${area.replace(/^ฝ่าย/, '')})` : ''} อนุมัติเข้าพื้นที่`,
       );
     } else if (dto.decision === 'REJECT') {
       await this.notifyRejected(req, 'ผู้จัดการฝ่าย HR', dto.comment);
@@ -281,15 +284,15 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * หัวหน้าฝ่ายของผู้ยื่นคำขอ. The most specific approval rule wins (department + risk, department, risk, catch-all);
-   * with no rule, an approver who belongs to the requester's own department. Null = any approver may act.
+   * ผู้จัดการของ "ฝ่ายที่ต้องขออนุมัติ" (ที่ผู้ยื่นเลือก ไม่ใช่ฝ่ายของผู้ยื่น). The most specific approval rule wins (department + risk, department, risk, catch-all);
+   * with no rule, an approver who belongs to that same ฝ่าย. Null = any approver may act.
    */
   private async pickApprover(req: Request) {
     const assessment = await this.prisma.riskAssessment.findFirst({ where: { requestId: req.id, isCurrent: true } });
     const riskLevel = assessment?.riskLevel;
     const rules = await this.prisma.approvalRule.findMany({
       where: {
-        OR: [{ departmentId: req.departmentId }, { departmentId: null }],
+        OR: [{ departmentId: req.approvalDepartmentId }, { departmentId: null }],
         AND: [{ OR: [...(riskLevel ? [{ riskLevel }] : []), { riskLevel: null }] }],
         approver: { isActive: true },
       },
@@ -298,9 +301,9 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     rules.sort((a, b) => score(b) - score(a) || b.priority - a.priority);
     if (rules[0]) return rules[0].approverUserId;
 
-    if (!req.departmentId) return null;
+    if (!req.approvalDepartmentId) return null;
     const head = await this.prisma.user.findFirst({
-      where: { isActive: true, departmentId: req.departmentId, roles: { some: { role: 'APPROVER' } } },
+      where: { isActive: true, departmentId: req.approvalDepartmentId, roles: { some: { role: 'APPROVER' } } },
       orderBy: { id: 'asc' },
     });
     return head?.id ?? null;

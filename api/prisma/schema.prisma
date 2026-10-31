@@ -111,6 +111,7 @@ model Department {
   isActive  Boolean   @default(true)
   users     User[]
   requests  Request[]
+  approvalRequests Request[] @relation("ApprovalDepartment")
   rules     ApprovalRule[]
 
   @@map("departments")
@@ -228,6 +229,9 @@ model Request {
   requester        User          @relation("Requester", fields: [requesterId], references: [id])
   departmentId     Int?
   department       Department?   @relation(fields: [departmentId], references: [id])
+  /// ฝ่ายที่บุคคลภายนอกจะไปทำงาน — the manager of this ฝ่าย gives the final approval (not necessarily the requester's own ฝ่าย)
+  approvalDepartmentId Int?
+  approvalDepartment   Department?   @relation("ApprovalDepartment", fields: [approvalDepartmentId], references: [id])
 
   // ส่วนที่ 1
   applicantName    String

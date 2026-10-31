@@ -49,6 +49,11 @@ export interface RiskItem {
   note?: string;
 }
 
+export interface Division extends Named {
+  /** ผู้อนุมัติที่ระบบจะส่งคำขอให้ — null = ฝ่ายนี้ยังไม่มีผู้อนุมัติในระบบ */
+  approver: string | null;
+}
+
 export interface Visitor {
   id: number;
   seq: number;
@@ -92,6 +97,8 @@ export interface RequestDetail extends RequestSummary {
   photoRequested: boolean;
   photoReason: string | null;
   visitorTypeId: number;
+  approvalDepartmentId: number | null;
+  approvalDepartment: Named | null;
   visitorTypeOther: string | null;
   approverId: number | null;
   approver: Person | null;

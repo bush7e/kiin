@@ -5,6 +5,9 @@ import { PrismaService } from '../common/prisma.service';
 /** Department codes for HR divisions (ฝ่าย / Cmb1), kept apart from locally created departments. */
 export const hrmDepartmentCode = (divisionId: number) => `HRM-${divisionId}`;
 
+/** HR stores ฝ่าย names bare ("ผลิต", "การเงิน"); show them with the prefix so they read as a ฝ่าย. */
+export const divisionLabel = (name: string) => (name.startsWith('ฝ่าย') ? name : `ฝ่าย${name}`);
+
 /**
  * Creates or refreshes the local copy of an HR employee: name, position, ฝ่าย and phone come from
  * CyberHRM on every login; roles and the active flag stay under the system admin's control.
@@ -20,8 +23,8 @@ export async function syncEmployee(
     const code = hrmDepartmentCode(emp.divisionId);
     const dept = await prisma.department.upsert({
       where: { code },
-      create: { code, name: emp.divisionName },
-      update: { name: emp.divisionName },
+      create: { code, name: divisionLabel(emp.divisionName) },
+      update: { name: divisionLabel(emp.divisionName) },
     });
     departmentId = dept.id;
   }
