@@ -132,6 +132,41 @@ export class DashboardService {
     return types.map((t) => ({ name: t.name, count: groups.find((g) => g.visitorTypeId === t.id)?._count ?? 0 }));
   }
 
+  /** Everything the reports page shows besides the two charts: totals, rankings and turnaround time. */
+  async breakdown() {
+    const real: Prisma.RequestWhereInput = { status: { not: 'DRAFT' } };
+    const [byStatus, byDept, areas, topOrgs, risks, decided, visitors, requests] = await Promise.all([
+      this.prisma.request.groupBy({ by: ['status'], where: real, _count: true }),
+      this.prisma.request.groupBy({ by: ['approvalDepartmentId'], where: real, _count: true }),
+      this.prisma.requestArea.groupBy({ by: ['areaId'], where: { request: real }, _count: true }),
+      this.prisma.request.groupBy({ by: ['applicantOrg'], where: real, _count: true, orderBy: { _count: { applicantOrg: 'desc' } }, take: 5 }),
+      this.prisma.riskAssessment.groupBy({ by: ['riskLevel'], where: { isCurrent: true, request: real }, _count: true }),
+      this.prisma.request.findMany({ where: { approvedAt: { not: null }, submittedAt: { not: null } }, select: { submittedAt: true, approvedAt: true } }),
+      this.prisma.request.aggregate({ where: { status: { in: ['APPROVED', 'IN_PROGRESS', 'COMPLETED'] } }, _sum: { visitorCount: true } }),
+      this.prisma.request.count({ where: real }),
+    ]);
+    const [depts, areaRows] = await Promise.all([
+      this.prisma.department.findMany({ where: { id: { in: byDept.map((d) => d.approvalDepartmentId).filter((x): x is number => !!x) } } }),
+      this.prisma.area.findMany(),
+    ]);
+    const hours = decided.map((r) => (r.approvedAt!.getTime() - r.submittedAt!.getTime()) / 3_600_000);
+    return {
+      requests,
+      visitors: visitors._sum.visitorCount ?? 0,
+      avgApprovalHours: hours.length ? hours.reduce((a, b) => a + b, 0) / hours.length : null,
+      byStatus: byStatus.map((s) => ({ status: s.status, label: STATUS_TH[s.status], count: s._count })),
+      byDepartment: byDept
+        .map((d) => ({ name: depts.find((x) => x.id === d.approvalDepartmentId)?.name ?? 'ไม่ระบุฝ่าย', count: d._count }))
+        .sort((a, b) => b.count - a.count),
+      byArea: areas
+        .map((a) => ({ name: areaRows.find((x) => x.id === a.areaId)?.name ?? '-', count: a._count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 8),
+      byRisk: ['LOW', 'MEDIUM', 'HIGH'].map((level) => ({ level, count: risks.find((r) => r.riskLevel === level)?._count ?? 0 })),
+      topOrgs: topOrgs.map((o) => ({ name: o.applicantOrg, count: o._count })),
+    };
+  }
+
   async exportCsv(from?: string, to?: string) {
     const requests = await this.prisma.request.findMany({
       where: {
@@ -203,6 +238,12 @@ export class DashboardController {
   @Roles('HR', 'SAFETY', 'APPROVER')
   byType() {
     return this.dashboard.byVisitorType();
+  }
+
+  @Get('breakdown')
+  @Roles('HR', 'SAFETY', 'APPROVER')
+  breakdown() {
+    return this.dashboard.breakdown();
   }
 
   @Get('export')
