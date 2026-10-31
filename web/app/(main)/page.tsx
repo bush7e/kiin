@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  AlertTriangle,
   BarChart3,
   Calendar,
   CheckCircle2,
@@ -25,6 +24,7 @@ import {
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { RequestTable } from '@/components/RequestTable';
+import { NewsIcon, NewsModal, type NewsItem } from '@/components/news';
 import { Card, cx, Spinner } from '@/components/ui';
 import { useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -43,12 +43,6 @@ interface Summary {
   expectedToday: number;
 }
 
-interface News {
-  id: number;
-  title: string;
-  category: 'ANNOUNCE' | 'GUIDELINE' | 'WARNING';
-  publishedAt: string;
-}
 
 // ตามขั้นตอน SD-50000-100: พนักงาน → จป. → ผู้จัดการฝ่าย HR → ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่ → รปภ.
 const STEPS = [
@@ -59,14 +53,13 @@ const STEPS = [
   { icon: ScanLine, title: 'รปภ.', desc: 'ควบคุมการเข้า-ออก', color: 'bg-emerald-100 text-emerald-600' },
 ];
 
-const NEWS_ICON = { ANNOUNCE: Megaphone, GUIDELINE: FileText, WARNING: AlertTriangle };
-const NEWS_COLOR = { ANNOUNCE: 'text-red-500', GUIDELINE: 'text-brand-600', WARNING: 'text-amber-500' };
 
 export default function HomePage() {
   const { user, hasRole } = useAuth();
   const summary = useApi<Summary>('/dashboard/summary');
   const recent = useApi<RequestSummary[]>('/dashboard/recent');
-  const news = useApi<News[]>('/news');
+  const news = useApi<NewsItem[]>('/news');
+  const [openNews, setOpenNews] = useState<NewsItem | null>(null);
   const s = summary.data;
   const pct = (n: number) => (s?.total ? `(${((n / s.total) * 100).toFixed(1)}%)` : '');
   const change = s && s.lastMonth ? Math.round(((s.thisMonth - s.lastMonth) / s.lastMonth) * 100) : null;
@@ -172,22 +165,30 @@ export default function HomePage() {
             ))}
           </div>
         </Card>
-        <Card title="แจ้งเตือน / ข่าวสาร" icon={<Megaphone className="h-5 w-5 text-brand-600" />}>
+        <Card
+          title="แจ้งเตือน / ข่าวสาร"
+          icon={<Megaphone className="h-5 w-5 text-brand-600" />}
+          actions={
+            <Link href="/news" className="flex items-center text-sm text-brand-600 hover:underline">
+              ดูทั้งหมด <ChevronRight className="h-4 w-4" />
+            </Link>
+          }
+        >
           {!news.data?.length && <p className="text-sm text-slate-500">ยังไม่มีข่าวสาร</p>}
           <ul className="space-y-3">
-            {news.data?.slice(0, 5).map((n) => {
-              const Icon = NEWS_ICON[n.category];
-              return (
-                <li key={n.id} className="flex gap-3">
-                  <Icon className={cx('mt-0.5 h-5 w-5 shrink-0', NEWS_COLOR[n.category])} />
+            {news.data?.slice(0, 5).map((n) => (
+              <li key={n.id}>
+                <button type="button" onClick={() => setOpenNews(n)} className="flex w-full gap-3 rounded-lg p-1 text-left hover:bg-slate-50">
+                  <NewsIcon category={n.category} className="mt-0.5 h-5 w-5" />
                   <div>
                     <div className="text-sm text-slate-800">{n.title}</div>
-                    <div className="text-xs text-slate-400">{fmtDate(n.publishedAt)}</div>
+                    <div className="text-xs text-slate-400">{fmtDate(n.publishedAt)}{n.body ? ' · กดเพื่ออ่านต่อ' : ''}</div>
                   </div>
-                </li>
-              );
-            })}
+                </button>
+              </li>
+            ))}
           </ul>
+          <NewsModal item={openNews} onClose={() => setOpenNews(null)} />
         </Card>
       </aside>
     </div>

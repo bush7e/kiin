@@ -417,7 +417,20 @@ function NewsTab() {
               <td className="px-3 py-2.5">{NEWS_CAT[n.category]}</td>
               <td className="px-3 py-2.5">{fmtDate(n.publishedAt)}</td>
               <td className="px-3 py-2.5">{n.isActive ? 'แสดง' : 'ซ่อน'}</td>
-              <td className="px-3 py-2.5 text-right"><button onClick={() => { setError(null); setEditing(n); }} className="rounded p-1.5 text-brand-600 hover:bg-brand-50"><Pencil className="h-4 w-4" /></button></td>
+              <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                <button onClick={() => { setError(null); setEditing(n); }} className="rounded p-1.5 text-brand-600 hover:bg-brand-50" aria-label="แก้ไข"><Pencil className="h-4 w-4" /></button>
+                <button
+                  onClick={async () => {
+                    if (!confirm(`ลบข่าว "${n.title}" ถาวร?\n(ถ้าแค่ไม่อยากให้แสดง ให้แก้ไขแล้วเอาติ๊ก "แสดงบนหน้าหลัก" ออกแทน)`)) return;
+                    await api(`/news/${n.id}`, { method: 'DELETE' });
+                    void reload();
+                  }}
+                  className="rounded p-1.5 text-red-500 hover:bg-red-50"
+                  aria-label="ลบ"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </td>
             </tr>
           ))}
         </Table>

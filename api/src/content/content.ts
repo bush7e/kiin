@@ -45,7 +45,7 @@ export class NewsController {
 
   @Get()
   list() {
-    return this.prisma.news.findMany({ where: { isActive: true }, orderBy: { publishedAt: 'desc' }, take: 20 });
+    return this.prisma.news.findMany({ where: { isActive: true }, orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }], take: 100 });
   }
 
   @Get('all')
@@ -64,6 +64,14 @@ export class NewsController {
   @Roles('HR')
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: NewsDto) {
     return this.prisma.news.update({ where: { id }, data: this.fields(dto) });
+  }
+
+  @Delete(':id')
+  @Roles('HR')
+  @HttpCode(204)
+  async remove(@Param('id', ParseIntPipe) id: number) {
+    const { count } = await this.prisma.news.deleteMany({ where: { id } });
+    if (!count) throw new NotFoundException('ไม่พบข่าวนี้ (อาจถูกลบไปแล้ว)');
   }
 
   private fields(dto: NewsDto) {

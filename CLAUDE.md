@@ -64,6 +64,8 @@ The request detail API returns `pendingApprovers` and `canApprove` for the viewe
 
 ## Status (as of 30 ต.ค. 2569)
 
+News (`/news`, home card, settings tab with delete): titles open a dialog with the full text. The 3 seeded news items are samples — delete before go-live.
+
 Done and committed: full workflow, risk assessment page (mockup-style), editable risk criteria, QR passes,
 gate page, reports + CSV export, printable FM form, notifications, attachments dropzone, HR login.
 Request data was cleared at the customer's request (numbering restarts at `<ปีพ.ศ.>/0001`).
