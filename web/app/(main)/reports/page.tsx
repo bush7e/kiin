@@ -1,36 +1,38 @@
 'use client';
 
-import { Building2, CheckCircle2, Clock, DoorOpen, Download, FileText, MapPin, PieChart as PieIcon, ShieldAlert, TrendingDown, TrendingUp, UserCheck, Users, XCircle, BarChart3, type LucideIcon } from 'lucide-react';
+import {
+  Award,
+  BarChart3,
+  Building2,
+  CheckCircle2,
+  Clock,
+  DoorOpen,
+  Download,
+  FileText,
+  MapPin,
+  PieChart as PieIcon,
+  Radio,
+  ShieldAlert,
+  Timer,
+  TrendingDown,
+  TrendingUp,
+  UserCheck,
+  Users,
+  XCircle,
+  type LucideIcon,
+} from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Card, cx, Empty, PageHeader, Spinner } from '@/components/ui';
+import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { cx, Empty, Spinner } from '@/components/ui';
 import { useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
-interface Month {
-  month: string;
-  total: number;
-  approved: number;
-  rejected: number;
-}
-
+interface Month { month: string; total: number; approved: number; rejected: number }
 interface Summary {
-  total: number;
-  approved: number;
-  pending: number;
-  rejected: number;
-  cancelled: number;
-  thisMonth: number;
-  lastMonth: number;
-  insideNow: number;
-  expectedToday: number;
+  total: number; approved: number; pending: number; rejected: number; cancelled: number;
+  thisMonth: number; lastMonth: number; insideNow: number; expectedToday: number;
 }
-
-interface Row {
-  name: string;
-  count: number;
-}
-
+interface Row { name: string; count: number }
 interface Breakdown {
   requests: number;
   visitors: number;
@@ -44,61 +46,94 @@ interface Breakdown {
 
 const COLORS = ['#1d4ed8', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#64748b'];
 const STATUS_COLOR: Record<string, string> = {
-  PENDING_SAFETY: '#f59e0b',
-  PENDING_HR: '#f97316',
-  PENDING_APPROVAL: '#eab308',
-  RETURNED: '#a855f7',
-  APPROVED: '#16a34a',
-  IN_PROGRESS: '#0891b2',
-  COMPLETED: '#1d4ed8',
-  REJECTED: '#ef4444',
-  CANCELLED: '#94a3b8',
-  EXPIRED: '#64748b',
+  PENDING_SAFETY: '#f59e0b', PENDING_HR: '#f97316', PENDING_APPROVAL: '#eab308', RETURNED: '#a855f7',
+  APPROVED: '#16a34a', IN_PROGRESS: '#0891b2', COMPLETED: '#1d4ed8', REJECTED: '#ef4444', CANCELLED: '#94a3b8', EXPIRED: '#64748b',
 };
 const RISK = {
-  LOW: { label: 'ต่ำ', color: '#16a34a' },
-  MEDIUM: { label: 'ปานกลาง', color: '#f59e0b' },
-  HIGH: { label: 'สูง', color: '#ef4444' },
+  LOW: { label: 'ต่ำ', color: '#16a34a', bg: 'bg-green-50 ring-green-200' },
+  MEDIUM: { label: 'ปานกลาง', color: '#f59e0b', bg: 'bg-amber-50 ring-amber-200' },
+  HIGH: { label: 'สูง', color: '#ef4444', bg: 'bg-red-50 ring-red-200' },
 };
 
 const monthLabel = (m: string) =>
   new Intl.DateTimeFormat('th-TH', { month: 'short', year: '2-digit', timeZone: 'UTC' }).format(new Date(`${m}-01T00:00:00Z`));
-
 const duration = (h: number | null) => (h === null ? '-' : h < 1 ? `${Math.round(h * 60)} นาที` : h < 48 ? `${h.toFixed(1)} ชม.` : `${(h / 24).toFixed(1)} วัน`);
+const thaiToday = () =>
+  new Intl.DateTimeFormat('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Bangkok' }).format(new Date());
 
-function Kpi({ icon: Icon, label, value, sub, tone }: { icon: LucideIcon; label: string; value: ReactNode; sub?: ReactNode; tone: string }) {
+/** Card with a coloured icon chip in the header. */
+function Panel({ title, icon: Icon, tone = 'bg-brand-50 text-brand-600', right, className, children }: {
+  title: string; icon: LucideIcon; tone?: string; right?: ReactNode; className?: string; children: ReactNode;
+}) {
   return (
-    <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <span className={cx('flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white shadow-sm', tone)}>
-        <Icon className="h-6 w-6" />
-      </span>
-      <div className="min-w-0">
-        <div className="truncate text-xs font-medium text-slate-500">{label}</div>
-        <div className="text-2xl font-bold leading-tight text-navy-800">{value}</div>
-        {sub && <div className="truncate text-xs text-slate-500">{sub}</div>}
+    <section className={cx('rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm', className)}>
+      <header className="mb-4 flex items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2.5 font-semibold text-navy-800">
+          <span className={cx('flex h-9 w-9 items-center justify-center rounded-xl', tone)}><Icon className="h-5 w-5" /></span>
+          {title}
+        </h2>
+        {right}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+/** Headline number with a coloured accent. */
+function Kpi({ icon: Icon, label, value, unit, sub, accent, tint }: {
+  icon: LucideIcon; label: string; value: ReactNode; unit?: string; sub?: ReactNode; accent: string; tint: string;
+}) {
+  return (
+    <div className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:shadow-md">
+      <span className={cx('absolute inset-x-0 top-0 h-1.5', accent)} />
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-sm font-medium text-slate-500">{label}</div>
+          <div className="mt-1 text-4xl font-extrabold leading-none text-navy-800">{value}{unit && <span className="ml-1.5 text-base font-medium text-slate-400">{unit}</span>}</div>
+        </div>
+        <span className={cx('flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl', tint)}><Icon className="h-6 w-6" /></span>
       </div>
+      {sub && <div className="mt-3 text-xs text-slate-500">{sub}</div>}
     </div>
   );
 }
 
-/** Ranked list with proportional bars; no chart library needed. */
+/** Ranked list: gold / silver / bronze chips and proportional bars. */
 function RankBars({ rows, color = '#1d4ed8', empty = 'ยังไม่มีข้อมูล' }: { rows: Row[]; color?: string; empty?: string }) {
   if (!rows.length) return <Empty>{empty}</Empty>;
   const max = Math.max(...rows.map((r) => r.count), 1);
+  const chip = ['bg-amber-400 text-white', 'bg-slate-400 text-white', 'bg-orange-400 text-white'];
   return (
-    <ul className="space-y-3">
-      {rows.map((r) => (
-        <li key={r.name}>
-          <div className="mb-1 flex items-baseline justify-between gap-3 text-sm">
-            <span className="min-w-0 truncate text-slate-700" title={r.name}>{r.name}</span>
-            <span className="shrink-0 font-semibold text-navy-800">{r.count}</span>
-          </div>
-          <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-            <div className="h-full rounded-full" style={{ width: `${(r.count / max) * 100}%`, backgroundColor: color }} />
+    <ul className="space-y-3.5">
+      {rows.map((r, i) => (
+        <li key={r.name} className="flex items-center gap-3">
+          <span className={cx('flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold', chip[i] ?? 'bg-slate-100 text-slate-500')}>{i + 1}</span>
+          <div className="min-w-0 flex-1">
+            <div className="mb-1 flex items-baseline justify-between gap-3 text-sm">
+              <span className="min-w-0 truncate text-slate-700" title={r.name}>{r.name}</span>
+              <span className="shrink-0 font-bold text-navy-800">{r.count}</span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+              <div className="h-full rounded-full" style={{ width: `${(r.count / max) * 100}%`, backgroundColor: color }} />
+            </div>
           </div>
         </li>
       ))}
     </ul>
+  );
+}
+
+function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: { name: string; value: number; color: string }[]; label?: string }) {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-lg">
+      <div className="mb-1 font-semibold text-navy-800">{label}</div>
+      {payload.map((p) => (
+        <div key={p.name} className="flex items-center gap-2 text-slate-600">
+          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: p.color }} /> {p.name}: <b className="text-slate-800">{p.value}</b>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -116,203 +151,258 @@ export default function ReportsPage() {
   }, [reloadGate]);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [range, setRange] = useState<6 | 12>(6);
 
   const exportUrl = `/api/dashboard/export?${new URLSearchParams({ ...(from && { from }), ...(to && { to }) })}`;
   const s = summary.data;
   const b = breakdown.data;
+  const g = gate.data;
   const types = byType.data?.filter((t) => t.count > 0) ?? [];
   const typeTotal = types.reduce((n, t) => n + t.count, 0);
   const decided = s ? s.approved + s.rejected : 0;
   const approvalRate = decided ? Math.round((s!.approved / decided) * 100) : null;
   const diff = s ? s.thisMonth - s.lastMonth : 0;
   const riskTotal = b?.byRisk.reduce((n, r) => n + r.count, 0) ?? 0;
+  const gateTotal = g ? g.waiting + g.inside + g.left : 0;
+  const chartData = (monthly.data ?? []).slice(-range).map((m) => ({ ...m, label: monthLabel(m.month) }));
+
+  const gateStats = [
+    { label: 'รอเข้าพื้นที่', n: g?.waiting, icon: UserCheck, dot: 'bg-emerald-300', bar: '#34d399' },
+    { label: 'อยู่ในพื้นที่', n: g?.inside, icon: Users, dot: 'bg-sky-300', bar: '#7dd3fc' },
+    { label: 'ออกจากพื้นที่วันนี้', n: g?.left, icon: DoorOpen, dot: 'bg-rose-300', bar: '#fda4af' },
+    { label: 'ทั้งหมดวันนี้', n: g?.total, icon: Users, dot: 'bg-white/70', bar: '' },
+  ];
 
   return (
-    <>
-      <PageHeader
-        title="รายงาน / Dashboard"
-        subtitle="ภาพรวมและแนวโน้มคำขอเข้าพื้นที่"
-        actions={hasRole('HR') && (
-          <a href="#export" className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:py-2">
-            <Download className="h-4 w-4" /> ส่งออกข้อมูล
-          </a>
-        )}
-      />
-
-      {!s || !b ? <Spinner /> : (
-        <div className="space-y-4 sm:space-y-5">
-          {gate.data && (
+    <div className="space-y-5 sm:space-y-6">
+      {/* ---------- hero: today at the gates ---------- */}
+      <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-navy-900 via-navy-800 to-brand-600 p-5 text-white shadow-xl shadow-brand-600/20 sm:p-7">
+        <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10" />
+        <div className="absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-white/5" />
+        <div className="relative">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="mb-2 text-sm font-semibold text-slate-600">บุคคลภายนอกในโรงงานวันนี้ <span className="font-normal text-slate-400">(อัปเดตอัตโนมัติ)</span></h2>
-              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-                {[
-                  { label: 'รอเข้าพื้นที่', n: gate.data.waiting, icon: UserCheck, tone: 'bg-green-50 ring-green-200', color: 'text-green-600' },
-                  { label: 'อยู่ในพื้นที่', n: gate.data.inside, icon: Users, tone: 'bg-blue-50 ring-blue-200', color: 'text-blue-600' },
-                  { label: 'ออกจากพื้นที่วันนี้', n: gate.data.left, icon: DoorOpen, tone: 'bg-red-50 ring-red-200', color: 'text-red-500' },
-                  { label: 'ทั้งหมดวันนี้', n: gate.data.total, icon: Users, tone: 'bg-slate-50 ring-slate-200', color: 'text-slate-600' },
-                ].map((k) => (
-                  <div key={k.label} className={cx('flex items-center gap-3 rounded-2xl p-4 shadow-sm ring-1', k.tone)}>
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/80 shadow-sm"><k.icon className={cx('h-6 w-6', k.color)} /></span>
-                    <div className="min-w-0">
-                      <div className="truncate text-xs font-medium text-slate-600">{k.label}</div>
-                      <div className="text-3xl font-extrabold leading-tight text-navy-800">{k.n} <span className="text-sm font-medium text-slate-500">คน</span></div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <h1 className="text-2xl font-extrabold sm:text-3xl">รายงาน / Dashboard</h1>
+              <p className="mt-1 text-sm text-blue-100">{thaiToday()} · ภาพรวมการเข้าพื้นที่ของบุคคลภายนอก</p>
             </div>
-          )}
-
-          <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 xl:grid-cols-4">
-            <Kpi icon={FileText} tone="bg-brand-600" label="คำขอทั้งหมด" value={s.total}
-              sub={<span className="inline-flex items-center gap-1">{diff >= 0 ? <TrendingUp className="h-3.5 w-3.5 text-green-600" /> : <TrendingDown className="h-3.5 w-3.5 text-red-500" />}เดือนนี้ {s.thisMonth} ({diff >= 0 ? '+' : ''}{diff} จากเดือนก่อน)</span>} />
-            <Kpi icon={CheckCircle2} tone="bg-leaf-600" label="อนุมัติแล้ว" value={s.approved} sub={approvalRate === null ? 'ยังไม่มีคำขอที่ตัดสินแล้ว' : `อัตราอนุมัติ ${approvalRate}%`} />
-            <Kpi icon={Clock} tone="bg-amber-500" label="อยู่ระหว่างดำเนินการ" value={s.pending} sub={`ไม่อนุมัติ ${s.rejected} · ยกเลิก/หมดอายุ ${s.cancelled}`} />
-            <Kpi icon={Users} tone="bg-violet-600" label="บุคคลภายนอกที่อนุมัติ" value={b.visitors} sub={`อยู่ในพื้นที่ตอนนี้ ${s.insideNow} · คาดวันนี้ ${s.expectedToday}`} />
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium ring-1 ring-white/25">
+                <Radio className="h-3.5 w-3.5 animate-pulse text-emerald-300" /> อัปเดตอัตโนมัติ
+              </span>
+              {hasRole('HR') && (
+                <a href="#export" className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-brand-700 shadow hover:bg-blue-50">
+                  <Download className="h-4 w-4" /> ส่งออกข้อมูล
+                </a>
+              )}
+            </div>
           </div>
 
-          <div className="grid gap-4 sm:gap-5 xl:grid-cols-[1fr_380px]">
-            <Card title="จำนวนคำขอรายเดือน (12 เดือนล่าสุด)" icon={<BarChart3 className="h-5 w-5 text-brand-600" />}>
-              {!monthly.data ? <Spinner /> : (
-                <div className="h-72 sm:h-80">
-                  <ResponsiveContainer>
-                    <BarChart data={monthly.data.map((m) => ({ ...m, label: monthLabel(m.month) }))} margin={{ left: -20, right: 4 }}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                      <XAxis dataKey="label" fontSize={11} interval="preserveStartEnd" tickLine={false} />
-                      <YAxis allowDecimals={false} fontSize={11} tickLine={false} axisLine={false} />
-                      <Tooltip cursor={{ fill: '#f1f5f9' }} />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Bar dataKey="total" name="ทั้งหมด" fill="#93c5fd" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="approved" name="อนุมัติ" fill="#16a34a" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="rejected" name="ไม่อนุมัติ" fill="#ef4444" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
+          <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {gateStats.map((k) => (
+              <div key={k.label} className="rounded-2xl bg-white/10 p-4 ring-1 ring-white/15 backdrop-blur-sm">
+                <div className="flex items-center gap-2 text-xs font-medium text-blue-100 sm:text-sm">
+                  <k.icon className="h-4 w-4 shrink-0" /> <span className="truncate">{k.label}</span>
                 </div>
-              )}
-            </Card>
+                <div className="mt-2 text-4xl font-extrabold leading-none sm:text-5xl">{k.n ?? '–'}<span className="ml-1.5 text-sm font-medium text-blue-200">คน</span></div>
+              </div>
+            ))}
+          </div>
 
-            <Card title="ประเภทบุคคลภายนอก" icon={<PieIcon className="h-5 w-5 text-brand-600" />}>
+          {/* proportion of today's people */}
+          <div className="mt-5">
+            <div className="flex h-3 overflow-hidden rounded-full bg-white/15">
+              {g && gateTotal > 0 && gateStats.slice(0, 3).map((k) => (
+                <div key={k.label} className="h-full transition-all" style={{ width: `${((k.n ?? 0) / gateTotal) * 100}%`, backgroundColor: k.bar }} />
+              ))}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-blue-100">
+              {gateStats.slice(0, 3).map((k) => (
+                <span key={k.label} className="inline-flex items-center gap-1.5"><span className={cx('h-2.5 w-2.5 rounded-full', k.dot)} />{k.label} {gateTotal ? Math.round(((k.n ?? 0) / gateTotal) * 100) : 0}%</span>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {!s || !b ? <Spinner /> : (
+        <>
+          {/* ---------- request KPIs ---------- */}
+          <div className="grid grid-cols-1 gap-4 min-[520px]:grid-cols-2 xl:grid-cols-4">
+            <Kpi icon={FileText} label="คำขอทั้งหมด" value={s.total} unit="คำขอ" accent="bg-brand-500" tint="bg-brand-50 text-brand-600"
+              sub={<span className={cx('inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium', diff >= 0 ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-600')}>
+                {diff >= 0 ? <TrendingUp className="h-3.5 w-3.5" /> : <TrendingDown className="h-3.5 w-3.5" />} เดือนนี้ {s.thisMonth} ({diff >= 0 ? '+' : ''}{diff} จากเดือนก่อน)</span>} />
+            <Kpi icon={CheckCircle2} label="อนุมัติแล้ว" value={s.approved} unit="คำขอ" accent="bg-green-500" tint="bg-green-50 text-green-600"
+              sub={approvalRate === null ? 'ยังไม่มีคำขอที่ตัดสินแล้ว' : (
+                <div>
+                  <div className="mb-1 flex justify-between"><span>อัตราอนุมัติ</span><b className="text-green-700">{approvalRate}%</b></div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-green-500" style={{ width: `${approvalRate}%` }} /></div>
+                </div>
+              )} />
+            <Kpi icon={Clock} label="อยู่ระหว่างดำเนินการ" value={s.pending} unit="คำขอ" accent="bg-amber-400" tint="bg-amber-50 text-amber-600"
+              sub={`ไม่อนุมัติ ${s.rejected} · ยกเลิก/หมดอายุ ${s.cancelled}`} />
+            <Kpi icon={Users} label="บุคคลภายนอกที่อนุมัติ" value={b.visitors} unit="คน" accent="bg-violet-500" tint="bg-violet-50 text-violet-600"
+              sub={`อยู่ในพื้นที่ตอนนี้ ${s.insideNow} · คาดวันนี้ ${s.expectedToday}`} />
+          </div>
+
+          {/* ---------- trend + type ---------- */}
+          <div className="grid gap-4 sm:gap-5 xl:grid-cols-[1fr_380px]">
+            <Panel
+              title="จำนวนคำขอรายเดือน"
+              icon={BarChart3}
+              right={
+                <div className="flex gap-1 rounded-xl bg-slate-100 p-1 text-sm">
+                  {([6, 12] as const).map((n) => (
+                    <button key={n} onClick={() => setRange(n)} className={cx('rounded-lg px-3 py-1 font-medium transition', range === n ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-500 hover:text-slate-700')}>{n} เดือน</button>
+                  ))}
+                </div>
+              }
+            >
+              {!monthly.data ? <Spinner /> : (
+                <>
+                  <div className="mb-2 flex flex-wrap gap-4 text-xs text-slate-500">
+                    {[['ทั้งหมด', '#93c5fd'], ['อนุมัติ', '#16a34a'], ['ไม่อนุมัติ', '#ef4444']].map(([l, c]) => (
+                      <span key={l} className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: c }} />{l}</span>
+                    ))}
+                  </div>
+                  <div className="h-72 sm:h-80">
+                    <ResponsiveContainer>
+                      <BarChart data={chartData} margin={{ left: -22, right: 4, top: 8 }} barGap={4}>
+                        <defs>
+                          <linearGradient id="gTotal" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#60a5fa" /><stop offset="100%" stopColor="#bfdbfe" /></linearGradient>
+                          <linearGradient id="gOk" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#22c55e" /><stop offset="100%" stopColor="#15803d" /></linearGradient>
+                          <linearGradient id="gNo" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#f87171" /><stop offset="100%" stopColor="#dc2626" /></linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#e2e8f0" />
+                        <XAxis dataKey="label" fontSize={12} tickLine={false} axisLine={false} interval="preserveStartEnd" />
+                        <YAxis allowDecimals={false} fontSize={12} tickLine={false} axisLine={false} />
+                        <Tooltip cursor={{ fill: '#f1f5f9', radius: 8 }} content={<ChartTooltip />} />
+                        <Bar dataKey="total" name="ทั้งหมด" fill="url(#gTotal)" radius={[8, 8, 0, 0]} maxBarSize={28} />
+                        <Bar dataKey="approved" name="อนุมัติ" fill="url(#gOk)" radius={[8, 8, 0, 0]} maxBarSize={28} />
+                        <Bar dataKey="rejected" name="ไม่อนุมัติ" fill="url(#gNo)" radius={[8, 8, 0, 0]} maxBarSize={28} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </>
+              )}
+            </Panel>
+
+            <Panel title="ประเภทบุคคลภายนอก" icon={PieIcon} tone="bg-violet-50 text-violet-600">
               {!types.length ? <Empty>ยังไม่มีข้อมูล</Empty> : (
                 <>
                   <div className="relative h-52">
                     <ResponsiveContainer>
                       <PieChart>
-                        <Pie data={types} dataKey="count" nameKey="name" innerRadius={62} outerRadius={92} paddingAngle={2} stroke="none">
+                        <Pie data={types} dataKey="count" nameKey="name" innerRadius={64} outerRadius={94} paddingAngle={3} cornerRadius={6} stroke="none">
                           {types.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
                         </Pie>
-                        <Tooltip />
+                        <Tooltip content={<ChartTooltip />} />
                       </PieChart>
                     </ResponsiveContainer>
                     <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                      <span className="text-3xl font-bold text-navy-800">{typeTotal}</span>
+                      <span className="text-4xl font-extrabold text-navy-800">{typeTotal}</span>
                       <span className="text-xs text-slate-500">คำขอ</span>
                     </div>
                   </div>
-                  <ul className="mt-3 space-y-1.5 text-sm">
+                  <ul className="mt-4 space-y-2.5">
                     {types.map((t, i) => (
-                      <li key={t.name} className="flex items-center gap-2">
-                        <span className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: COLORS[i % COLORS.length] }} />
-                        <span className="min-w-0 flex-1 truncate text-slate-700">{t.name}</span>
-                        <span className="font-semibold text-navy-800">{t.count}</span>
-                        <span className="w-10 text-right text-xs text-slate-500">{Math.round((t.count / typeTotal) * 100)}%</span>
+                      <li key={t.name} className="text-sm">
+                        <div className="mb-1 flex items-center gap-2">
+                          <span className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: COLORS[i % COLORS.length] }} />
+                          <span className="min-w-0 flex-1 truncate text-slate-700">{t.name}</span>
+                          <b className="text-navy-800">{t.count}</b>
+                          <span className="w-10 text-right text-xs text-slate-500">{Math.round((t.count / typeTotal) * 100)}%</span>
+                        </div>
+                        <div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ width: `${(t.count / typeTotal) * 100}%`, backgroundColor: COLORS[i % COLORS.length] }} /></div>
                       </li>
                     ))}
                   </ul>
                 </>
               )}
-            </Card>
+            </Panel>
           </div>
 
-          <div className="grid gap-4 sm:gap-5 md:grid-cols-2 xl:grid-cols-3">
-            <Card title="สถานะคำขอ" icon={<FileText className="h-5 w-5 text-brand-600" />}>
+          {/* ---------- status / risk / decision ---------- */}
+          <div className="grid gap-4 sm:gap-5 lg:grid-cols-3">
+            <Panel title="สถานะคำขอ" icon={FileText}>
               {!b.byStatus.length ? <Empty>ยังไม่มีข้อมูล</Empty> : (
-                <ul className="space-y-3">
-                  {b.byStatus.map((x) => (
-                    <li key={x.status}>
-                      <div className="mb-1 flex justify-between text-sm">
-                        <span className="text-slate-700">{x.label}</span>
-                        <span className="font-semibold text-navy-800">{x.count}</span>
-                      </div>
-                      <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-                        <div className="h-full rounded-full" style={{ width: `${(x.count / b.requests) * 100}%`, backgroundColor: STATUS_COLOR[x.status] ?? '#64748b' }} />
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-
-            <Card title="ระดับความเสี่ยง (ผลประเมิน จป.)" icon={<ShieldAlert className="h-5 w-5 text-brand-600" />}>
-              {!riskTotal ? <Empty>ยังไม่มีผลการประเมิน</Empty> : (
                 <>
                   <div className="flex h-4 overflow-hidden rounded-full bg-slate-100">
-                    {b.byRisk.map((r) => <div key={r.level} style={{ width: `${(r.count / riskTotal) * 100}%`, backgroundColor: RISK[r.level].color }} />)}
+                    {b.byStatus.map((x) => <div key={x.status} title={`${x.label} ${x.count}`} style={{ width: `${(x.count / b.requests) * 100}%`, backgroundColor: STATUS_COLOR[x.status] ?? '#64748b' }} />)}
                   </div>
-                  <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-                    {b.byRisk.map((r) => (
-                      <div key={r.level} className="rounded-xl border border-slate-100 bg-slate-50 p-3">
-                        <div className="text-2xl font-bold" style={{ color: RISK[r.level].color }}>{r.count}</div>
-                        <div className="text-xs text-slate-500">เสี่ยง{RISK[r.level].label}</div>
-                      </div>
+                  <ul className="mt-4 space-y-2">
+                    {b.byStatus.map((x) => (
+                      <li key={x.status} className="flex items-center gap-2.5 text-sm">
+                        <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: STATUS_COLOR[x.status] ?? '#64748b' }} />
+                        <span className="min-w-0 flex-1 truncate text-slate-700">{x.label}</span>
+                        <b className="text-navy-800">{x.count}</b>
+                        <span className="w-10 text-right text-xs text-slate-400">{Math.round((x.count / b.requests) * 100)}%</span>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 </>
               )}
-              <div className="mt-4 flex items-center justify-between rounded-xl bg-brand-50 px-4 py-3 text-sm">
-                <span className="text-slate-600">เวลาอนุมัติเฉลี่ย (ส่งคำขอ → อนุมัติ)</span>
-                <span className="font-bold text-brand-700">{duration(b.avgApprovalHours)}</span>
+            </Panel>
+
+            <Panel title="ระดับความเสี่ยง (ผลประเมิน จป.)" icon={ShieldAlert} tone="bg-amber-50 text-amber-600">
+              {!riskTotal ? <Empty>ยังไม่มีผลการประเมิน</Empty> : (
+                <div className="grid grid-cols-3 gap-2.5 text-center">
+                  {b.byRisk.map((r) => (
+                    <div key={r.level} className={cx('rounded-2xl p-3 ring-1', RISK[r.level].bg)}>
+                      <div className="text-3xl font-extrabold" style={{ color: RISK[r.level].color }}>{r.count}</div>
+                      <div className="mt-0.5 text-xs font-medium text-slate-600">เสี่ยง{RISK[r.level].label}</div>
+                      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/80"><div className="h-full rounded-full" style={{ width: `${(r.count / riskTotal) * 100}%`, backgroundColor: RISK[r.level].color }} /></div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="mt-4 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-brand-50 to-white p-3.5 ring-1 ring-brand-100">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white"><Timer className="h-5 w-5" /></span>
+                <div className="min-w-0 flex-1 text-sm text-slate-600">เวลาอนุมัติเฉลี่ย<div className="text-xs text-slate-400">ส่งคำขอ → อนุมัติ</div></div>
+                <span className="text-xl font-extrabold text-brand-700">{duration(b.avgApprovalHours)}</span>
               </div>
-            </Card>
+            </Panel>
 
-            <Card title="ฝ่ายที่ได้รับคำขอมากที่สุด" icon={<Building2 className="h-5 w-5 text-brand-600" />} className="md:col-span-2 xl:col-span-1">
-              <RankBars rows={b.byDepartment.slice(0, 6)} color="#7c3aed" />
-            </Card>
-
-            <Card title="พื้นที่ที่ขอเข้าบ่อย" icon={<MapPin className="h-5 w-5 text-brand-600" />}>
-              <RankBars rows={b.byArea} color="#0891b2" />
-            </Card>
-
-            <Card title="บริษัท / หน่วยงานที่ขอบ่อย" icon={<Building2 className="h-5 w-5 text-brand-600" />}>
-              <RankBars rows={b.topOrgs} color="#16a34a" />
-            </Card>
-
-            <Card title="ผลการตัดสิน" icon={<XCircle className="h-5 w-5 text-brand-600" />}>
+            <Panel title="ผลการตัดสิน" icon={Award} tone="bg-green-50 text-green-600">
               {!decided ? <Empty>ยังไม่มีคำขอที่ตัดสินแล้ว</Empty> : (
-                <div className="flex items-center gap-4">
-                  <div
-                    className="flex h-28 w-28 shrink-0 items-center justify-center rounded-full"
-                    style={{ background: `conic-gradient(#16a34a ${approvalRate! * 3.6}deg, #ef4444 0)` }}
-                  >
-                    <div className="flex h-20 w-20 flex-col items-center justify-center rounded-full bg-white">
-                      <span className="text-xl font-bold text-navy-800">{approvalRate}%</span>
-                      <span className="text-[10px] text-slate-500">อนุมัติ</span>
+                <div className="flex flex-col items-center gap-4 sm:flex-row lg:flex-col xl:flex-row">
+                  <div className="flex h-36 w-36 shrink-0 items-center justify-center rounded-full" style={{ background: `conic-gradient(#16a34a ${approvalRate! * 3.6}deg, #ef4444 0)` }}>
+                    <div className="flex h-[6.5rem] w-[6.5rem] flex-col items-center justify-center rounded-full bg-white shadow-inner">
+                      <span className="text-3xl font-extrabold text-navy-800">{approvalRate}%</span>
+                      <span className="text-xs text-slate-500">อนุมัติ</span>
                     </div>
                   </div>
-                  <ul className="space-y-1.5 text-sm">
-                    <li className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm bg-leaf-600" />อนุมัติ <b>{s.approved}</b></li>
-                    <li className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm bg-red-500" />ไม่อนุมัติ <b>{s.rejected}</b></li>
+                  <ul className="w-full space-y-2 text-sm">
+                    <li className="flex items-center gap-2 rounded-xl bg-green-50 px-3 py-2"><CheckCircle2 className="h-4 w-4 text-green-600" /><span className="flex-1">อนุมัติ</span><b>{s.approved}</b></li>
+                    <li className="flex items-center gap-2 rounded-xl bg-red-50 px-3 py-2"><XCircle className="h-4 w-4 text-red-500" /><span className="flex-1">ไม่อนุมัติ</span><b>{s.rejected}</b></li>
                   </ul>
                 </div>
               )}
-            </Card>
+            </Panel>
+          </div>
+
+          {/* ---------- rankings ---------- */}
+          <div className="grid gap-4 sm:gap-5 lg:grid-cols-3">
+            <Panel title="ฝ่ายที่ได้รับคำขอมากที่สุด" icon={Building2} tone="bg-violet-50 text-violet-600"><RankBars rows={b.byDepartment.slice(0, 5)} color="#7c3aed" /></Panel>
+            <Panel title="พื้นที่ที่ขอเข้าบ่อย" icon={MapPin} tone="bg-cyan-50 text-cyan-600"><RankBars rows={b.byArea.slice(0, 5)} color="#0891b2" /></Panel>
+            <Panel title="บริษัท / หน่วยงานที่ขอบ่อย" icon={Building2} tone="bg-green-50 text-green-600"><RankBars rows={b.topOrgs} color="#16a34a" /></Panel>
           </div>
 
           {hasRole('HR') && (
             <div id="export">
-              <Card title="ส่งออกข้อมูล (Excel)" icon={<Download className="h-5 w-5 text-brand-600" />}>
+              <Panel title="ส่งออกข้อมูล (Excel)" icon={Download} tone="bg-emerald-50 text-emerald-600">
                 <div className="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
                   <label className="block text-sm font-medium text-slate-700">วันที่เข้าพื้นที่ ตั้งแต่<input type="date" className="input mt-1.5" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
                   <label className="block text-sm font-medium text-slate-700">ถึง<input type="date" className="input mt-1.5" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-                  <a href={exportUrl} className="inline-flex items-center justify-center gap-2 rounded-lg bg-leaf-600 px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-green-800">
-                    <Download className="h-4 w-4" /> ดาวน์โหลด
+                  <a href={exportUrl} className="inline-flex items-center justify-center gap-2 rounded-xl bg-leaf-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-green-800">
+                    <Download className="h-4 w-4" /> ดาวน์โหลด Excel
                   </a>
                 </div>
                 <p className="mt-3 text-xs text-slate-500">ไฟล์ Excel (.xlsx) จัดรูปแบบพร้อมใช้งาน มีตัวกรองในหัวตาราง — เว้นวันที่ว่างไว้เพื่อดึงทั้งหมด</p>
-              </Card>
+              </Panel>
             </div>
           )}
-        </div>
+        </>
       )}
-    </>
+    </div>
   );
 }
