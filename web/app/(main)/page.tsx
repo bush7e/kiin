@@ -23,12 +23,13 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { RequestTable } from '@/components/RequestTable';
 import { NewsIcon, NewsModal, type NewsItem } from '@/components/news';
 import { Card, cx, Spinner } from '@/components/ui';
 import { useApi } from '@/lib/api';
-import { useAuth } from '@/lib/auth';
+import { isGuardOnly, useAuth } from '@/lib/auth';
 import { fmtDate } from '@/lib/format';
 import type { RequestSummary } from '@/lib/types';
 
@@ -57,6 +58,11 @@ const STEPS = [
 
 export default function HomePage() {
   const { user, hasRole, tasks } = useAuth();
+  const router = useRouter();
+  const guardOnly = isGuardOnly(user.roles);
+  useEffect(() => {
+    if (guardOnly) router.replace('/gate');
+  }, [guardOnly, router]);
   const summary = useApi<Summary>('/dashboard/summary');
   const recent = useApi<RequestSummary[]>('/dashboard/recent');
   const news = useApi<NewsItem[]>('/news');
@@ -75,6 +81,8 @@ export default function HomePage() {
     { href: '/reports', label: 'รายงาน', icon: BarChart3, color: 'bg-pink-50 text-pink-700', show: hasRole('HR', 'SAFETY', 'APPROVER') },
     { href: '/documents', label: 'แบบฟอร์มเอกสาร', icon: BookOpen, color: 'bg-sky-50 text-sky-700', show: true },
   ];
+
+  if (guardOnly) return <Spinner />;
 
   return (
     <div className="grid gap-5 xl:grid-cols-[1fr_300px]">

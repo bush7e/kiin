@@ -50,6 +50,10 @@ export function AuthProvider({ children, fallback }: { children: ReactNode; fall
   );
 }
 
+/** A security guard with no other duties: the gate page is their home page. */
+export const isGuardOnly = (roles: RoleCode[]) =>
+  roles.includes('SECURITY') && !roles.some((r) => ['SAFETY', 'APPROVER', 'HR', 'ADMIN'].includes(r));
+
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider');

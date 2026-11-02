@@ -21,7 +21,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '@/lib/api';
-import { AuthProvider, useAuth, type Tasks } from '@/lib/auth';
+import { AuthProvider, isGuardOnly, useAuth, type Tasks } from '@/lib/auth';
 import { fmtDateTime, ROLE_LABEL } from '@/lib/format';
 import type { RoleCode } from '@/lib/types';
 import { Brand } from './Brand';
@@ -60,7 +60,10 @@ function Shell({ children }: { children: ReactNode }) {
   const { hasRole, tasks } = useAuth();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  const items = MENU.filter((m) => !m.roles || hasRole(...m.roles));
+  const { user } = useAuth();
+  const guardOnly = isGuardOnly(user.roles);
+  // A guard-only account lands on the gate page, so the general home page is left out of their menu.
+  const items = MENU.filter((m) => (!m.roles || hasRole(...m.roles)) && !(guardOnly && m.href === '/'));
   // Longest matching prefix wins so /requests/new doesn't also light up /requests.
   const active = items
     .filter((m) => (m.href === '/' ? pathname === '/' : pathname === m.href || pathname.startsWith(m.href + '/')))
@@ -131,7 +134,7 @@ function Header({ onMenu }: { onMenu: () => void }) {
       <button onClick={onMenu} className="rounded p-2.5 text-slate-600 hover:bg-slate-100 lg:hidden" aria-label="เมนู">
         <Menu className="h-5 w-5" />
       </button>
-      <Link href="/" className="shrink-0">
+      <Link href={isGuardOnly(user.roles) ? '/gate' : '/'} className="shrink-0">
         <Brand />
       </Link>
       <div className="min-w-0 flex-1 truncate text-sm font-bold leading-tight text-brand-700 sm:hidden">ขออนุญาตเข้าพื้นที่</div>
