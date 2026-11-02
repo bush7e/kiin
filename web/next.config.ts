@@ -3,6 +3,8 @@ import type { NextConfig } from 'next';
 const API_URL = process.env.API_URL ?? 'http://localhost:4000';
 
 const nextConfig: NextConfig = {
+  // Lets a phone on the office network open the dev server (see scripts/https-proxy.mjs for camera access).
+  allowedDevOrigins: ['192.168.22.24'],
   // Browser talks only to Next; /api is proxied so the auth cookie stays same-origin.
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${API_URL}/api/:path*` }];

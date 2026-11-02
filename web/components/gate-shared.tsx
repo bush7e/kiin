@@ -70,7 +70,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, onDone }: {
   canRecord: boolean;
   gate: GateKind | null;
   method: 'QR' | 'MANUAL';
-  onDone: () => void;
+  onDone: (message?: string) => void;
 }) {
   const allowed = !r.denyReason;
   const scanned = r.visitors.find((v) => v.id === highlight);
@@ -167,10 +167,10 @@ export function GateDetail({ r, highlight, canRecord, gate, method, onDone }: {
             <td className="px-3 py-2.5">{v.vehiclePlate ? <span className="flex items-center gap-1"><Car className="h-4 w-4 text-slate-400" />{v.vehiclePlate}</span> : '-'}</td>
             <td className="px-3 py-2.5">{v.gateStatus === 'INSIDE' && v.inFactory ? <span className="font-medium text-violet-600">อยู่ในโซนโรงงาน</span> : { NOT_ARRIVED: 'ยังไม่เข้า', INSIDE: <span className="font-medium text-blue-600">อยู่ในพื้นที่ (โซนออฟฟิศ)</span>, LEFT: <span className="text-green-600">ออกแล้ว</span> }[v.gateStatus]}</td>
             <td className="px-3 py-2.5 text-right">
-              {canRecord && gate === 'ENTRANCE' && allowed && v.gateStatus !== 'INSIDE' && <GateButton visitorId={v.id} direction="in" gate={gate} method={v.id === highlight ? method : 'MANUAL'} plate={v.vehiclePlate} onDone={onDone} />}
-              {canRecord && gate === 'ENTRANCE' && v.gateStatus === 'INSIDE' && <GateButton visitorId={v.id} direction="out" gate={gate} method={v.id === highlight ? method : 'MANUAL'} onDone={onDone} />}
-              {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus === 'INSIDE' && !v.inFactory && <GateButton visitorId={v.id} direction="in" gate={gate} method={v.id === highlight ? method : 'MANUAL'} plate={v.vehiclePlate} onDone={onDone} />}
-              {canRecord && gate === 'FACTORY' && v.inFactory && <GateButton visitorId={v.id} direction="out" gate={gate} method={v.id === highlight ? method : 'MANUAL'} onDone={onDone} />}
+              {canRecord && gate === 'ENTRANCE' && allowed && v.gateStatus !== 'INSIDE' && <GateButton visitorId={v.id} direction="in" gate={gate} method={v.id === highlight ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} onDone={onDone} />}
+              {canRecord && gate === 'ENTRANCE' && v.gateStatus === 'INSIDE' && <GateButton visitorId={v.id} direction="out" gate={gate} method={v.id === highlight ? method : 'MANUAL'} who={v.fullName} onDone={onDone} />}
+              {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus === 'INSIDE' && !v.inFactory && <GateButton visitorId={v.id} direction="in" gate={gate} method={v.id === highlight ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} onDone={onDone} />}
+              {canRecord && gate === 'FACTORY' && v.inFactory && <GateButton visitorId={v.id} direction="out" gate={gate} method={v.id === highlight ? method : 'MANUAL'} who={v.fullName} onDone={onDone} />}
               {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus !== 'INSIDE' && <span className="text-xs font-medium text-amber-700">ต้องผ่านป้อม 1 ก่อน</span>}
               {canRecord && !gate && <span className="text-xs font-medium text-amber-700">เลือกป้อมก่อน</span>}
             </td>
@@ -181,13 +181,15 @@ export function GateDetail({ r, highlight, canRecord, gate, method, onDone }: {
   );
 }
 
-export function GateButton({ visitorId, direction, gate, method, plate, onDone }: {
+export function GateButton({ visitorId, direction, gate, method, plate, who, onDone }: {
   visitorId: number;
   direction: 'in' | 'out';
   gate: GateKind | null;
   method: 'QR' | 'MANUAL';
   plate?: string | null;
-  onDone: () => void;
+  /** visitor's name, used in the confirmation message */
+  who?: string;
+  onDone: (message?: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   return (
@@ -205,7 +207,9 @@ export function GateButton({ visitorId, direction, gate, method, plate, onDone }
         setBusy(true);
         try {
           await api(`/gate/visitors/${visitorId}/${direction}`, { body: { method, gate: gate ?? undefined, vehiclePlateChecked } });
-          onDone();
+          const time = new Intl.DateTimeFormat('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }).format(new Date());
+          const verb = gate === 'FACTORY' ? (direction === 'in' ? 'บันทึกเข้าโซนโรงงาน' : 'บันทึกออกจากโซนโรงงาน') : direction === 'in' ? 'บันทึกเข้า' : 'บันทึกออก';
+          onDone(`${verb}เรียบร้อย${who ? ' · ' + who : ''} · ${time} น.`);
         } catch (e) {
           alert((e as Error).message);
         } finally {

@@ -52,6 +52,12 @@ export function GuardConsole() {
   const [message, setMessage] = useState<string | null>(null);
   const [selected, setSelected] = useState<{ request: GateRequest; highlight?: number } | null>(null);
   const [now, setNow] = useState(() => new Date());
+  const [flash, setFlash] = useState<{ text: string; id: number } | null>(null);
+  useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(null), 5000);
+    return () => clearTimeout(t);
+  }, [flash]);
 
   const reloadToday = today.reload;
   const reloadInside = inside.reload;
@@ -94,7 +100,8 @@ export function GuardConsole() {
     }
   }
 
-  async function refreshAll() {
+  async function refreshAll(message?: string) {
+    if (message) setFlash({ text: message, id: Date.now() });
     void today.reload();
     void inside.reload();
     void logs.reload();
@@ -209,7 +216,7 @@ export function GuardConsole() {
                             <td className="px-2.5 py-3 text-right">
                               {blocked
                                 ? <span className="inline-block rounded-lg bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 ring-1 ring-inset ring-red-200">ไม่ได้รับอนุญาตเข้าโรงงาน</span>
-                                : gate && <GateButton visitorId={r.visitor.id} direction="in" gate={gate} method="MANUAL" plate={r.visitor.vehiclePlate} onDone={refreshAll} />}
+                                : gate && <GateButton visitorId={r.visitor.id} direction="in" gate={gate} method="MANUAL" plate={r.visitor.vehiclePlate} who={r.visitor.fullName} onDone={refreshAll} />}
                             </td>
                           </tr>
                         );
@@ -240,7 +247,7 @@ export function GuardConsole() {
                             <td className="px-2.5 py-3">{v.vehiclePlate ?? '-'}</td>
                             <td className="whitespace-nowrap px-2.5 py-3">{fmtTime(v.enteredAt)}<div className="text-xs text-slate-500">ออก {v.request.timeTo}</div></td>
                             <td className="px-2.5 py-3 text-right">
-                              {gate && (gate === 'ENTRANCE' || v.inFactory) && <GateButton visitorId={v.id} direction="out" gate={gate} method="MANUAL" onDone={refreshAll} />}
+                              {gate && (gate === 'ENTRANCE' || v.inFactory) && <GateButton visitorId={v.id} direction="out" gate={gate} method="MANUAL" who={v.fullName} onDone={refreshAll} />}
                             </td>
                           </tr>
                         );
@@ -341,6 +348,13 @@ export function GuardConsole() {
           </section>
         </div>
       </div>
+
+      {flash && (
+        <div key={flash.id} className="no-print pointer-events-none fixed inset-x-3 top-20 z-[70] mx-auto flex max-w-md animate-[toastIn_.25s_ease-out] items-center gap-3 rounded-2xl bg-green-600 px-4 py-3 text-white shadow-2xl">
+          <CheckCircle2 className="h-7 w-7 shrink-0" />
+          <div className="text-sm font-semibold">{flash.text}</div>
+        </div>
+      )}
 
       <Modal open={scanOpen} title="สแกน QR Code บัตรผ่าน" onClose={() => setScanOpen(false)}>
         {scanOpen && <QrScanner onScan={lookup} />}
