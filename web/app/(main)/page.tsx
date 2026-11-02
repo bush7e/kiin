@@ -18,6 +18,7 @@ import {
   Users,
   XCircle,
   BadgeCheck,
+  Bell,
   BookOpen,
   type LucideIcon,
 } from 'lucide-react';
@@ -55,7 +56,7 @@ const STEPS = [
 
 
 export default function HomePage() {
-  const { user, hasRole } = useAuth();
+  const { user, hasRole, tasks } = useAuth();
   const summary = useApi<Summary>('/dashboard/summary');
   const recent = useApi<RequestSummary[]>('/dashboard/recent');
   const news = useApi<NewsItem[]>('/news');
@@ -93,6 +94,33 @@ export default function HomePage() {
             “ปลอดภัย ร่วมสร้างอนาคตที่ยั่งยืน”
           </p>
         </div>
+
+        {(() => {
+          const waiting = [
+            { href: '/tasks/assess', label: 'คำขอรอประเมินความเสี่ยง', n: hasRole('SAFETY') ? tasks.assess : 0, icon: ShieldCheck },
+            { href: '/tasks/hr', label: 'คำขอรอผู้จัดการฝ่าย HR อนุมัติ', n: hasRole('HR') ? tasks.hr : 0, icon: ClipboardCheck },
+            { href: '/tasks/approve', label: 'คำขอรอคุณอนุมัติเข้าพื้นที่', n: hasRole('APPROVER') ? tasks.approve : 0, icon: BadgeCheck },
+            { href: '/requests', label: 'คำขอที่ถูกส่งกลับให้แก้ไข', n: tasks.returned, icon: FilePlus2 },
+          ].filter((t) => t.n > 0);
+          if (!waiting.length) return null;
+          return (
+            <div className="rounded-xl border border-amber-300 bg-gradient-to-r from-amber-50 to-white p-4 shadow-sm">
+              <div className="mb-3 flex items-center gap-2 font-semibold text-amber-900">
+                <Bell className="h-5 w-5 text-amber-600" /> มีงานรอดำเนินการ {waiting.reduce((n, t) => n + t.n, 0)} รายการ
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {waiting.map((t) => (
+                  <Link key={t.href} href={t.href} className="flex items-center gap-3 rounded-lg bg-white px-3 py-2.5 text-sm ring-1 ring-amber-200 transition hover:bg-amber-50">
+                    <t.icon className="h-5 w-5 shrink-0 text-amber-600" />
+                    <span className="min-w-0 flex-1 text-slate-700">{t.label}</span>
+                    <span className="rounded-full bg-red-500 px-2.5 py-0.5 text-sm font-bold text-white">{t.n}</span>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                  </Link>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
         {!s ? (
           <Spinner />

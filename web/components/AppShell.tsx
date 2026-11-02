@@ -181,11 +181,34 @@ function Notifications() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<{ items: Notification[]; unread: number }>({ items: [], unread: 0 });
+  const [toasts, setToasts] = useState<Notification[]>([]);
+  const seen = useRef<Set<number> | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
   const pathname = usePathname();
   const { refreshTasks } = useAuth();
-  const load = () => api<typeof data>('/notifications').then(setData).catch(() => undefined);
+  const load = () =>
+    api<typeof data>('/notifications')
+      .then((d) => {
+        // Pop up anything that arrived since the last check (not the backlog on first load).
+        if (seen.current) {
+          const fresh = d.items.filter((n) => !n.isRead && !seen.current!.has(n.id));
+          if (fresh.length) {
+            setToasts((t) => [...fresh.slice(0, 3), ...t].slice(0, 4));
+            refreshTasks();
+            fresh.forEach((n) => setTimeout(() => setToasts((t) => t.filter((x) => x.id !== n.id)), 12_000));
+          }
+        }
+        seen.current = new Set(d.items.map((n) => n.id));
+        setData(d);
+      })
+      .catch(() => undefined);
+
+  // Unread count in the browser tab title, e.g. "(2) ระบบขออนุญาต…".
+  useEffect(() => {
+    const base = document.title.replace(/^\(\d+\) /, '');
+    document.title = data.unread > 0 ? `(${data.unread}) ${base}` : base;
+  }, [data.unread, pathname]);
 
   // Refresh the bell and sidebar badges on every page change, not just on the timer.
   useEffect(() => {
@@ -194,7 +217,7 @@ function Notifications() {
   }, [pathname, refreshTasks]);
 
   useEffect(() => {
-    const t = setInterval(load, 30_000);
+    const t = setInterval(load, 15_000);
     const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
     document.addEventListener('mousedown', close);
     return () => {
@@ -212,6 +235,25 @@ function Notifications() {
 
   return (
     <div className="sm:relative" ref={ref}>
+      <div className="no-print pointer-events-none fixed right-3 top-[4.5rem] z-[60] w-[calc(100vw-1.5rem)] max-w-sm space-y-2">
+        {toasts.map((n) => (
+          <button
+            key={n.id}
+            onClick={() => { setToasts((t) => t.filter((x) => x.id !== n.id)); void openItem(n); }}
+            className="pointer-events-auto block w-full animate-[toastIn_.25s_ease-out] rounded-xl border border-brand-200 bg-white p-3 text-left shadow-xl ring-1 ring-brand-100"
+          >
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white"><Bell className="h-4 w-4" /></span>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-navy-800">{n.title}</div>
+                {n.message && <div className="line-clamp-2 text-xs text-slate-500">{n.message}</div>}
+                <div className="mt-1 text-xs font-medium text-brand-600">กดเพื่อเปิดดู</div>
+              </div>
+              <span role="button" aria-label="ปิด" onClick={(e) => { e.stopPropagation(); setToasts((t) => t.filter((x) => x.id !== n.id)); }} className="rounded p-1 text-slate-400 hover:bg-slate-100">✕</span>
+            </div>
+          </button>
+        ))}
+      </div>
       <button onClick={() => setOpen((o) => !o)} className="relative rounded-full p-2 text-brand-600 hover:bg-slate-100" aria-label="การแจ้งเตือน">
         <Bell className="h-6 w-6" />
         {data.unread > 0 && (
