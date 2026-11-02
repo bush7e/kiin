@@ -147,15 +147,17 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-4">
-        <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-brand-600 text-white shadow">
+      <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-navy-900 via-navy-800 to-brand-600 text-white shadow-xl shadow-brand-600/20 flex flex-wrap items-center gap-4 p-5 sm:p-6">
+        <div className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/10" />
+        <div className="absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-white/5" />
+        <div className="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-white/15 text-white ring-1 ring-white/30">
           <ShieldCheck className="h-8 w-8" />
         </div>
-        <div className="flex-1">
-          <h1 className="text-2xl font-bold text-navy-800">ประเมินความเสี่ยงก่อนอนุญาตเข้าพื้นที่</h1>
-          <p className="text-sm text-slate-500">หน่วยงานความปลอดภัยและอาชีวอนามัย (จป.)</p>
+        <div className="relative flex-1">
+          <h1 className="text-2xl font-extrabold sm:text-3xl">ประเมินความเสี่ยงก่อนอนุญาตเข้าพื้นที่</h1>
+          <p className="mt-1 text-sm text-blue-100">หน่วยงานความปลอดภัยและอาชีวอนามัย (จป.)</p>
         </div>
-        <div className="hidden rounded-xl border border-green-200 bg-green-50 px-5 py-3 text-sm font-medium text-green-800 lg:block">
+        <div className="relative hidden rounded-2xl border border-green-200 bg-green-50 px-5 py-3 text-sm font-medium text-green-800 lg:block">
           <span className="mr-1 text-2xl leading-none text-green-600">“</span>
           ประเมินความเสี่ยงอย่างรอบด้าน เพื่อความปลอดภัยของทุกคน”
         </div>

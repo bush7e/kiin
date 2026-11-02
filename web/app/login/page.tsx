@@ -56,8 +56,8 @@ function LoginForm() {
 export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-navy-900 via-navy-800 to-brand-700 p-4">
-      <div className="grid w-full max-w-4xl overflow-hidden rounded-2xl bg-white shadow-2xl md:grid-cols-2">
-        <div className="hidden flex-col justify-between bg-gradient-to-br from-brand-600 to-navy-800 p-10 text-white md:flex">
+      <div className="grid w-full max-w-4xl overflow-hidden rounded-[2rem] bg-white shadow-2xl md:grid-cols-2">
+        <div className="hidden flex-col justify-between bg-gradient-to-br from-navy-900 via-navy-800 to-brand-600 p-10 text-white md:flex">
           <div>
             <ShieldCheck className="h-12 w-12 opacity-90" />
             <h2 className="mt-6 text-2xl font-bold leading-snug">ระบบขออนุญาตให้บุคคลภายนอก<br />เข้าพื้นที่ในเขตโรงงาน</h2>

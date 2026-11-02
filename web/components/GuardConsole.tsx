@@ -17,7 +17,7 @@ const thaiNow = (d: Date) =>
 
 function Kpi({ icon, label, value, tone }: { icon: ReactNode; label: string; value: number | string; tone: string }) {
   return (
-    <div className={cx('flex items-center gap-3 rounded-2xl p-4 shadow-sm ring-1', tone)}>
+    <div className={cx('flex items-center gap-3 rounded-3xl p-4 shadow-sm ring-1', tone)}>
       <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/80 shadow-sm">{icon}</span>
       <div className="min-w-0">
         <div className="truncate text-xs font-medium text-slate-600">{label}</div>
@@ -127,7 +127,7 @@ export function GuardConsole() {
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* header strip */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-navy-800 via-brand-700 to-brand-600 p-4 text-white shadow-lg sm:p-5">
+      <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-navy-900 via-navy-800 to-brand-600 p-5 text-white shadow-xl shadow-brand-600/20 sm:p-7">
         <div className="absolute -right-10 -top-12 h-40 w-40 rounded-full bg-white/10" />
         <div className="absolute -bottom-16 right-32 h-36 w-36 rounded-full bg-white/10" />
         <div className="relative flex flex-wrap items-center gap-4">
@@ -175,7 +175,7 @@ export function GuardConsole() {
 
       <div className="grid gap-4 sm:gap-5 xl:grid-cols-[1fr_340px]">
         {/* main table */}
-        <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <section className="min-w-0 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
           <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-3 sm:p-4">
             <div className="flex gap-1 rounded-xl bg-slate-100 p-1 text-sm">
               {tabs.map((t) => (
@@ -285,7 +285,7 @@ export function GuardConsole() {
 
         {/* right column */}
         <div className="space-y-4 sm:space-y-5">
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm">
             <h2 className="mb-3 flex items-center gap-2 font-semibold text-navy-800"><QrCode className="h-5 w-5 text-brand-600" /> สแกน QR Code / บัตรผ่าน</h2>
             <button onClick={() => setScanOpen(true)} className="group relative mx-auto flex h-44 w-full max-w-64 flex-col items-center justify-center gap-2 rounded-2xl bg-brand-50/60 transition hover:bg-brand-50">
               {['left-2 top-2 border-l-4 border-t-4 rounded-tl-xl', 'right-2 top-2 border-r-4 border-t-4 rounded-tr-xl', 'bottom-2 left-2 border-b-4 border-l-4 rounded-bl-xl', 'bottom-2 right-2 border-b-4 border-r-4 rounded-br-xl'].map((c) => (
@@ -302,7 +302,7 @@ export function GuardConsole() {
             </form>
           </section>
 
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm">
             <h2 className="mb-3 flex items-center gap-2 font-semibold text-navy-800"><Car className="h-5 w-5 text-brand-600" /> ตรวจสอบทะเบียนรถ</h2>
             <input className="input" placeholder="พิมพ์ทะเบียนรถ เช่น กข 1234" value={plateQ} onChange={(e) => setPlateQ(e.target.value)} />
             {plateQ.trim() && (
@@ -321,7 +321,7 @@ export function GuardConsole() {
             )}
           </section>
 
-          <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <section className="rounded-3xl border border-slate-200/80 bg-white shadow-sm">
             <h2 className="flex items-center gap-2 border-b border-slate-100 px-4 py-3 font-semibold text-navy-800"><LogOut className="h-5 w-5 text-brand-600" /> รายการเข้า - ออก ล่าสุด</h2>
             {!(logs.data ?? []).length ? <Empty>ยังไม่มีการบันทึกวันนี้</Empty> : (
               <ul className="divide-y divide-slate-100">
@@ -336,7 +336,7 @@ export function GuardConsole() {
             )}
           </section>
 
-          <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+          <section className="rounded-3xl border border-amber-200 bg-amber-50 p-5">
             <h2 className="mb-2 flex items-center gap-2 font-semibold text-amber-900"><AlertTriangle className="h-5 w-5 text-amber-600" /> ข้อควรระวังสำหรับ รปภ.</h2>
             <ol className="list-inside list-decimal space-y-1 text-sm text-amber-900">
               <li>ตรวจชื่อผู้ถือบัตรและทะเบียนรถให้ตรงกับที่ขออนุญาต</li>

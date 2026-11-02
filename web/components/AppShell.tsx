@@ -94,7 +94,7 @@ function Shell({ children }: { children: ReactNode }) {
                   key={m.href}
                   href={m.href}
                   className={cx(
-                    'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition',
+                    'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition',
                     active === m.href ? 'bg-brand-600 text-white shadow' : 'text-blue-100 hover:bg-white/10',
                   )}
                 >

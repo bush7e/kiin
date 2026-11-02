@@ -29,7 +29,7 @@ export function Button({ variant = 'primary', loading, size = 'md', className, c
       {...rest}
       disabled={disabled || loading}
       className={cx(
-        'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium transition disabled:cursor-not-allowed disabled:opacity-60',
+        'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl font-medium transition disabled:cursor-not-allowed disabled:opacity-60',
         size === 'sm' ? 'px-3 py-2 text-sm sm:py-1.5' : 'px-4 py-2.5 text-sm sm:py-2',
         VARIANTS[variant],
         className,
@@ -58,7 +58,7 @@ export function LinkButton({
     <Link
       href={href}
       className={cx(
-        'inline-flex items-center justify-center gap-2 rounded-lg font-medium transition',
+        'inline-flex items-center justify-center gap-2 rounded-xl font-medium transition',
         size === 'sm' ? 'px-3 py-2 text-sm sm:py-1.5' : 'px-4 py-2.5 text-sm sm:py-2',
         VARIANTS[variant],
         className,
@@ -77,30 +77,34 @@ export function Card({ title, icon, actions, className, children }: {
   children: ReactNode;
 }) {
   return (
-    <section className={cx('rounded-2xl border border-slate-200 bg-white shadow-sm', className)}>
+    <section className={cx('rounded-3xl border border-slate-200/80 bg-white shadow-sm', className)}>
       {(title || actions) && (
-        <header className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/60 px-4 py-3 sm:px-5">
+        <header className="flex items-center justify-between gap-3 rounded-t-3xl border-b border-slate-100 bg-gradient-to-r from-brand-50/70 to-white px-4 py-3.5 sm:px-6">
           <h2 className="flex items-center gap-2 font-semibold text-navy-800">
-            {icon}
+            {icon && <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 [&>svg]:h-5 [&>svg]:w-5">{icon}</span>}
             {title}
           </h2>
           {actions}
         </header>
       )}
-      <div className="p-4 sm:p-5">{children}</div>
+      <div className="p-4 sm:p-6">{children}</div>
     </section>
   );
 }
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
-    <div className="mb-4 flex flex-wrap items-end justify-between gap-3 sm:mb-5">
-      <div className="min-w-0">
-        <h1 className="text-xl font-bold text-navy-800 sm:text-2xl">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
+    <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-navy-900 via-navy-800 to-brand-600 text-white shadow-xl shadow-brand-600/20 mb-5 p-5 sm:mb-6 sm:p-7">
+      <div className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/10" />
+      <div className="absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-white/5" />
+      <div className="relative flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-extrabold sm:text-3xl">{title}</h1>
+          {subtitle && <p className="mt-1 text-sm text-blue-100">{subtitle}</p>}
+        </div>
+        {actions && <div className="flex flex-wrap gap-2 [&_.bg-brand-600]:bg-white [&_.bg-brand-600]:text-brand-700 [&_.bg-brand-600]:hover:bg-blue-50">{actions}</div>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
-    </div>
+    </section>
   );
 }
 
@@ -146,7 +150,7 @@ export function Alert({ kind = 'error', children }: { kind?: 'error' | 'info' | 
     success: 'border-green-200 bg-green-50 text-green-700',
     warning: 'border-amber-200 bg-amber-50 text-amber-800',
   }[kind];
-  return <div className={cx('rounded-lg border px-4 py-3 text-sm', style)}>{children}</div>;
+  return <div className={cx('rounded-xl border px-4 py-3 text-sm', style)}>{children}</div>;
 }
 
 export function Spinner({ label = 'กำลังโหลด...' }: { label?: string }) {
@@ -172,7 +176,7 @@ export function Modal({ open, title, onClose, children, wide }: {
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onClick={onClose}>
       <div
-        className={cx('max-h-[92vh] w-full overflow-y-auto rounded-t-2xl bg-white shadow-xl sm:max-h-[90vh] sm:rounded-xl', wide ? 'max-w-3xl' : 'max-w-lg')}
+        className={cx('max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-white shadow-2xl sm:max-h-[90vh] sm:rounded-3xl', wide ? 'max-w-3xl' : 'max-w-lg')}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="sticky top-0 flex items-center justify-between border-b bg-white px-4 py-3 sm:px-5">

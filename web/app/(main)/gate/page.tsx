@@ -72,7 +72,7 @@ function GeneralGate() {
               <b className="text-brand-700">{GATE_NAME[assigned]}</b>
             </div>
           ) : canRecord ? (
-            <label className="flex items-center gap-2 text-sm text-slate-600">
+            <label className="flex items-center gap-2 text-sm text-blue-100">
               ป้อมที่ประจำ
               <select className={cx('input w-52', !gate && 'border-amber-400 ring-2 ring-amber-100')} value={gate ?? ''} onChange={(e) => {
                 const v = (e.target.value || null) as GateKind | null;

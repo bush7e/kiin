@@ -87,18 +87,20 @@ export default function HomePage() {
   return (
     <div className="grid gap-5 xl:grid-cols-[1fr_300px]">
       <div className="min-w-0 space-y-5">
-        <div className="relative overflow-hidden rounded-xl bg-gradient-to-r from-white via-blue-50 to-sky-200 p-6 shadow-sm ring-1 ring-slate-200">
+        <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-navy-900 via-navy-800 to-brand-600 text-white shadow-xl shadow-brand-600/20 p-6 sm:p-7">
+          <div className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/10" />
+        <div className="absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-white/5" />
           <div className="relative z-10 flex items-center gap-4">
-            <div className="hidden h-14 w-14 items-center justify-center rounded-full bg-brand-600 text-white sm:flex">
+            <div className="hidden h-14 w-14 items-center justify-center rounded-2xl bg-white/15 text-white ring-1 ring-white/30 sm:flex">
               <Users className="h-7 w-7" />
             </div>
             <div>
-              <p className="text-sm text-slate-500">สวัสดี {user.fullName}</p>
-              <h1 className="text-2xl font-bold text-navy-800">ยินดีต้อนรับสู่ระบบขออนุญาตเข้าพื้นที่</h1>
-              <p className="mt-1 text-sm text-brand-700">ร่วมกันดูแลความปลอดภัย เพื่อการทำงานที่ยั่งยืน</p>
+              <p className="text-sm text-blue-100">สวัสดี {user.fullName}</p>
+              <h1 className="text-2xl font-extrabold sm:text-3xl">ยินดีต้อนรับสู่ระบบขออนุญาตเข้าพื้นที่</h1>
+              <p className="mt-1 text-sm text-blue-100">ร่วมกันดูแลความปลอดภัย เพื่อการทำงานที่ยั่งยืน</p>
             </div>
           </div>
-          <p className="absolute bottom-4 right-6 hidden text-right text-lg font-semibold italic text-navy-800/70 lg:block">
+          <p className="absolute bottom-4 right-6 hidden text-right text-lg font-semibold italic text-white/70 lg:block">
             “ปลอดภัย ร่วมสร้างอนาคตที่ยั่งยืน”
           </p>
         </div>

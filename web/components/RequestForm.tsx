@@ -30,7 +30,7 @@ const emptyVisitor = (): VisitorRow => ({ fullName: '', position: '', vehiclePla
 
 function Section({ no, title, hint, children }: { no: number; title: string; hint?: string; children: ReactNode }) {
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
       <header className="flex items-start gap-3 border-b border-slate-100 bg-gradient-to-r from-brand-50 to-white px-4 py-3.5 sm:px-6">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-bold text-white shadow-sm">{no}</span>
         <div className="min-w-0">
@@ -173,7 +173,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
 
   return (
     <form onSubmit={(e) => save(e, 'submit')} className="mx-auto max-w-5xl space-y-4 sm:space-y-5">
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-brand-100 bg-gradient-to-r from-brand-50 to-white px-4 py-4 shadow-sm sm:gap-4 sm:px-6">
+      <div className="flex flex-wrap items-center gap-3 rounded-3xl border border-brand-100 bg-gradient-to-r from-brand-50 to-white px-4 py-4 shadow-sm sm:gap-4 sm:px-6">
         <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white shadow"><UserCheck className="h-6 w-6" /></span>
         <div className="min-w-0 flex-1">
           <div className="text-xs font-medium text-brand-700">พนักงานผู้พาเข้า (ผู้รับผิดชอบบุคคลภายนอก)</div>
@@ -396,7 +396,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
         </div>
       </Section>
 
-      <label className={cx('flex cursor-pointer items-start gap-3 rounded-2xl border-2 bg-white p-4 text-sm shadow-sm', hostConfirmed ? 'border-leaf-500' : 'border-amber-300')}>
+      <label className={cx('flex cursor-pointer items-start gap-3 rounded-3xl border-2 bg-white p-4 text-sm shadow-sm', hostConfirmed ? 'border-leaf-500' : 'border-amber-300')}>
         <input type="checkbox" className="mt-0.5 h-5 w-5 accent-green-600" checked={hostConfirmed} onChange={(e) => setHostConfirmed(e.target.checked)} />
         <span>
           <b>ข้าพเจ้า {user.fullName} เป็นผู้พาบุคคลภายนอกตามรายชื่อข้างต้นเข้าพื้นที่</b> รับรองว่าข้อมูลเป็นความจริง

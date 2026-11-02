@@ -60,25 +60,27 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <Link href="/requests" className="rounded-lg p-2 text-slate-500 hover:bg-white"><ArrowLeft className="h-5 w-5" /></Link>
-        <div className="flex-1">
+      <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-navy-900 via-navy-800 to-brand-600 text-white shadow-xl shadow-brand-600/20 flex flex-wrap items-center gap-3 p-5 sm:p-6">
+        <div className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/10" />
+        <div className="absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-white/5" />
+        <Link href="/requests" className="relative rounded-xl p-2 text-white hover:bg-white/10"><ArrowLeft className="h-5 w-5" /></Link>
+        <div className="relative flex-1">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-bold text-navy-800">คำขอเลขที่ {r.requestNo}</h1>
+            <h1 className="text-2xl font-extrabold sm:text-3xl">คำขอเลขที่ {r.requestNo}</h1>
             <StatusBadge status={r.status} />
             {assessment && <RiskBadge level={assessment.riskLevel} />}
           </div>
-          <p className="text-sm text-slate-500">
-            พนักงานผู้พาเข้า <b className="text-slate-700">{r.requester.fullName}</b> {r.department && `· ${r.department.name}`}
+          <p className="mt-1 text-sm text-blue-100">
+            พนักงานผู้พาเข้า <b className="text-white">{r.requester.fullName}</b> {r.department && `· ${r.department.name}`}
             {r.requester.phone && ` · โทร ${r.requester.phone}`} · สร้างเมื่อ {fmtDateTime(r.createdAt)}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="relative flex flex-wrap gap-2 [&_.bg-brand-600]:bg-white [&_.bg-brand-600]:text-brand-700 [&_.bg-brand-600]:hover:bg-blue-50">
           {editable && <LinkButton href={`/requests/${r.id}/edit`} variant="outline"><Pencil className="h-4 w-4" /> แก้ไข</LinkButton>}
           {editable && <SubmitButton id={r.id} returned={r.status === 'RETURNED'} onDone={after} />}
           {hasPasses && <LinkButton href={`/print/${r.id}/passes`} variant="success"><QrCode className="h-4 w-4" /> บัตรผ่าน QR</LinkButton>}
           <a href={`/api/requests/${r.id}/pdf`} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 sm:py-2"><Printer className="h-4 w-4" /> พิมพ์แบบฟอร์ม (PDF)</a>
-          {cancellable && <Button variant="ghost" className="text-red-600" onClick={() => setShowCancel(true)}><Ban className="h-4 w-4" /> ยกเลิกคำขอ</Button>}
+          {cancellable && <Button variant="ghost" className="bg-white text-red-600 hover:bg-red-50" onClick={() => setShowCancel(true)}><Ban className="h-4 w-4" /> ยกเลิกคำขอ</Button>}
         </div>
       </div>
 
