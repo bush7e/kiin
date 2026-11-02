@@ -183,39 +183,32 @@ export function GuardConsole() {
           </div>
 
           {!today.data || !inside.data || !logs.data ? <Spinner /> : (
-            <div className="overflow-x-auto">
+            <div>
               {tab === 'wait' && (() => {
                 const list = waiting.filter((r) => match(r.visitor.fullName, r.req.applicantOrg, r.req.requestNo, r.visitor.vehiclePlate, r.req.purpose));
                 if (!list.length) return <Empty>{factory ? 'ไม่มีผู้ที่รอเข้าโซนโรงงาน' : 'ไม่มีผู้ที่รอเข้าพื้นที่'}</Empty>;
                 return (
                   <table className="w-full text-sm">
                     <thead><tr className="bg-slate-50 text-left text-slate-600">
-                      {['ลำดับ', 'ชื่อ - สกุล', 'บริษัท / หน่วยงาน', 'วัตถุประสงค์', 'เลขที่คำขอ', 'เวลานัดหมาย', 'ทะเบียนรถ', 'สถานะ', ''].map((h, i) => (
-                        <th key={i} className={cx('whitespace-nowrap px-2.5 py-2.5 font-medium', (h === 'วัตถุประสงค์' || h === 'เลขที่คำขอ' || h === 'สถานะ') && 'max-2xl:hidden')}>{h}</th>
-                      ))}
+                      {["#","ชื่อ - สกุล","บริษัท / วัตถุประสงค์","เวลานัด","ทะเบียนรถ",""].map((h, i) => <th key={i} className="px-2.5 py-2.5 font-medium">{h}</th>)}
                     </tr></thead>
                     <tbody className="divide-y divide-slate-100">
                       {list.map((r, i) => {
                         const blocked = factory && !r.req.factoryAccess;
                         return (
-                          <tr key={r.visitor.id} className="hover:bg-slate-50">
+                          <tr key={r.visitor.id} className="align-top hover:bg-slate-50">
                             <td className="px-2.5 py-3 text-slate-500">{i + 1}</td>
                             <td className="whitespace-nowrap px-2.5 py-3"><button onClick={() => open(r.req, r.visitor.id)} className="text-left"><div className="font-medium text-brand-700 hover:underline">{r.visitor.fullName}</div><div className="text-xs text-slate-500">{r.visitor.position}</div></button></td>
-                            <td className="px-2.5 py-3">{r.req.applicantOrg}</td>
-                            <td className="max-w-48 truncate px-2.5 py-3 text-slate-600 max-2xl:hidden" title={r.req.purpose}>{r.req.purpose}</td>
-                            <td className="whitespace-nowrap px-2.5 py-3 font-medium text-brand-700 max-2xl:hidden">{r.req.requestNo}</td>
-                            <td className="whitespace-nowrap px-2.5 py-3">{r.req.timeFrom}</td>
-                            <td className="whitespace-nowrap px-2.5 py-3">{r.visitor.vehiclePlate ? <span className="inline-flex items-center gap-1"><Car className="h-3.5 w-3.5 text-slate-400" />{r.visitor.vehiclePlate}</span> : <span className="text-slate-400">-</span>}</td>
-                            <td className="px-2.5 py-3 max-2xl:hidden">
-                              <span className={cx('whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset', blocked ? 'bg-red-50 text-red-700 ring-red-200' : 'bg-sky-50 text-sky-700 ring-sky-200')}>
-                                {blocked ? 'ไม่ได้รับอนุญาตเข้าโรงงาน' : factory ? 'รอเข้าโซนโรงงาน' : 'รอเข้าพื้นที่'}
-                              </span>
+                            <td className="px-2.5 py-3">
+                              <div className="font-medium text-slate-800">{r.req.applicantOrg}</div>
+                              <div className="text-xs text-slate-500"><span className="font-medium text-brand-700">{r.req.requestNo}</span> · {r.req.purpose}</div>
                             </td>
-                            <td className="whitespace-nowrap px-2.5 py-3 text-right">
-                              <span className="inline-flex gap-1.5">
-                                {blocked && <span className="whitespace-nowrap rounded-full bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 ring-1 ring-inset ring-red-200 2xl:hidden">ไม่ได้รับอนุญาตเข้าโรงงาน</span>}
-                                {gate && !blocked && <GateButton visitorId={r.visitor.id} direction="in" gate={gate} method="MANUAL" plate={r.visitor.vehiclePlate} onDone={refreshAll} />}
-                              </span>
+                            <td className="whitespace-nowrap px-2.5 py-3">{r.req.timeFrom}</td>
+                            <td className="px-2.5 py-3">{r.visitor.vehiclePlate ? <span className="inline-flex items-start gap-1"><Car className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />{r.visitor.vehiclePlate}</span> : <span className="text-slate-400">-</span>}</td>
+                            <td className="px-2.5 py-3 text-right">
+                              {blocked
+                                ? <span className="inline-block rounded-lg bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 ring-1 ring-inset ring-red-200">ไม่ได้รับอนุญาตเข้าโรงงาน</span>
+                                : gate && <GateButton visitorId={r.visitor.id} direction="in" gate={gate} method="MANUAL" plate={r.visitor.vehiclePlate} onDone={refreshAll} />}
                             </td>
                           </tr>
                         );
@@ -231,23 +224,22 @@ export function GuardConsole() {
                 return (
                   <table className="w-full text-sm">
                     <thead><tr className="bg-slate-50 text-left text-slate-600">
-                      {['ชื่อ - สกุล', 'บริษัท / หน่วยงาน', 'ทะเบียนรถ', 'เวลาเข้า', 'กำหนดออก', 'ตำแหน่ง', ''].map((h, i) => <th key={i} className="whitespace-nowrap px-2.5 py-2.5 font-medium">{h}</th>)}
+                      {["ชื่อ - สกุล","บริษัท / เลขที่คำขอ","ทะเบียนรถ","เข้า / กำหนดออก",""].map((h, i) => <th key={i} className="px-2.5 py-2.5 font-medium">{h}</th>)}
                     </tr></thead>
                     <tbody className="divide-y divide-slate-100">
                       {list.map((v) => {
                         const req = today.data!.find((x) => x.id === v.request.id);
                         return (
-                          <tr key={v.id} className="hover:bg-slate-50">
-                            <td className="px-2.5 py-3 font-medium text-slate-800">{req ? <button onClick={() => open(req, v.id)} className="text-brand-700 hover:underline">{v.fullName}</button> : v.fullName}</td>
+                          <tr key={v.id} className="align-top hover:bg-slate-50">
+                            <td className="px-2.5 py-3">
+                              <div className="font-medium">{req ? <button onClick={() => open(req, v.id)} className="text-brand-700 hover:underline">{v.fullName}</button> : v.fullName}</div>
+                              <span className={cx('mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', v.inFactory ? 'bg-violet-50 text-violet-700 ring-violet-200' : 'bg-blue-50 text-blue-700 ring-blue-200')}>{v.inFactory ? 'โซนโรงงาน' : 'โซนออฟฟิศ'}</span>
+                            </td>
                             <td className="px-2.5 py-3">{v.request.applicantOrg}<div className="text-xs text-slate-500">{v.request.requestNo}</div></td>
-                            <td className="whitespace-nowrap px-2.5 py-3">{v.vehiclePlate ?? '-'}</td>
-                            <td className="whitespace-nowrap px-2.5 py-3">{fmtTime(v.enteredAt)}</td>
-                            <td className="whitespace-nowrap px-2.5 py-3">{v.request.timeTo}</td>
-                            <td className="px-2.5 py-3"><span className={cx('whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset', v.inFactory ? 'bg-violet-50 text-violet-700 ring-violet-200' : 'bg-blue-50 text-blue-700 ring-blue-200')}>{v.inFactory ? 'โซนโรงงาน' : 'โซนออฟฟิศ'}</span></td>
-                            <td className="whitespace-nowrap px-2.5 py-3 text-right">
-                              <span className="inline-flex gap-1.5">
-                                {gate && (gate === 'ENTRANCE' || v.inFactory) && <GateButton visitorId={v.id} direction="out" gate={gate} method="MANUAL" onDone={refreshAll} />}
-                              </span>
+                            <td className="px-2.5 py-3">{v.vehiclePlate ?? '-'}</td>
+                            <td className="whitespace-nowrap px-2.5 py-3">{fmtTime(v.enteredAt)}<div className="text-xs text-slate-500">ออก {v.request.timeTo}</div></td>
+                            <td className="px-2.5 py-3 text-right">
+                              {gate && (gate === 'ENTRANCE' || v.inFactory) && <GateButton visitorId={v.id} direction="out" gate={gate} method="MANUAL" onDone={refreshAll} />}
                             </td>
                           </tr>
                         );
@@ -263,17 +255,16 @@ export function GuardConsole() {
                 return (
                   <table className="w-full text-sm">
                     <thead><tr className="bg-slate-50 text-left text-slate-600">
-                      {['เวลาออก', 'ชื่อ - สกุล', 'บริษัท / หน่วยงาน', 'ทะเบียนรถ', 'ป้อม', 'ผู้บันทึก'].map((h, i) => <th key={i} className="whitespace-nowrap px-2.5 py-2.5 font-medium">{h}</th>)}
+                      {["เวลาออก","ชื่อ - สกุล","บริษัท / เลขที่คำขอ","ทะเบียนรถ","ป้อม / ผู้บันทึก"].map((h, i) => <th key={i} className="px-2.5 py-2.5 font-medium">{h}</th>)}
                     </tr></thead>
                     <tbody className="divide-y divide-slate-100">
                       {list.map((l) => (
-                        <tr key={l.id} className="hover:bg-slate-50">
+                        <tr key={l.id} className="align-top hover:bg-slate-50">
                           <td className="whitespace-nowrap px-2.5 py-3">{fmtTime(l.loggedAt)}</td>
                           <td className="px-2.5 py-3 font-medium text-slate-800">{l.visitor.fullName}</td>
                           <td className="px-2.5 py-3">{l.request.applicantOrg}<div className="text-xs text-slate-500">{l.request.requestNo}</div></td>
-                          <td className="whitespace-nowrap px-2.5 py-3">{l.visitor.vehiclePlate ?? '-'}</td>
-                          <td className="whitespace-nowrap px-2.5 py-3">{l.gateName ?? '-'}</td>
-                          <td className="whitespace-nowrap px-2.5 py-3">{l.guard.fullName}</td>
+                          <td className="px-2.5 py-3">{l.visitor.vehiclePlate ?? '-'}</td>
+                          <td className="px-2.5 py-3">{l.gateName ?? '-'}<div className="text-xs text-slate-500">{l.guard.fullName}</div></td>
                         </tr>
                       ))}
                     </tbody>
