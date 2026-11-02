@@ -74,7 +74,8 @@ export function GuardConsole() {
   const insideHere = factory ? insideAll.filter((v) => v.inFactory) : insideAll;
   const outLogs = (logs.data ?? []).filter((l) => l.direction === 'OUT' && (factory ? l.gateName?.includes('ป้อม 2') : !l.gateName?.includes('ป้อม 2')));
   const leftToday = new Set(outLogs.map((l) => `${l.request.requestNo}|${l.visitor.fullName}`)).size;
-  const total = notArrived + insideAll.length + (logs.data ?? []).filter((l) => l.direction === 'OUT' && !l.gateName?.includes('ป้อม 2')).length;
+  const leftOffice = new Set((logs.data ?? []).filter((l) => l.direction === 'OUT' && !l.gateName?.includes('ป้อม 2')).map((l) => `${l.request.requestNo}|${l.visitor.fullName}`)).size;
+  const total = notArrived + insideAll.length + leftOffice;
 
   const term = q.trim().toLowerCase();
   const match = (...vals: (string | null | undefined)[]) => !term || vals.some((v) => v?.toLowerCase().includes(term));

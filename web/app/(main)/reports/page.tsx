@@ -1,7 +1,7 @@
 'use client';
 
-import { Building2, CheckCircle2, Clock, Download, FileText, MapPin, PieChart as PieIcon, ShieldAlert, TrendingDown, TrendingUp, Users, XCircle, BarChart3, type LucideIcon } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { Building2, CheckCircle2, Clock, DoorOpen, Download, FileText, MapPin, PieChart as PieIcon, ShieldAlert, TrendingDown, TrendingUp, UserCheck, Users, XCircle, BarChart3, type LucideIcon } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, cx, Empty, PageHeader, Spinner } from '@/components/ui';
 import { useApi } from '@/lib/api';
@@ -108,6 +108,12 @@ export default function ReportsPage() {
   const breakdown = useApi<Breakdown>('/dashboard/breakdown');
   const monthly = useApi<Month[]>('/dashboard/monthly');
   const byType = useApi<Row[]>('/dashboard/by-type');
+  const gate = useApi<{ waiting: number; inside: number; left: number; total: number }>('/dashboard/gate-today');
+  const reloadGate = gate.reload;
+  useEffect(() => {
+    const t = setInterval(() => void reloadGate(), 30_000);
+    return () => clearInterval(t);
+  }, [reloadGate]);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
 
@@ -135,6 +141,28 @@ export default function ReportsPage() {
 
       {!s || !b ? <Spinner /> : (
         <div className="space-y-4 sm:space-y-5">
+          {gate.data && (
+            <div>
+              <h2 className="mb-2 text-sm font-semibold text-slate-600">บุคคลภายนอกในโรงงานวันนี้ <span className="font-normal text-slate-400">(อัปเดตอัตโนมัติ)</span></h2>
+              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                {[
+                  { label: 'รอเข้าพื้นที่', n: gate.data.waiting, icon: UserCheck, tone: 'bg-green-50 ring-green-200', color: 'text-green-600' },
+                  { label: 'อยู่ในพื้นที่', n: gate.data.inside, icon: Users, tone: 'bg-blue-50 ring-blue-200', color: 'text-blue-600' },
+                  { label: 'ออกจากพื้นที่วันนี้', n: gate.data.left, icon: DoorOpen, tone: 'bg-red-50 ring-red-200', color: 'text-red-500' },
+                  { label: 'ทั้งหมดวันนี้', n: gate.data.total, icon: Users, tone: 'bg-slate-50 ring-slate-200', color: 'text-slate-600' },
+                ].map((k) => (
+                  <div key={k.label} className={cx('flex items-center gap-3 rounded-2xl p-4 shadow-sm ring-1', k.tone)}>
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/80 shadow-sm"><k.icon className={cx('h-6 w-6', k.color)} /></span>
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-medium text-slate-600">{k.label}</div>
+                      <div className="text-3xl font-extrabold leading-tight text-navy-800">{k.n} <span className="text-sm font-medium text-slate-500">คน</span></div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 xl:grid-cols-4">
             <Kpi icon={FileText} tone="bg-brand-600" label="คำขอทั้งหมด" value={s.total}
               sub={<span className="inline-flex items-center gap-1">{diff >= 0 ? <TrendingUp className="h-3.5 w-3.5 text-green-600" /> : <TrendingDown className="h-3.5 w-3.5 text-red-500" />}เดือนนี้ {s.thisMonth} ({diff >= 0 ? '+' : ''}{diff} จากเดือนก่อน)</span>} />

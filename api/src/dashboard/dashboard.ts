@@ -133,6 +133,29 @@ export class DashboardService {
     return types.map((t) => ({ name: t.name, count: groups.find((g) => g.visitorTypeId === t.id)?._count ?? 0 }));
   }
 
+  /** People at the gates today: still expected, inside now, already left (ป้อม 1 exits), and the total. */
+  async gateToday() {
+    const today = todayBkk();
+    const day = parseDateOnly(today);
+    const start = new Date(`${today}T00:00:00+07:00`);
+    const end = new Date(start.getTime() + 24 * 3600 * 1000);
+    const [waiting, inside, left] = await Promise.all([
+      this.prisma.requestVisitor.count({
+        where: {
+          gateStatus: 'NOT_ARRIVED',
+          request: { status: { in: ['APPROVED', 'IN_PROGRESS'] }, visitDateFrom: { lte: day }, visitDateTo: { gte: day } },
+        },
+      }),
+      this.prisma.requestVisitor.count({ where: { gateStatus: 'INSIDE' } }),
+      this.prisma.gateLog.findMany({
+        where: { direction: 'OUT', loggedAt: { gte: start, lt: end }, NOT: { gate: 'FACTORY' } },
+        select: { visitorId: true },
+        distinct: ['visitorId'],
+      }),
+    ]);
+    return { waiting, inside, left: left.length, total: waiting + inside + left.length };
+  }
+
   /** Everything the reports page shows besides the two charts: totals, rankings and turnaround time. */
   async breakdown() {
     const real: Prisma.RequestWhereInput = { status: { not: 'DRAFT' } };
@@ -324,6 +347,12 @@ export class DashboardController {
   @Roles('HR', 'SAFETY', 'APPROVER')
   byType() {
     return this.dashboard.byVisitorType();
+  }
+
+  @Get('gate-today')
+  @Roles('HR', 'SAFETY', 'APPROVER')
+  gateToday() {
+    return this.dashboard.gateToday();
   }
 
   @Get('breakdown')
