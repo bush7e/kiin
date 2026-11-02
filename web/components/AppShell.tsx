@@ -130,30 +130,30 @@ function Header({ onMenu }: { onMenu: () => void }) {
   }, []);
 
   return (
-    <header className="no-print sticky top-0 z-40 flex h-16 items-center gap-2 border-b border-slate-200 bg-white px-3 shadow-sm sm:gap-3 sm:px-4">
-      <button onClick={onMenu} className="rounded p-2.5 text-slate-600 hover:bg-slate-100 lg:hidden" aria-label="เมนู">
+    <header className="no-print sticky top-0 z-40 flex h-16 items-center gap-2 border-b border-white/10 bg-gradient-to-r from-navy-900 via-navy-800 to-brand-700 px-3 shadow-lg shadow-navy-900/20 sm:gap-3 sm:px-4">
+      <button onClick={onMenu} className="rounded-xl p-2.5 text-white hover:bg-white/10 lg:hidden" aria-label="เมนู">
         <Menu className="h-5 w-5" />
       </button>
       <Link href={isGuardOnly(user.roles) ? '/gate' : '/'} className="shrink-0">
-        <Brand />
+        <Brand className="h-9" onDark />
       </Link>
-      <div className="min-w-0 flex-1 truncate text-sm font-bold leading-tight text-brand-700 sm:hidden">ขออนุญาตเข้าพื้นที่</div>
+      <div className="min-w-0 flex-1 truncate text-sm font-bold leading-tight text-white sm:hidden">ขออนุญาตเข้าพื้นที่</div>
       <div className="hidden flex-1 text-center lg:block">
-        <div className="font-bold text-brand-700 lg:text-lg">ระบบขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ในเขตโรงงาน</div>
-        <div className="text-xs text-slate-500">ปลอดภัย เป็นระบบ สนับสนุนการทำงาน ร่วมสร้างสภาพแวดล้อมที่ดี</div>
+        <div className="font-bold text-white lg:text-lg">ระบบขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ในเขตโรงงาน</div>
+        <div className="text-xs text-blue-200">ปลอดภัย เป็นระบบ สนับสนุนการทำงาน ร่วมสร้างสภาพแวดล้อมที่ดี</div>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
         <Notifications />
         <div className="relative" ref={ref}>
-          <button onClick={() => setMenuOpen((o) => !o)} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-100">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-100 font-semibold text-brand-700">
+          <button onClick={() => setMenuOpen((o) => !o)} className="flex items-center gap-2 rounded-full bg-white/10 py-1 pl-1 pr-3 ring-1 ring-white/15 transition hover:bg-white/20">
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white font-bold text-brand-700 shadow">
               {user.fullName.replace(/^(นาย|นางสาว|นาง|น\.ส\.)\s*/, '').charAt(0)}
             </div>
             <div className="hidden text-left text-sm leading-tight sm:block">
-              <div className="font-semibold text-slate-800">{user.fullName}</div>
-              <div className="text-xs text-slate-500">{user.department?.name ?? ROLE_LABEL[user.roles[0]]}</div>
+              <div className="font-semibold text-white">{user.fullName}</div>
+              <div className="text-xs text-blue-200">{user.department?.name ?? ROLE_LABEL[user.roles[0]]}</div>
             </div>
-            <ChevronDown className="h-4 w-4 text-slate-400" />
+            <ChevronDown className="h-4 w-4 text-blue-200" />
           </button>
           {menuOpen && (
             <div className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 bg-white py-2 shadow-lg">
@@ -257,7 +257,7 @@ function Notifications() {
           </button>
         ))}
       </div>
-      <button onClick={() => setOpen((o) => !o)} className="relative rounded-full p-2 text-brand-600 hover:bg-slate-100" aria-label="การแจ้งเตือน">
+      <button onClick={() => setOpen((o) => !o)} className="relative rounded-full p-2 text-white transition hover:bg-white/10" aria-label="การแจ้งเตือน">
         <Bell className="h-6 w-6" />
         {data.unread > 0 && (
           <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-bold text-white">
