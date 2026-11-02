@@ -135,7 +135,7 @@ function Header({ onMenu }: { onMenu: () => void }) {
         <Menu className="h-5 w-5" />
       </button>
       <Link href={isGuardOnly(user.roles) ? '/gate' : '/'} className="shrink-0">
-        <Brand className="h-9" onDark />
+        <Brand className="h-10" onDark />
       </Link>
       <div className="min-w-0 flex-1 truncate text-sm font-bold leading-tight text-white sm:hidden">ขออนุญาตเข้าพื้นที่</div>
       <div className="hidden flex-1 text-center lg:block">
