@@ -103,20 +103,39 @@ export default function HomePage() {
             { href: '/requests', label: 'คำขอที่ถูกส่งกลับให้แก้ไข', n: tasks.returned, icon: FilePlus2 },
           ].filter((t) => t.n > 0);
           if (!waiting.length) return null;
+          const total = waiting.reduce((n, t) => n + t.n, 0);
           return (
-            <div className="rounded-xl border border-amber-300 bg-gradient-to-r from-amber-50 to-white p-4 shadow-sm">
-              <div className="mb-3 flex items-center gap-2 font-semibold text-amber-900">
-                <Bell className="h-5 w-5 text-amber-600" /> มีงานรอดำเนินการ {waiting.reduce((n, t) => n + t.n, 0)} รายการ
-              </div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {waiting.map((t) => (
-                  <Link key={t.href} href={t.href} className="flex items-center gap-3 rounded-lg bg-white px-3 py-2.5 text-sm ring-1 ring-amber-200 transition hover:bg-amber-50">
-                    <t.icon className="h-5 w-5 shrink-0 text-amber-600" />
-                    <span className="min-w-0 flex-1 text-slate-700">{t.label}</span>
-                    <span className="rounded-full bg-red-500 px-2.5 py-0.5 text-sm font-bold text-white">{t.n}</span>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                  </Link>
-                ))}
+            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-400 p-1 shadow-lg shadow-orange-200">
+              <div className="rounded-xl bg-white/95 p-4 sm:p-5">
+                <div className="flex items-center gap-4">
+                  <span className="relative flex h-14 w-14 shrink-0 items-center justify-center">
+                    <span className="absolute inset-0 animate-ping rounded-full bg-orange-400/50" />
+                    <span className="relative flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md">
+                      <Bell className="h-7 w-7 animate-[wiggle_1.6s_ease-in-out_infinite]" />
+                    </span>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xl font-bold leading-tight text-orange-700 sm:text-2xl">มีงานรอคุณดำเนินการ</div>
+                    <div className="text-sm text-slate-600">กรุณาตรวจสอบและดำเนินการโดยเร็ว เพื่อไม่ให้ผู้ขออนุญาตรอนาน</div>
+                  </div>
+                  <div className="hidden flex-col items-center rounded-2xl bg-red-500 px-5 py-2 text-white shadow-md sm:flex">
+                    <span className="text-3xl font-extrabold leading-none">{total}</span>
+                    <span className="text-xs">รายการ</span>
+                  </div>
+                </div>
+                <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+                  {waiting.map((t) => (
+                    <Link key={t.href} href={t.href} className="group flex items-center gap-3 rounded-xl bg-gradient-to-r from-orange-50 to-amber-50 px-4 py-3 ring-1 ring-orange-200 transition hover:from-orange-100 hover:to-amber-100 hover:shadow-md">
+                      <t.icon className="h-6 w-6 shrink-0 text-orange-600" />
+                      <span className="min-w-0 flex-1 font-medium text-slate-800">{t.label}</span>
+                      <span className="flex h-8 min-w-8 items-center justify-center rounded-full bg-red-500 px-2 text-base font-bold text-white shadow">{t.n}</span>
+                      <span className="hidden items-center gap-1 rounded-lg bg-orange-500 px-3 py-1.5 text-sm font-semibold text-white transition group-hover:bg-orange-600 sm:flex">
+                        ตรวจสอบ <ChevronRight className="h-4 w-4" />
+                      </span>
+                      <ChevronRight className="h-5 w-5 shrink-0 text-orange-500 sm:hidden" />
+                    </Link>
+                  ))}
+                </div>
               </div>
             </div>
           );

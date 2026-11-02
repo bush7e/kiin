@@ -50,6 +50,23 @@ body {
   }
 }
 
+@keyframes wiggle {
+  0%,
+  60%,
+  100% {
+    transform: rotate(0);
+  }
+  70% {
+    transform: rotate(14deg);
+  }
+  80% {
+    transform: rotate(-12deg);
+  }
+  90% {
+    transform: rotate(8deg);
+  }
+}
+
 @media print {
   .no-print {
     display: none !important;
