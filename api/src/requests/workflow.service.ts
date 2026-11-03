@@ -212,7 +212,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
         actorId: user.id,
         comment: dto.comment,
         // Record who actually decided (one of approverIds, or an admin).
-        data: { approver: { connect: { id: user.id } }, ...(dto.decision === 'APPROVE' && { approvedAt: new Date() }) },
+        data: { approver: { connect: { id: user.id } }, ...(dto.decision === 'APPROVE' && { approvedAt: new Date(), groupToken: randomBytes(18).toString('base64url') }) },
       });
     });
 

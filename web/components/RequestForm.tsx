@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { normalizeIdCard, validIdCard } from '@/lib/idcard';
 import { fileSize, RISK_LABEL, todayIso } from '@/lib/format';
 import type { Division, Master, RequestDetail } from '@/lib/types';
 import { Alert, Button, cx, Field, Modal, Spinner } from './ui';
@@ -12,6 +13,7 @@ import { Alert, Button, cx, Field, Modal, Spinner } from './ui';
 interface VisitorRow {
   fullName: string;
   position: string;
+  idCardNo: string;
   vehiclePlate: string;
   /** ติ๊ก "ไม่ได้นำรถเข้ามา" แทนการกรอกทะเบียน */
   noCar: boolean;
@@ -26,7 +28,7 @@ interface PendingFile {
 
 const MAX_FILE = 10 * 1024 * 1024;
 
-const emptyVisitor = (): VisitorRow => ({ fullName: '', position: '', vehiclePlate: '', noCar: false });
+const emptyVisitor = (): VisitorRow => ({ fullName: '', position: '', idCardNo: '', vehiclePlate: '', noCar: false });
 
 function Section({ no, title, hint, children }: { no: number; title: string; hint?: string; children: ReactNode }) {
   return (
@@ -89,7 +91,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   const [areaOtherOn, setAreaOtherOn] = useState(!!existing?.areaOther);
   const [areaIds, setAreaIds] = useState<number[]>(existing?.areas.map((a) => a.area.id) ?? []);
   const [visitors, setVisitors] = useState<VisitorRow[]>(
-    existing?.visitors.map((v) => ({ fullName: v.fullName, position: v.position ?? '', vehiclePlate: v.vehiclePlate ?? '', noCar: !v.vehiclePlate })) ?? [
+    existing?.visitors.map((v) => ({ fullName: v.fullName, position: v.position ?? '', idCardNo: v.idCardNo ?? '', vehiclePlate: v.vehiclePlate ?? '', noCar: !v.vehiclePlate })) ?? [
       emptyVisitor(),
     ],
   );
@@ -127,6 +129,10 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
       if (!f.applicantAddress.trim()) return setError('กรุณากรอกที่อยู่ (ส่วนที่ 1)');
       if (!f.applicantPhone.trim()) return setError('กรุณากรอกเบอร์ติดต่อ (ส่วนที่ 1)');
       if (!rows.length) return setError('กรุณากรอกรายชื่อผู้เข้าพื้นที่อย่างน้อย 1 คน');
+      const noId = rows.findIndex((v) => !v.idCardNo.trim());
+      if (noId >= 0) return setError(`กรุณากรอกเลขบัตรประชาชนของผู้เข้าพื้นที่คนที่ ${noId + 1} (ชาวต่างชาติกรอกเลขพาสปอร์ต)`);
+      const badId = rows.findIndex((v) => !validIdCard(v.idCardNo));
+      if (badId >= 0) return setError(`เลขบัตรประชาชนของผู้เข้าพื้นที่คนที่ ${badId + 1} ไม่ถูกต้อง — ตรวจสอบเลข 13 หลักอีกครั้ง`);
       const missing = rows.findIndex((v) => !v.position.trim() || (!v.noCar && !v.vehiclePlate.trim()));
       if (missing >= 0) return setError(`กรุณากรอกตำแหน่งและทะเบียนรถของผู้เข้าพื้นที่คนที่ ${missing + 1} (ถ้าไม่ได้นำรถเข้ามา ให้ติ๊ก "ไม่ได้นำรถเข้ามา")`);
       if (!f.approvalDepartmentId) return setError('กรุณาเลือกฝ่ายที่บุคคลภายนอกจะไปทำงาน เพื่อขออนุมัติจากผู้จัดการฝ่ายนั้น (ส่วนที่ 2)');
@@ -140,7 +146,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
     setSaving(mode);
     try {
       // "เอกสารแนบ มี/ไม่มี" on the FM form follows the files actually attached.
-      const body = { ...f, areaOther: areaOtherOn ? f.areaOther.trim() : '', hasAttachment: attachments.length + pending.length > 0, areaIds, visitors: rows.map((v) => ({ fullName: v.fullName, position: v.position.trim(), vehiclePlate: v.noCar ? '' : v.vehiclePlate.trim() })) };
+      const body = { ...f, areaOther: areaOtherOn ? f.areaOther.trim() : '', hasAttachment: attachments.length + pending.length > 0, areaIds, visitors: rows.map((v) => ({ fullName: v.fullName, position: v.position.trim(), idCardNo: v.idCardNo.trim() ? normalizeIdCard(v.idCardNo) : '', vehiclePlate: v.noCar ? '' : v.vehiclePlate.trim() })) };
       const saved = existing
         ? await api<{ id: number }>(`/requests/${existing.id}`, { method: 'PUT', body })
         : await api<{ id: number }>('/requests', { body });
@@ -240,10 +246,13 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
           <ul className="space-y-3">
             {visitors.map((v, i) => (
               <li key={i} className="relative rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:p-4">
-                <div className="grid gap-3 sm:grid-cols-[2rem_1.3fr_1fr_1fr] sm:items-start">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-sm font-semibold text-brand-700 ring-1 ring-slate-200">{i + 1}</span>
+                <div className="grid gap-3 sm:grid-cols-[2rem_1fr_1fr] sm:items-start">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-sm font-semibold text-brand-700 ring-1 ring-slate-200 sm:row-span-2">{i + 1}</span>
                   <Field label="ชื่อ - สกุล" required><input className="input" value={v.fullName} onChange={(e) => setVisitor(i, 'fullName', e.target.value)} /></Field>
                   <Field label="ตำแหน่ง" required><input className="input" value={v.position} onChange={(e) => setVisitor(i, 'position', e.target.value)} /></Field>
+                  <Field label="เลขบัตรประชาชน" required hint="13 หลัก — ชาวต่างชาติกรอกเลขพาสปอร์ต">
+                    <input className="input" inputMode="numeric" autoComplete="off" maxLength={20} value={v.idCardNo} placeholder="x-xxxx-xxxxx-xx-x" onChange={(e) => setVisitor(i, 'idCardNo', e.target.value)} />
+                  </Field>
                   <Field label="ทะเบียนรถ" required={!v.noCar}>
                     <input className="input" value={v.noCar ? '' : v.vehiclePlate} disabled={v.noCar} placeholder={v.noCar ? 'ไม่ได้นำรถเข้ามา' : 'กข 1234 สุรินทร์'} onChange={(e) => setVisitor(i, 'vehiclePlate', e.target.value)} />
                     <span className="mt-1.5 flex items-center gap-2 text-xs text-slate-600">

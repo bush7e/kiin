@@ -19,6 +19,8 @@ export class VisitorDto {
   @IsString() @MinLength(1) @MaxLength(150) fullName: string;
   @IsOptional() @IsString() @MaxLength(100) position?: string;
   @IsOptional() @IsString() @MaxLength(100) vehiclePlate?: string;
+  /** เลขบัตรประชาชน 13 หลัก (หรือเลขพาสปอร์ต) */
+  @IsOptional() @IsString() @MaxLength(30) idCardNo?: string;
 }
 
 export class RequestDto {

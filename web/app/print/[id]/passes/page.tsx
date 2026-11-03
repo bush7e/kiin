@@ -102,6 +102,46 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
 
       <div className="mx-auto max-w-5xl px-4 lg:grid lg:grid-cols-[24rem_1fr] lg:items-start lg:gap-8 print:block print:max-w-[210mm] print:px-0">
       <div className="grid grid-cols-1 justify-items-center gap-5 print:grid-cols-2 print:gap-4">
+        {r.groupToken && (
+          <div className="flex w-full flex-col items-center gap-2 break-inside-avoid">
+            <article id="pass-group" className="w-full max-w-sm overflow-hidden rounded-3xl bg-white shadow-lg ring-2 ring-violet-300 print:shadow-none">
+              <header className="relative overflow-hidden bg-gradient-to-br from-violet-700 via-brand-700 to-brand-600 px-5 pb-8 pt-5 text-white">
+                <div className="absolute -right-8 -top-8 h-28 w-28 rounded-full bg-white/10" />
+                <div className="relative flex items-center gap-3">
+                  <span className="rounded-lg bg-white p-1 shadow-sm"><Brand className="h-9" nameFrom="none" /></span>
+                  <div className="leading-tight">
+                    <div className="text-base font-bold">บัตรผ่านกลุ่มคณะ</div>
+                    <div className="text-[11px] text-blue-100">สแกนครั้งเดียว ทั้งคณะ · {visitors.length} คน</div>
+                  </div>
+                  <span className="ml-auto text-[10px] font-semibold tracking-widest text-blue-100">GROUP PASS</span>
+                </div>
+              </header>
+              <div className="-mt-5 rounded-t-3xl bg-white px-5 pb-4 pt-6">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2.5 py-1 text-xs font-semibold text-green-700 ring-1 ring-inset ring-green-200"><CheckCircle2 className="h-3.5 w-3.5" /> อนุมัติแล้ว</span>
+                  <span className="text-xs text-slate-500">เลขที่ {r.requestNo}</span>
+                </div>
+                <h2 className="mt-3 break-words text-xl font-bold leading-tight text-navy-800">{r.applicantOrg}</h2>
+                <p className="text-sm text-slate-600">{fmtVisitDate(r)} · {r.timeFrom}–{r.timeTo} น.</p>
+                <div className="my-4 flex justify-center">
+                  <div className="rounded-2xl border-2 border-dashed border-violet-200 bg-white p-3"><QRCodeSVG value={r.groupToken} size={168} level="M" /></div>
+                </div>
+                <p className="text-center text-xs text-slate-500">แสดง QR นี้ที่ป้อม รปภ. เพื่อสแกนทั้งคณะในครั้งเดียว</p>
+                <ol className="mt-3 divide-y divide-slate-100 border-t border-slate-100 text-sm">
+                  {visitors.map((v, i) => (
+                    <li key={v.id} className="flex items-center gap-2 py-1.5">
+                      <span className="w-5 text-xs text-slate-400">{i + 1}</span>
+                      <span className="min-w-0 flex-1 truncate font-medium text-slate-800">{v.fullName}</span>
+                      <span className="shrink-0 text-xs text-slate-500">{v.vehiclePlate || ''}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+              <div className="break-all bg-slate-50 px-5 py-2 font-mono text-[9px] text-slate-400">รหัสกลุ่ม: {r.groupToken}</div>
+            </article>
+            <PassActions cardId="pass-group" fileName={`บัตรกลุ่มคณะ-${r.requestNo.replace('/', '-')}`} />
+          </div>
+        )}
         {visitors.map((v) => (
           <div key={v.id} className="flex w-full flex-col items-center gap-2 break-inside-avoid">
           <article id={`pass-${v.id}`} className="w-full max-w-sm overflow-hidden rounded-3xl bg-white shadow-lg ring-1 ring-slate-200 print:shadow-none print:ring-slate-400">
@@ -174,7 +214,7 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
           <ol className="mt-3 space-y-3 text-sm text-slate-700">
             {[
               <>กด <b>บันทึกรูป</b> เพื่อเก็บบัตรเป็นรูปภาพ หรือกด <b>ส่งต่อ</b> เพื่อส่งให้บุคคลภายนอกที่จะเข้าบริษัท</>,
-              <>ส่งบัตรให้ผู้เข้าพื้นที่ <b>แต่ละคน</b> (1 คน ต่อ 1 บัตร)</>,
+              <>ส่ง <b>บัตรกลุ่มคณะ</b> ให้หัวหน้าคณะ (สแกนครั้งเดียวทั้งกลุ่ม) หรือส่ง <b>บัตรรายคน</b> ให้ผู้เข้าพื้นที่แต่ละคนก็ได้</>,
               <>ผู้เข้าพื้นที่เปิดรูปบนมือถือหรือพิมพ์บัตร แล้ว <b>แสดง QR ที่ป้อม รปภ.</b> ตอนเข้าและออก</>,
             ].map((t, i) => (
               <li key={i} className="flex gap-3">

@@ -64,6 +64,8 @@ export interface Visitor {
   position: string | null;
   vehiclePlate: string | null;
   qrToken?: string | null;
+  /** เลขบัตรประชาชน / พาสปอร์ต (ผู้ที่ไม่เกี่ยวข้องเห็นแบบปิดบางส่วน) */
+  idCardNo?: string | null;
   gateStatus: 'NOT_ARRIVED' | 'INSIDE' | 'LEFT';
   /** ผ่านป้อม 2 เข้าโซนโรงงานแล้ว */
   inFactory?: boolean;
@@ -108,6 +110,8 @@ export interface RequestDetail extends RequestSummary {
   approvalDepartment: Named | null;
   visitorTypeOther: string | null;
   areaOther: string | null;
+  /** QR ใบเดียวสำหรับทั้งกลุ่มคณะ */
+  groupToken?: string | null;
   approverId: number | null;
   /** คนที่กดอนุมัติเข้าพื้นที่จริง */
   approver: Person | null;

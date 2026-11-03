@@ -50,7 +50,7 @@ export function GuardConsole() {
   const [token, setToken] = useState('');
   const [scanOpen, setScanOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [selected, setSelected] = useState<{ request: GateRequest; highlight?: number } | null>(null);
+  const [selected, setSelected] = useState<{ request: GateRequest; highlight?: number; group?: boolean } | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [flash, setFlash] = useState<{ text: string; id: number } | null>(null);
   useEffect(() => {
@@ -92,8 +92,8 @@ export function GuardConsole() {
     setScanOpen(false);
     setMessage(null);
     try {
-      const res = await api<{ visitorId: number; request: GateRequest }>(`/gate/qr/${encodeURIComponent(t)}`);
-      setSelected({ request: res.request, highlight: res.visitorId });
+      const res = await api<{ visitorId: number | null; group: boolean; request: GateRequest }>(`/gate/qr/${encodeURIComponent(t)}`);
+      setSelected({ request: res.request, highlight: res.visitorId ?? undefined, group: res.group });
       setToken('');
     } catch (e) {
       setMessage((e as Error).message);
@@ -186,14 +186,14 @@ export function GuardConsole() {
             </div>
             <div className="relative min-w-48 flex-1">
               <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
-              <input className="input pl-9" placeholder="ค้นหาชื่อ, บริษัท, เลขที่คำขอ, ทะเบียนรถ" value={q} onChange={(e) => setQ(e.target.value)} />
+              <input className="input pl-9" placeholder="ค้นหาชื่อ, บริษัท, ทะเบียนรถ, เลขบัตร" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
           </div>
 
           {!today.data || !inside.data || !logs.data ? <Spinner /> : (
             <div>
               {tab === 'wait' && (() => {
-                const list = waiting.filter((r) => match(r.visitor.fullName, r.req.applicantOrg, r.req.requestNo, r.visitor.vehiclePlate, r.req.purpose));
+                const list = waiting.filter((r) => match(r.visitor.fullName, r.req.applicantOrg, r.req.requestNo, r.visitor.vehiclePlate, r.req.purpose, r.visitor.idCardNo));
                 if (!list.length) return <Empty>{factory ? 'ไม่มีผู้ที่รอเข้าโซนโรงงาน' : 'ไม่มีผู้ที่รอเข้าพื้นที่'}</Empty>;
                 return (
                   <table className="w-full text-sm">
@@ -362,7 +362,7 @@ export function GuardConsole() {
 
       <Modal open={!!selected} title={selected ? `คำขอ ${selected.request.requestNo}` : ''} onClose={() => setSelected(null)} wide>
         {selected && (
-          <GateDetail r={selected.request} highlight={selected.highlight} canRecord gate={gate} method={selected.highlight ? 'QR' : 'MANUAL'} onDone={refreshAll} />
+          <GateDetail key={`${selected.request.id}-${selected.group ? 'g' : 'p'}`} group={selected.group} r={selected.request} highlight={selected.highlight} canRecord gate={gate} method={selected.highlight ? 'QR' : 'MANUAL'} onDone={refreshAll} />
         )}
       </Modal>
     </div>

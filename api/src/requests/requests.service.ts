@@ -7,6 +7,8 @@ import { originalName, storedPath } from '../common/files';
 import { PrismaService } from '../common/prisma.service';
 import { NotificationsService } from '../notifications/notifications';
 import { AttachmentMetaDto, ListQuery, RequestDto } from './dto';
+import { randomBytes } from 'node:crypto';
+import { maskIdCard, normalizeIdCard, validIdCard } from '../common/idcard';
 
 const EDITABLE: RequestStatus[] = ['DRAFT', 'RETURNED'];
 const CANCELLABLE: RequestStatus[] = ['DRAFT', 'RETURNED', 'PENDING_SAFETY', 'PENDING_APPROVAL', 'PENDING_HR', 'APPROVED'];
@@ -100,7 +102,16 @@ export class RequestsService {
     const canApprove =
       req.status === 'PENDING_APPROVAL' &&
       (user.roles.includes('ADMIN') || (req.approverIds.length ? req.approverIds.includes(user.id) : hasRole(user, 'APPROVER')));
-    return { ...req, pendingApprovers, canApprove };
+    // One QR for the whole group: made at approval; older approved requests get theirs the first time they are opened.
+    let groupToken = req.groupToken;
+    if (!groupToken && ['APPROVED', 'IN_PROGRESS', 'COMPLETED'].includes(req.status)) {
+      groupToken = randomBytes(18).toString('base64url');
+      await this.prisma.request.update({ where: { id }, data: { groupToken } });
+    }
+    // ID numbers are personal data: shown in full to the host, guards, HR and admin; masked for everyone else.
+    const fullId = req.requesterId === user.id || hasRole(user, 'SECURITY', 'HR');
+    const visitors = fullId ? req.visitors : req.visitors.map((v) => ({ ...v, idCardNo: maskIdCard(v.idCardNo) }));
+    return { ...req, groupToken, visitors, pendingApprovers, canApprove };
   }
 
   async create(user: AuthUser, dto: RequestDto) {
@@ -195,6 +206,7 @@ export class RequestsService {
     if (r.factoryAccess === null) missing.push('โซนที่จะเข้า (ออฟฟิศอย่างเดียว / เข้าโรงงานด้วย)');
     if (!r.visitors.length) missing.push('รายชื่อผู้เข้าพื้นที่');
     else if (r.visitors.some((v) => !v.position?.trim())) missing.push('ตำแหน่งของผู้เข้าพื้นที่ทุกคน');
+    if (r.visitors.length && r.visitors.some((v) => !v.idCardNo)) missing.push('เลขบัตรประชาชนของผู้เข้าพื้นที่ทุกคน');
     if (missing.length) throw new BadRequestException(`กรอกข้อมูลไม่ครบ: ${missing.join(', ')}`);
   }
 
@@ -279,6 +291,8 @@ export class RequestsService {
       throw new BadRequestException('เวลาสิ้นสุดต้องหลังเวลาเริ่ม');
     }
     if (dto.photoRequested && !dto.photoReason?.trim()) throw new BadRequestException('กรุณาระบุเหตุผลที่ขอถ่ายภาพ');
+    const badId = dto.visitors.find((v) => v.idCardNo?.trim() && !validIdCard(v.idCardNo));
+    if (badId) throw new BadRequestException(`เลขบัตรประชาชนของ "${badId.fullName}" ไม่ถูกต้อง (13 หลัก หรือเลขพาสปอร์ตของชาวต่างชาติ)`);
   }
 
   private fields(dto: RequestDto) {
@@ -310,6 +324,7 @@ export class RequestsService {
       fullName: v.fullName.trim(),
       position: v.position?.trim() || null,
       vehiclePlate: v.vehiclePlate?.trim() || null,
+      idCardNo: v.idCardNo?.trim() ? normalizeIdCard(v.idCardNo) : null,
     }));
   }
 

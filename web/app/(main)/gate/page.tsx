@@ -17,7 +17,7 @@ function GeneralGate() {
   const [search, setSearch] = useState('');
   const [scanOpen, setScanOpen] = useState(false);
   const [token, setToken] = useState('');
-  const [selected, setSelected] = useState<{ request: GateRequest; highlight?: number } | null>(null);
+  const [selected, setSelected] = useState<{ request: GateRequest; highlight?: number; group?: boolean } | null>(null);
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   // The admin may assign each guard a gate; otherwise the guard picks one (remembered on this device).
   const [pickedGate, setPickedGate] = useState<GateKind | null>(() => {
@@ -41,8 +41,8 @@ function GeneralGate() {
     setScanOpen(false);
     setMessage(null);
     try {
-      const res = await api<{ visitorId: number; request: GateRequest }>(`/gate/qr/${encodeURIComponent(t)}`);
-      setSelected({ request: res.request, highlight: res.visitorId });
+      const res = await api<{ visitorId: number | null; group: boolean; request: GateRequest }>(`/gate/qr/${encodeURIComponent(t)}`);
+      setSelected({ request: res.request, highlight: res.visitorId ?? undefined, group: res.group });
       setToken('');
     } catch (e) {
       setMessage({ kind: 'error', text: (e as Error).message });
@@ -187,7 +187,7 @@ function GeneralGate() {
 
       <Modal open={!!selected} title={selected ? `คำขอ ${selected.request.requestNo}` : ''} onClose={() => setSelected(null)} wide>
         {selected && (
-          <GateDetail r={selected.request} highlight={selected.highlight} canRecord={canRecord} gate={gate}
+          <GateDetail key={`${selected.request.id}-${selected.group ? "g" : "p"}`} group={selected.group} r={selected.request} highlight={selected.highlight} canRecord={canRecord} gate={gate}
             method={selected.highlight ? 'QR' : 'MANUAL'} onDone={refreshSelected} />
         )}
       </Modal>

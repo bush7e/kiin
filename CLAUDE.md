@@ -113,3 +113,15 @@ Two gates: `GateKind.ENTRANCE` = ป้อม 1 (โซนออฟฟิศ, ev
 Admin assigns each guard a gate (`User.gate`, shown in the user edit dialog when SECURITY is ticked); a guard without one picks it on the gate page.
 Rules (`GateService.checkIn/checkOut`): ป้อม 2 entry needs the visitor already INSIDE via ป้อม 1 (`RequestVisitor.inFactory` marks "in the factory zone");
 ป้อม 2 exit only clears `inFactory`; the final exit is at ป้อม 1 (allowed even if the ป้อม 2 exit was forgotten, noted in the log).
+
+## ID numbers and the group QR (customer decision, 3 พ.ย. 2569)
+
+- Each visitor has `idCardNo` (Thai national ID, 13 digits with checksum, or a passport number for foreigners). The host enters it on the
+  form (required when submitting; drafts may leave it empty). It is **not** printed on the FM-51110-60 PDF and **not** in the Excel export.
+  Full number is shown to the host, SECURITY, HR and ADMIN; everyone else gets it masked (`maskIdCard` in `requests.service.get`).
+- Guards see the number when they scan, can fill/correct it at the gate (`PUT /gate/visitors/:id/id-card`), and the ENTRANCE check-in refuses a
+  visitor who has none.
+- `Request.groupToken`: one QR for the whole party, made at approval (older approved requests get one when first opened). Scanning it returns
+  `{ group: true }` and the gate dialog lets the guard tick who came and record them together (`POST /gate/requests/:id/in|out`);
+  per-person rules still apply and per-person QR passes still work.
+- Open question for the customer: how long ID numbers are kept / who may see them (PDPA).

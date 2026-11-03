@@ -9,14 +9,26 @@ import {
   Param,
   ParseIntPipe,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { GateKind, Prisma } from '@prisma/client';
-import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, MaxLength } from 'class-validator';
+import { normalizeIdCard, validIdCard } from '../common/idcard';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { dateOnly, parseDateOnly, timeBkk, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
 import { WorkflowService } from '../requests/workflow.service';
+
+class IdCardDto {
+  @IsString() @MaxLength(30) idCardNo: string;
+}
+
+class GroupActionDto {
+  @IsIn(['QR', 'MANUAL']) method: 'QR' | 'MANUAL';
+  @IsOptional() @IsIn(['ENTRANCE', 'FACTORY']) gate?: GateKind;
+  @IsArray() @ArrayMinSize(1) @IsInt({ each: true }) visitorIds: number[];
+}
 
 class GateActionDto {
   @IsIn(['QR', 'MANUAL']) method: 'QR' | 'MANUAL';
@@ -40,7 +52,7 @@ const gateRequestInclude = {
   approver: { select: { fullName: true, position: true } },
   approvalDepartment: { select: { name: true } },
   areas: { include: { area: { select: { name: true } } } },
-  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, vehiclePlate: true, gateStatus: true, inFactory: true } },
+  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, vehiclePlate: true, gateStatus: true, inFactory: true, idCardNo: true } },
   assessments: {
     where: { isCurrent: true },
     select: { riskLevel: true, result: true, conditions: true, assessedAt: true, assessor: { select: { fullName: true } }, measures: { select: { measure: { select: { name: true } } } } },
@@ -86,9 +98,14 @@ export class GateService {
       where: { qrToken: token.trim() },
       include: { request: { include: gateRequestInclude } },
     });
-    if (!visitor) throw new NotFoundException('ไม่พบ QR Code นี้ในระบบ');
+    if (!visitor) {
+      // The group QR: one scan opens the whole party.
+      const group = await this.prisma.request.findUnique({ where: { groupToken: token.trim() }, include: gateRequestInclude });
+      if (!group) throw new NotFoundException('ไม่พบ QR Code นี้ในระบบ');
+      return { visitorId: null as number | null, group: true, request: this.present(group) };
+    }
     const { request, ...v } = visitor;
-    return { visitorId: v.id, request: this.present(request) };
+    return { visitorId: v.id as number | null, group: false, request: this.present(request) };
   }
 
   /** Requests allowed in today, optionally filtered by name / plate / number. */
@@ -106,6 +123,7 @@ export class GateService {
             { applicantOrg: { contains: term, mode: 'insensitive' } },
             { visitors: { some: { fullName: { contains: term, mode: 'insensitive' } } } },
             { visitors: { some: { vehiclePlate: { contains: term, mode: 'insensitive' } } } },
+            { visitors: { some: { idCardNo: { contains: term.replace(/[\s-]/g, '') } } } },
           ],
         }),
       },
@@ -168,6 +186,7 @@ export class GateService {
     }
 
     if (visitor.gateStatus === 'INSIDE') throw new BadRequestException('บุคคลนี้บันทึกเข้าพื้นที่แล้ว');
+    if (!visitor.idCardNo) throw new BadRequestException(`ยังไม่มีเลขบัตรประชาชนของ ${visitor.fullName} — กรอกเลขบัตรก่อนบันทึกเข้า`);
 
     const first = visitor.request.status === 'APPROVED';
     await this.prisma.$transaction(async (tx) => {
@@ -190,6 +209,31 @@ export class GateService {
         `${visitor.fullName} ผ่าน ${GATE_LABEL[gate]} เวลา ${timeBkk()} น.`,
       );
     }
+  }
+
+  /** The guard fills in (or corrects) an ID number at the gate. */
+  async setIdCard(visitorId: number, raw: string) {
+    if (!validIdCard(raw)) throw new BadRequestException('เลขบัตรประชาชนไม่ถูกต้อง (13 หลัก หรือเลขพาสปอร์ตของชาวต่างชาติ)');
+    await this.visitorWithRequest(visitorId);
+    await this.prisma.requestVisitor.update({ where: { id: visitorId }, data: { idCardNo: normalizeIdCard(raw) } });
+  }
+
+  /** Record several people of one group at once; each person still follows the normal gate rules. */
+  async groupAction(user: AuthUser, requestId: number, direction: 'in' | 'out', dto: GroupActionDto) {
+    const visitors = await this.prisma.requestVisitor.findMany({ where: { requestId, id: { in: dto.visitorIds } }, orderBy: { seq: 'asc' } });
+    const done: number[] = [];
+    const failed: { id: number; name: string; reason: string }[] = [];
+    for (const v of visitors) {
+      try {
+        const body = { method: dto.method, gate: dto.gate } as GateActionDto;
+        if (direction === 'in') await this.checkIn(user, v.id, body);
+        else await this.checkOut(user, v.id, body);
+        done.push(v.id);
+      } catch (e) {
+        failed.push({ id: v.id, name: v.fullName, reason: (e as Error).message });
+      }
+    }
+    return { done: done.length, failed };
   }
 
   async checkOut(user: AuthUser, visitorId: number, dto: GateActionDto) {
@@ -316,6 +360,27 @@ export class GateController {
   @Get('logs')
   logs(@Query('date') date?: string) {
     return this.gate.logs(date);
+  }
+
+  @Put('visitors/:id/id-card')
+  @HttpCode(204)
+  @Roles('SECURITY')
+  idCard(@Param('id', ParseIntPipe) id: number, @Body() dto: IdCardDto) {
+    return this.gate.setIdCard(id, dto.idCardNo);
+  }
+
+  @Post('requests/:id/in')
+  @HttpCode(200)
+  @Roles('SECURITY')
+  groupIn(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: GroupActionDto) {
+    return this.gate.groupAction(user, id, 'in', dto);
+  }
+
+  @Post('requests/:id/out')
+  @HttpCode(200)
+  @Roles('SECURITY')
+  groupOut(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: GroupActionDto) {
+    return this.gate.groupAction(user, id, 'out', dto);
   }
 
   @Post('visitors/:id/in')
