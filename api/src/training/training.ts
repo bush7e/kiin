@@ -1,0 +1,541 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  Injectable,
+  NotFoundException,
+  Param,
+  ParseIntPipe,
+  Post,
+  Put,
+} from '@nestjs/common';
+import { Prisma, TrainingAttempt } from '@prisma/client';
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+  ValidateNested,
+} from 'class-validator';
+import { AuthUser, CurrentUser, hasRole, Roles } from '../common/auth';
+import { dateOnly, parseDateOnly, todayBkk } from '../common/dates';
+import { normalizeIdCard, validIdCard } from '../common/idcard';
+import { PrismaService } from '../common/prisma.service';
+
+/** A clip / rules reading counts for quizzes taken within this long (one sitting with the visitors). */
+const VIEW_VALID_MS = 12 * 60 * 60 * 1000;
+/** Guard against someone hammering the quiz for one person. */
+const MAX_ATTEMPTS_PER_DAY = 20;
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+const emptyToNull = ({ value }: { value: unknown }) => (value === '' ? null : typeof value === 'string' ? value.trim() : value);
+
+class QuestionDto {
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(1000) text: string;
+  @IsArray() @ArrayMinSize(2) @ArrayMaxSize(6) @IsString({ each: true }) @MinLength(1, { each: true }) @MaxLength(500, { each: true }) choices: string[];
+  @IsInt() @Min(0) @Max(5) correctIndex: number;
+}
+
+class QuizDto {
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(200) name: string;
+  @IsInt() @Min(1) passScore: number;
+  @IsBoolean() answersConfirmed: boolean;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => QuestionDto) questions: QuestionDto[];
+}
+
+class SetDto {
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(200) name: string;
+  @Transform(emptyToNull) @IsOptional() @IsString() @MaxLength(1000) description?: string | null;
+  @Transform(emptyToNull) @IsOptional() @IsString() @MaxLength(500) rulesTitle?: string | null;
+  @Transform(emptyToNull) @IsOptional() @IsString() @MaxLength(30000) rulesText?: string | null;
+  @Transform(emptyToNull) @IsOptional() @IsString() @MaxLength(500) videoUrl?: string | null;
+  @IsOptional() @IsInt() quizId?: number | null;
+  @IsInt() @Min(1) @Max(3650) validDays: number;
+  @IsBoolean() isActive: boolean;
+  @IsOptional() @IsInt() sortOrder?: number;
+}
+
+class ViewDto {
+  @IsInt() setId: number;
+  @IsOptional() @IsInt() requestId?: number;
+}
+
+class ViewUpdateDto {
+  @IsOptional() @IsBoolean() rulesAck?: boolean;
+  @IsOptional() @IsBoolean() videoEnded?: boolean;
+}
+
+class AttemptDto {
+  @IsInt() setId: number;
+  @IsInt() viewId: number;
+  @IsString() @MaxLength(30) idCardNo: string;
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) fullName: string;
+  @IsArray() @ArrayMaxSize(50) @IsInt({ each: true }) answers: number[];
+  @IsOptional() @IsInt() @Min(0) durationSec?: number;
+  @IsOptional() @IsInt() requestId?: number;
+}
+
+class StatusDto {
+  @IsInt() setId: number;
+  @IsArray() @ArrayMaxSize(200) @IsString({ each: true }) idCardNos: string[];
+}
+
+class ManualDto {
+  @IsInt() setId: number;
+  @IsString() @MaxLength(30) idCardNo: string;
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) fullName: string;
+  @Transform(trim) @IsString() @MinLength(3, { message: 'กรุณาระบุหมายเหตุ เช่น อบรมหน้างานโดยใคร เมื่อไร' }) @MaxLength(1000) note: string;
+}
+
+interface AnswerRecord {
+  seq: number;
+  text: string;
+  choices: string[];
+  chosen: number;
+  correct: number;
+}
+
+const addDays = (day: string, n: number) => new Date(parseDateOnly(day).getTime() + n * 86_400_000);
+
+@Injectable()
+export class TrainingService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** The pass that still counts today for each ID number (latest first). */
+  async validPasses(setId: number, idCardNos: string[]) {
+    const ids = [...new Set(idCardNos.filter(Boolean))];
+    if (!ids.length) return new Map<string, TrainingAttempt>();
+    const rows = await this.prisma.trainingAttempt.findMany({
+      where: { setId, idCardNo: { in: ids }, passed: true, expiresAt: { gte: parseDateOnly(todayBkk()) } },
+      orderBy: { finishedAt: 'desc' },
+    });
+    const map = new Map<string, TrainingAttempt>();
+    for (const r of rows) if (!map.has(r.idCardNo)) map.set(r.idCardNo, r);
+    return map;
+  }
+
+  /**
+   * Submitting a request whose training set is switched on: every visitor must hold a valid pass.
+   * The passes and attempts made for it are then linked to the request so จป. sees them on the assessment page.
+   */
+  async assertTrained(requestId: number, requesterId: number) {
+    const req = await this.prisma.request.findUniqueOrThrow({ where: { id: requestId }, include: { visitors: true, trainingSet: true } });
+    const set = req.trainingSet;
+    if (!set || !set.isActive) return;
+    const ids = req.visitors.map((v) => v.idCardNo ?? '');
+    const passes = await this.validPasses(set.id, ids);
+    const missing = req.visitors.filter((v) => !v.idCardNo || !passes.has(v.idCardNo));
+    if (missing.length) {
+      throw new BadRequestException(`ยังไม่ผ่านการอบรมความปลอดภัย (${set.name}): ${missing.map((v) => v.fullName).join(', ')} — ทำแบบทดสอบในส่วนที่ 4 ให้ครบทุกคนก่อนส่งคำขอ`);
+    }
+    const since = new Date(Date.now() - 14 * 86_400_000);
+    const linked = await this.prisma.trainingAttempt.findMany({
+      where: {
+        setId: set.id,
+        idCardNo: { in: ids.filter(Boolean) },
+        requestId: null,
+        OR: [{ id: { in: [...passes.values()].map((p) => p.id) } }, { userId: requesterId, finishedAt: { gte: since } }],
+      },
+      select: { id: true, viewId: true },
+    });
+    if (!linked.length) return;
+    await this.prisma.$transaction([
+      this.prisma.trainingAttempt.updateMany({ where: { id: { in: linked.map((a) => a.id) } }, data: { requestId } }),
+      this.prisma.trainingView.updateMany({
+        where: { id: { in: linked.map((a) => a.viewId).filter((x): x is number => !!x) }, requestId: null },
+        data: { requestId },
+      }),
+    ]);
+  }
+
+  /** Passing (quiz or recorded by จป.) also goes into the person's training records in "ค้นหาบุคคล". */
+  personRecord(tx: Prisma.TransactionClient, a: { idCardNo: string; setName: string; expiresAt: Date; userId: number; note: string }) {
+    return tx.personRecord.create({
+      data: {
+        idCardNo: a.idCardNo,
+        kind: 'TRAINING',
+        title: `อบรมความปลอดภัย: ${a.setName}`,
+        issuedAt: parseDateOnly(todayBkk()),
+        expiresAt: a.expiresAt,
+        note: a.note,
+        createdBy: a.userId,
+      },
+    });
+  }
+}
+
+@Controller('training')
+export class TrainingController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly training: TrainingService,
+  ) {}
+
+  private audit(user: AuthUser, entityId: string, action: string, data?: Prisma.InputJsonValue) {
+    return this.prisma.auditLog.create({ data: { userId: user.id, entity: 'training', entityId, action, newData: data } }).catch(() => undefined);
+  }
+
+  // ---------- for the request form ----------
+
+  /** Training sets the requester can pick (switched on and with a quiz). */
+  @Get('sets')
+  async sets() {
+    const rows = await this.prisma.trainingSet.findMany({
+      where: { isActive: true, quizId: { not: null } },
+      orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+      include: { quiz: { select: { passScore: true, _count: { select: { questions: true } } } } },
+    });
+    return rows.map((s) => ({
+      id: s.id,
+      name: s.name,
+      description: s.description,
+      hasRules: !!s.rulesText,
+      hasVideo: !!s.videoUrl,
+      questionCount: s.quiz?._count.questions ?? 0,
+      passScore: s.quiz?.passScore ?? 0,
+      validDays: s.validDays,
+    }));
+  }
+
+  /** Everything needed to run the training — without the answer key. */
+  @Get('sets/:id/take')
+  async take(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    const s = await this.prisma.trainingSet.findUnique({ where: { id }, include: { quiz: { include: { questions: { orderBy: { seq: 'asc' } } } } } });
+    if (!s || (!s.isActive && !hasRole(user, 'SAFETY'))) throw new NotFoundException('ไม่พบชุดอบรมนี้ หรือยังไม่เปิดใช้');
+    return {
+      id: s.id,
+      name: s.name,
+      rulesTitle: s.rulesTitle,
+      rules: s.rulesText ? s.rulesText.split('\n').map((x) => x.trim()).filter(Boolean) : [],
+      videoUrl: s.videoUrl,
+      validDays: s.validDays,
+      passScore: s.quiz?.passScore ?? 0,
+      questions: (s.quiz?.questions ?? []).map((q) => ({ id: q.id, seq: q.seq, text: q.text, choices: q.choices })),
+    };
+  }
+
+  /** Training standing of each person (by ID number) for one set. */
+  @Post('status')
+  @HttpCode(200)
+  async status(@Body() dto: StatusDto) {
+    const ids = dto.idCardNos.map(normalizeIdCard).filter((x) => validIdCard(x));
+    const passes = await this.training.validPasses(dto.setId, ids);
+    const recent = ids.length
+      ? await this.prisma.trainingAttempt.findMany({
+          where: { setId: dto.setId, idCardNo: { in: ids }, finishedAt: { gte: new Date(Date.now() - 7 * 86_400_000) } },
+          orderBy: { finishedAt: 'desc' },
+          select: { idCardNo: true, score: true, total: true, passed: true, finishedAt: true },
+        })
+      : [];
+    return ids.map((idCardNo) => {
+      const p = passes.get(idCardNo);
+      const mine = recent.filter((r) => r.idCardNo === idCardNo);
+      return {
+        idCardNo,
+        pass: p ? { method: p.method, score: p.score, total: p.total, finishedAt: p.finishedAt, expiresAt: p.expiresAt } : null,
+        last: mine[0] ?? null,
+        attempts: mine.length,
+      };
+    });
+  }
+
+  /** Start one sitting (rules + clip) on the employee's device. */
+  @Post('views')
+  async startView(@CurrentUser() user: AuthUser, @Body() dto: ViewDto) {
+    const s = await this.prisma.trainingSet.findUnique({ where: { id: dto.setId } });
+    if (!s || (!s.isActive && !hasRole(user, 'SAFETY'))) throw new NotFoundException('ไม่พบชุดอบรมนี้ หรือยังไม่เปิดใช้');
+    const requestId = dto.requestId ? (await this.prisma.request.findFirst({ where: { id: dto.requestId, requesterId: user.id }, select: { id: true } }))?.id : undefined;
+    const v = await this.prisma.trainingView.create({ data: { setId: s.id, userId: user.id, requestId: requestId ?? null } });
+    return { id: v.id, rulesAckAt: null, videoEndedAt: null };
+  }
+
+  @Put('views/:id')
+  async updateView(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: ViewUpdateDto) {
+    const v = await this.prisma.trainingView.findUnique({ where: { id } });
+    if (!v || v.userId !== user.id) throw new NotFoundException('ไม่พบการอบรมนี้');
+    const now = new Date();
+    const row = await this.prisma.trainingView.update({
+      where: { id },
+      data: {
+        ...(dto.rulesAck && !v.rulesAckAt && { rulesAckAt: now }),
+        ...(dto.videoEnded && !v.videoEndedAt && { videoEndedAt: now }),
+      },
+    });
+    return { id: row.id, rulesAckAt: row.rulesAckAt, videoEndedAt: row.videoEndedAt };
+  }
+
+  /** One person's quiz: graded here, the answer key never leaves the server. */
+  @Post('attempts')
+  async attempt(@CurrentUser() user: AuthUser, @Body() dto: AttemptDto) {
+    const idCardNo = normalizeIdCard(dto.idCardNo);
+    if (!validIdCard(idCardNo)) throw new BadRequestException('เลขบัตรประชาชนไม่ถูกต้อง (13 หลัก หรือเลขพาสปอร์ต)');
+    const set = await this.prisma.trainingSet.findUnique({ where: { id: dto.setId }, include: { quiz: { include: { questions: { orderBy: { seq: 'asc' } } } } } });
+    if (!set || !set.quiz || (!set.isActive && !hasRole(user, 'SAFETY'))) throw new NotFoundException('ไม่พบชุดอบรมนี้ หรือยังไม่เปิดใช้');
+
+    const view = await this.prisma.trainingView.findUnique({ where: { id: dto.viewId } });
+    if (!view || view.userId !== user.id || view.setId !== set.id) throw new BadRequestException('กรุณาเริ่มโหมดอบรมใหม่อีกครั้ง');
+    if (Date.now() - view.createdAt.getTime() > VIEW_VALID_MS) throw new BadRequestException('การอบรมรอบนี้นานเกิน 12 ชั่วโมงแล้ว กรุณาเริ่มโหมดอบรมใหม่ (อ่านกฎและดูคลิปอีกครั้ง)');
+    if (set.rulesText && !view.rulesAckAt) throw new BadRequestException('กรุณาอ่านและติ๊กรับทราบกฎระเบียบก่อนทำแบบทดสอบ');
+    if (set.videoUrl && !view.videoEndedAt) throw new BadRequestException('กรุณาดูคลิปอบรมให้จบก่อนทำแบบทดสอบ');
+
+    const today = todayBkk();
+    const [already, todayCount] = await Promise.all([
+      this.training.validPasses(set.id, [idCardNo]),
+      this.prisma.trainingAttempt.count({ where: { setId: set.id, idCardNo, finishedAt: { gte: new Date(`${today}T00:00:00+07:00`) } } }),
+    ]);
+    if (already.has(idCardNo)) throw new BadRequestException(`${dto.fullName} ผ่านการอบรมชุดนี้แล้ว ไม่ต้องสอบซ้ำ`);
+    if (todayCount >= MAX_ATTEMPTS_PER_DAY) throw new BadRequestException('ทำแบบทดสอบครบจำนวนครั้งต่อวันแล้ว กรุณาติดต่อ จป.');
+
+    const qs = set.quiz.questions;
+    if (dto.answers.length !== qs.length) throw new BadRequestException('กรุณาตอบให้ครบทุกข้อ');
+    const answers: AnswerRecord[] = qs.map((q, i) => {
+      const chosen = dto.answers[i];
+      if (!Number.isInteger(chosen) || chosen < 0 || chosen >= q.choices.length) throw new BadRequestException(`กรุณาตอบข้อ ${i + 1}`);
+      return { seq: q.seq, text: q.text, choices: q.choices, chosen, correct: q.correctIndex };
+    });
+    const score = answers.filter((a) => a.chosen === a.correct).length;
+    const passed = score >= set.quiz.passScore;
+    const expiresAt = passed ? addDays(today, set.validDays) : null;
+    const durationSec = Math.min(dto.durationSec ?? 0, 6 * 3600);
+    const requestId = dto.requestId ? (await this.prisma.request.findFirst({ where: { id: dto.requestId, requesterId: user.id }, select: { id: true } }))?.id : undefined;
+
+    const row = await this.prisma.$transaction(async (tx) => {
+      const a = await tx.trainingAttempt.create({
+        data: {
+          setId: set.id,
+          idCardNo,
+          fullName: dto.fullName,
+          method: 'QUIZ',
+          requestId: requestId ?? null,
+          viewId: view.id,
+          userId: user.id,
+          score,
+          total: qs.length,
+          passed,
+          answers: answers as unknown as Prisma.InputJsonValue,
+          startedAt: new Date(Date.now() - durationSec * 1000),
+          expiresAt,
+        },
+      });
+      if (passed && expiresAt) {
+        await this.training.personRecord(tx, { idCardNo, setName: set.name, expiresAt, userId: user.id, note: `สอบผ่าน ${score}/${qs.length} ในระบบ` });
+      }
+      return a;
+    });
+    return {
+      id: row.id,
+      score,
+      total: qs.length,
+      passScore: set.quiz.passScore,
+      passed,
+      expiresAt,
+      wrong: answers.filter((a) => a.chosen !== a.correct).map((a) => a.seq),
+    };
+  }
+
+  /** Training of one request for the request page, the risk assessment and the gate. */
+  @Get('request/:id')
+  async forRequest(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    const req = await this.prisma.request.findUnique({
+      where: { id },
+      include: { visitors: { orderBy: { seq: 'asc' } }, trainingSet: true, trainingViews: { include: { user: { select: { fullName: true } } }, orderBy: { createdAt: 'asc' } } },
+    });
+    if (!req) throw new NotFoundException('ไม่พบคำขอ');
+    if (req.requesterId !== user.id && !hasRole(user, 'SAFETY', 'APPROVER', 'HR', 'SECURITY')) throw new ForbiddenException('คุณไม่มีสิทธิ์ดูคำขอนี้');
+    const set = req.trainingSet;
+    if (!set) return { set: null, views: [], visitors: [], canSeeAnswers: false };
+
+    const canSeeAnswers = hasRole(user, 'SAFETY');
+    const ids = req.visitors.map((v) => v.idCardNo).filter((x): x is string => !!x);
+    const [passes, attempts] = await Promise.all([
+      this.training.validPasses(set.id, ids),
+      this.prisma.trainingAttempt.findMany({
+        where: { setId: set.id, requestId: id },
+        orderBy: { finishedAt: 'asc' },
+        include: { user: { select: { fullName: true } } },
+      }),
+    ]);
+    const present = (a: TrainingAttempt & { user: { fullName: string } }) => ({
+      id: a.id,
+      method: a.method,
+      score: a.score,
+      total: a.total,
+      passed: a.passed,
+      finishedAt: a.finishedAt,
+      durationSec: a.startedAt ? Math.round((a.finishedAt.getTime() - a.startedAt.getTime()) / 1000) : null,
+      note: a.note,
+      by: a.user.fullName,
+      wrong: canSeeAnswers ? ((a.answers as unknown as AnswerRecord[] | null) ?? []).filter((x) => x.chosen !== x.correct) : undefined,
+    });
+    const passRows = await this.prisma.trainingAttempt.findMany({
+      where: { id: { in: [...passes.values()].map((p) => p.id) } },
+      include: { user: { select: { fullName: true } }, request: { select: { requestNo: true } } },
+    });
+    return {
+      set: { id: set.id, name: set.name, isActive: set.isActive },
+      views: req.trainingViews.map((v) => ({ id: v.id, by: v.user.fullName, createdAt: v.createdAt, rulesAckAt: v.rulesAckAt, videoEndedAt: v.videoEndedAt })),
+      canSeeAnswers,
+      visitors: req.visitors.map((v) => {
+        const p = v.idCardNo ? passes.get(v.idCardNo) : undefined;
+        const pr = p && passRows.find((x) => x.id === p.id);
+        return {
+          visitorId: v.id,
+          fullName: v.fullName,
+          pass: pr
+            ? {
+                method: pr.method,
+                score: pr.score,
+                total: pr.total,
+                finishedAt: pr.finishedAt,
+                expiresAt: pr.expiresAt,
+                note: pr.note,
+                by: pr.user.fullName,
+                thisRequest: pr.requestId === id,
+                requestNo: pr.request?.requestNo ?? null,
+              }
+            : null,
+          attempts: attempts.filter((a) => a.idCardNo === v.idCardNo).map(present),
+        };
+      }),
+    };
+  }
+
+  // ---------- จป. (SAFETY) ----------
+
+  @Get('admin')
+  @Roles('SAFETY')
+  async admin() {
+    const [sets, quizzes, manual] = await Promise.all([
+      this.prisma.trainingSet.findMany({
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+        include: { _count: { select: { attempts: { where: { passed: true } } } } },
+      }),
+      this.prisma.trainingQuiz.findMany({ orderBy: { id: 'asc' }, include: { questions: { orderBy: { seq: 'asc' } }, sets: { select: { id: true, name: true } } } }),
+      this.prisma.trainingAttempt.findMany({
+        where: { method: 'MANUAL' },
+        orderBy: { finishedAt: 'desc' },
+        take: 20,
+        include: { set: { select: { name: true } }, user: { select: { fullName: true } } },
+      }),
+    ]);
+    return {
+      sets: sets.map(({ _count, ...s }) => ({ ...s, passedCount: _count.attempts })),
+      quizzes: quizzes.map((q) => ({ ...q, questions: q.questions.map(({ id, seq, text, choices, correctIndex }) => ({ id, seq, text, choices, correctIndex })) })),
+      manual: manual.map((m) => ({ id: m.id, setName: m.set.name, fullName: m.fullName, idCardNo: m.idCardNo, note: m.note, by: m.user.fullName, finishedAt: m.finishedAt, expiresAt: m.expiresAt })),
+    };
+  }
+
+  @Post('admin/sets')
+  @Roles('SAFETY')
+  async createSet(@CurrentUser() user: AuthUser, @Body() dto: SetDto) {
+    await this.checkSet(dto);
+    const max = await this.prisma.trainingSet.aggregate({ _max: { sortOrder: true } });
+    const row = await this.prisma.trainingSet.create({ data: { ...this.setFields(dto), sortOrder: dto.sortOrder ?? (max._max.sortOrder ?? 0) + 1 } });
+    await this.audit(user, String(row.id), 'CREATE_SET', { name: row.name });
+    return row;
+  }
+
+  @Put('admin/sets/:id')
+  @Roles('SAFETY')
+  async updateSet(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: SetDto) {
+    const before = await this.prisma.trainingSet.findUnique({ where: { id } });
+    if (!before) throw new NotFoundException('ไม่พบชุดอบรมนี้');
+    await this.checkSet(dto);
+    const row = await this.prisma.trainingSet.update({ where: { id }, data: { ...this.setFields(dto), ...(dto.sortOrder !== undefined && { sortOrder: dto.sortOrder }) } });
+    await this.audit(user, String(id), 'UPDATE_SET', { name: row.name, isActive: row.isActive, videoUrl: row.videoUrl, quizId: row.quizId, validDays: row.validDays });
+    return row;
+  }
+
+  @Post('admin/quizzes')
+  @Roles('SAFETY')
+  async createQuiz(@CurrentUser() user: AuthUser, @Body() dto: QuizDto) {
+    this.checkQuiz(dto);
+    const row = await this.prisma.trainingQuiz.create({
+      data: { name: dto.name, passScore: dto.passScore, answersConfirmed: dto.answersConfirmed, questions: { create: this.questions(dto) } },
+    });
+    await this.audit(user, String(row.id), 'CREATE_QUIZ', { name: row.name });
+    return row;
+  }
+
+  /** Replaces the questions; earlier attempts keep their own copy of the questions and answers. */
+  @Put('admin/quizzes/:id')
+  @Roles('SAFETY')
+  async updateQuiz(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: QuizDto) {
+    if (!(await this.prisma.trainingQuiz.findUnique({ where: { id } }))) throw new NotFoundException('ไม่พบชุดข้อสอบนี้');
+    this.checkQuiz(dto);
+    await this.prisma.$transaction([
+      this.prisma.trainingQuestion.deleteMany({ where: { quizId: id } }),
+      this.prisma.trainingQuiz.update({
+        where: { id },
+        data: { name: dto.name, passScore: dto.passScore, answersConfirmed: dto.answersConfirmed, questions: { create: this.questions(dto) } },
+      }),
+    ]);
+    await this.audit(user, String(id), 'UPDATE_QUIZ', { name: dto.name, passScore: dto.passScore, questions: dto.questions.length, answersConfirmed: dto.answersConfirmed });
+    return { id };
+  }
+
+  /** จป. trained someone on site (no phone, no internet…) and records the pass by hand. */
+  @Post('manual')
+  @Roles('SAFETY')
+  async manual(@CurrentUser() user: AuthUser, @Body() dto: ManualDto) {
+    const idCardNo = normalizeIdCard(dto.idCardNo);
+    if (!validIdCard(idCardNo)) throw new BadRequestException('เลขบัตรประชาชนไม่ถูกต้อง (13 หลัก หรือเลขพาสปอร์ต)');
+    const set = await this.prisma.trainingSet.findUnique({ where: { id: dto.setId } });
+    if (!set) throw new NotFoundException('ไม่พบชุดอบรมนี้');
+    const expiresAt = addDays(todayBkk(), set.validDays);
+    const row = await this.prisma.$transaction(async (tx) => {
+      const a = await tx.trainingAttempt.create({
+        data: { setId: set.id, idCardNo, fullName: dto.fullName, method: 'MANUAL', userId: user.id, passed: true, note: dto.note, expiresAt },
+      });
+      await this.training.personRecord(tx, { idCardNo, setName: set.name, expiresAt, userId: user.id, note: `จป. บันทึกผลอบรมหน้างาน: ${dto.note}` });
+      return a;
+    });
+    await this.audit(user, String(row.id), 'MANUAL_PASS', { setId: set.id, fullName: dto.fullName });
+    return { id: row.id, expiresAt: dateOnly(expiresAt) };
+  }
+
+  private setFields(dto: SetDto) {
+    return {
+      name: dto.name,
+      description: dto.description ?? null,
+      rulesTitle: dto.rulesTitle ?? null,
+      rulesText: dto.rulesText ?? null,
+      videoUrl: dto.videoUrl ?? null,
+      quizId: dto.quizId ?? null,
+      validDays: dto.validDays,
+      isActive: dto.isActive,
+    };
+  }
+
+  private async checkSet(dto: SetDto) {
+    if (dto.videoUrl && !/^https?:\/\//i.test(dto.videoUrl)) throw new BadRequestException('ลิงก์คลิปต้องขึ้นต้นด้วย http:// หรือ https://');
+    if (dto.quizId) {
+      const quiz = await this.prisma.trainingQuiz.findUnique({ where: { id: dto.quizId }, include: { _count: { select: { questions: true } } } });
+      if (!quiz) throw new BadRequestException('ไม่พบชุดข้อสอบที่เลือก');
+    }
+    if (dto.isActive && !dto.quizId) throw new BadRequestException('เปิดใช้ชุดอบรมได้เมื่อเลือกชุดข้อสอบแล้ว');
+  }
+
+  private checkQuiz(dto: QuizDto) {
+    if (dto.passScore > dto.questions.length) throw new BadRequestException(`เกณฑ์ผ่าน (${dto.passScore}) มากกว่าจำนวนข้อ (${dto.questions.length})`);
+    dto.questions.forEach((q, i) => {
+      if (q.correctIndex >= q.choices.length) throw new BadRequestException(`ข้อ ${i + 1}: กรุณาเลือกข้อที่ถูก`);
+      if (q.choices.some((c) => !c.trim())) throw new BadRequestException(`ข้อ ${i + 1}: ตัวเลือกต้องไม่ว่าง`);
+    });
+  }
+
+  private questions(dto: QuizDto) {
+    return dto.questions.map((q, i) => ({ seq: i + 1, text: q.text, choices: q.choices.map((c) => c.trim()), correctIndex: q.correctIndex }));
+  }
+}

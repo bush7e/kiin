@@ -1,13 +1,14 @@
 'use client';
 
 import { AlertTriangle, Camera, Car, CheckCircle2, Clock, DoorOpen, LogOut, QrCode, ScanLine, Search, ShieldCheck, UserCheck, Users, XCircle } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtTime } from '@/lib/format';
 import type { Visitor } from '@/lib/types';
 import { GATE_KEY, GATE_NAME, GateButton, GateDetail, QrScanner, type GateKind, type GateRequest, type InsideRow, type LogRow } from './gate-shared';
 import { Alert, Button, cx, Empty, Modal, Spinner } from './ui';
+import { ZoneCardChip } from './zone-card';
 
 type Tab = 'wait' | 'inside' | 'left';
 interface Row { visitor: Visitor; req: GateRequest }
@@ -53,6 +54,9 @@ export function GuardConsole() {
   const [selected, setSelected] = useState<{ request: GateRequest; highlight?: number; group?: boolean } | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [flash, setFlash] = useState<{ text: string; id: number } | null>(null);
+  // Identifies this screen, so a scan made here is not echoed back to it.
+  const clientId = useRef(Math.random().toString(36).slice(2));
+  const feedSince = useRef<number | null>(null);
   useEffect(() => {
     if (!flash) return;
     const t = setTimeout(() => setFlash(null), 5000);
@@ -71,6 +75,31 @@ export function GuardConsole() {
     }, 20_000);
     return () => clearInterval(t);
   }, [reloadToday, reloadInside, reloadLogs]);
+
+  // A scan made on another device (e.g. the guard's phone) opens the same result here, within a couple of seconds.
+  useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      try {
+        const feed = await api<{ last: number; scans: { seq: number; token: string; client: string; by: string }[] }>(`/gate/scan-feed?since=${feedSince.current ?? 0}`);
+        if (stop) return;
+        const first = feedSince.current === null;
+        feedSince.current = feed.last;
+        if (first) return; // do not replay scans from before this screen was opened
+        const fresh = feed.scans.filter((x) => x.client !== clientId.current).pop();
+        if (!fresh) return;
+        const res = await api<{ visitorId: number | null; group: boolean; request: GateRequest }>(`/gate/qr/${encodeURIComponent(fresh.token)}`);
+        if (stop) return;
+        setSelected({ request: res.request, highlight: res.visitorId ?? undefined, group: res.group });
+        setFlash({ text: `สแกนจากอุปกรณ์อื่น · ${fresh.by}`, id: Date.now() });
+      } catch {
+        /* transient; try again on the next tick */
+      }
+    };
+    void tick();
+    const t = setInterval(tick, 2000);
+    return () => { stop = true; clearInterval(t); };
+  }, []);
 
   const factory = gate === 'FACTORY';
   const rows: Row[] = (today.data ?? []).flatMap((req) => req.visitors.map((visitor) => ({ visitor, req })));
@@ -92,7 +121,7 @@ export function GuardConsole() {
     setScanOpen(false);
     setMessage(null);
     try {
-      const res = await api<{ visitorId: number | null; group: boolean; request: GateRequest }>(`/gate/qr/${encodeURIComponent(t)}`);
+      const res = await api<{ visitorId: number | null; group: boolean; request: GateRequest }>(`/gate/qr/${encodeURIComponent(t)}?client=${clientId.current}`);
       setSelected({ request: res.request, highlight: res.visitorId ?? undefined, group: res.group });
       setToken('');
     } catch (e) {
@@ -139,7 +168,7 @@ export function GuardConsole() {
           <div className="hidden max-w-xs rounded-xl bg-white/15 px-4 py-2 text-sm italic ring-1 ring-white/20 lg:block">
             “ตรวจสอบทุกครั้ง เพื่อความปลอดภัยของทุกคนในโรงงาน”
           </div>
-          <div className="flex flex-col items-end gap-1.5 text-sm">
+          <div className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-sm lg:w-auto lg:flex-col lg:items-end lg:justify-start">
             {assigned ? (
               <span className="rounded-full bg-white px-3.5 py-1 font-semibold text-brand-700 shadow">{GATE_NAME[assigned]}</span>
             ) : (
@@ -161,6 +190,15 @@ export function GuardConsole() {
           </div>
         </div>
       </div>
+
+      {/* phones: the scanner comes first, right under the header */}
+      <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:hidden">
+        <Button className="w-full py-4 text-lg" onClick={() => setScanOpen(true)}><ScanLine className="h-6 w-6" /> สแกน QR Code</Button>
+        <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); void lookup(token); }}>
+          <input className="input" placeholder="หรือกรอกรหัสจากบัตรผ่าน" value={token} onChange={(e) => setToken(e.target.value)} />
+          <Button type="submit" variant="outline">ตรวจสอบ</Button>
+        </form>
+      </section>
 
       {/* KPIs */}
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
@@ -196,7 +234,30 @@ export function GuardConsole() {
                 const list = waiting.filter((r) => match(r.visitor.fullName, r.req.applicantOrg, r.req.requestNo, r.visitor.vehiclePlate, r.req.purpose, r.visitor.idCardNo));
                 if (!list.length) return <Empty>{factory ? 'ไม่มีผู้ที่รอเข้าโซนโรงงาน' : 'ไม่มีผู้ที่รอเข้าพื้นที่'}</Empty>;
                 return (
-                  <table className="w-full text-sm">
+                  <>
+                  <ul className="divide-y divide-slate-100 sm:hidden">
+                    {list.map((r) => {
+                      const blocked = factory && !r.req.factoryAccess;
+                      return (
+                        <li key={r.visitor.id} className="space-y-2 p-3.5">
+                          <button onClick={() => open(r.req, r.visitor.id)} className="block w-full text-left">
+                            <div className="text-base font-bold text-brand-700">{r.visitor.fullName}</div>
+                            {r.visitor.position && <div className="text-xs text-slate-500">{r.visitor.position}</div>}
+                            <div className="mt-1 text-sm font-medium text-slate-800">{r.req.applicantOrg}</div>
+                            <ZoneCardChip factoryAccess={r.req.factoryAccess} className="mt-1" />
+                            <div className="text-xs text-slate-500"><span className="font-medium text-brand-700">{r.req.requestNo}</span> · นัด {r.req.timeFrom} น.</div>
+                          </button>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 text-sm text-slate-700"><Car className="h-4 w-4 text-slate-400" />{r.visitor.vehiclePlate || 'ไม่มีรถ'}</span>
+                            {blocked
+                              ? <span className="rounded-lg bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 ring-1 ring-inset ring-red-200">ไม่ได้รับอนุญาตเข้าโรงงาน</span>
+                              : gate && <GateButton visitorId={r.visitor.id} direction="in" gate={gate} method="MANUAL" plate={r.visitor.vehiclePlate} who={r.visitor.fullName} onDone={refreshAll} />}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <table className="hidden w-full text-sm sm:table">
                     <thead><tr className="bg-slate-50 text-left text-slate-600">
                       {["#","ชื่อ - สกุล","บริษัท / วัตถุประสงค์","เวลานัด","ทะเบียนรถ",""].map((h, i) => <th key={i} className="px-2.5 py-2.5 font-medium">{h}</th>)}
                     </tr></thead>
@@ -210,6 +271,7 @@ export function GuardConsole() {
                             <td className="px-2.5 py-3">
                               <div className="font-medium text-slate-800">{r.req.applicantOrg}</div>
                               <div className="text-xs text-slate-500"><span className="font-medium text-brand-700">{r.req.requestNo}</span> · {r.req.purpose}</div>
+                              <ZoneCardChip factoryAccess={r.req.factoryAccess} className="mt-1" />
                             </td>
                             <td className="whitespace-nowrap px-2.5 py-3">{r.req.timeFrom}</td>
                             <td className="px-2.5 py-3">{r.visitor.vehiclePlate ? <span className="inline-flex items-start gap-1"><Car className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />{r.visitor.vehiclePlate}</span> : <span className="text-slate-400">-</span>}</td>
@@ -223,6 +285,7 @@ export function GuardConsole() {
                       })}
                     </tbody>
                   </table>
+                  </>
                 );
               })()}
 
@@ -230,7 +293,29 @@ export function GuardConsole() {
                 const list = insideHere.filter((v) => match(v.fullName, v.request.applicantOrg, v.request.requestNo, v.vehiclePlate));
                 if (!list.length) return <Empty>ไม่มีบุคคลภายนอกอยู่ในพื้นที่</Empty>;
                 return (
-                  <table className="w-full text-sm">
+                  <>
+                  <ul className="divide-y divide-slate-100 sm:hidden">
+                    {list.map((v) => {
+                      const req = today.data!.find((x) => x.id === v.request.id);
+                      return (
+                        <li key={v.id} className="space-y-2 p-3.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-base font-bold">{req ? <button onClick={() => open(req, v.id)} className="text-left text-brand-700">{v.fullName}</button> : v.fullName}</div>
+                              <div className="text-sm text-slate-800">{v.request.applicantOrg}</div>
+                              <div className="text-xs text-slate-500">{v.request.requestNo} · เข้า {fmtTime(v.enteredAt)} · ออกภายใน {v.request.timeTo}</div>
+                            </div>
+                            <span className={cx('shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', v.inFactory ? 'bg-violet-50 text-violet-700 ring-violet-200' : 'bg-blue-50 text-blue-700 ring-blue-200')}>{v.inFactory ? 'โซนโรงงาน' : 'โซนออฟฟิศ'}</span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 text-sm text-slate-700"><Car className="h-4 w-4 text-slate-400" />{v.vehiclePlate || 'ไม่มีรถ'}</span>
+                            {gate && (gate === 'ENTRANCE' || v.inFactory) && <GateButton visitorId={v.id} direction="out" gate={gate} method="MANUAL" who={v.fullName} onDone={refreshAll} />}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <table className="hidden w-full text-sm sm:table">
                     <thead><tr className="bg-slate-50 text-left text-slate-600">
                       {["ชื่อ - สกุล","บริษัท / เลขที่คำขอ","ทะเบียนรถ","เข้า / กำหนดออก",""].map((h, i) => <th key={i} className="px-2.5 py-2.5 font-medium">{h}</th>)}
                     </tr></thead>
@@ -254,6 +339,7 @@ export function GuardConsole() {
                       })}
                     </tbody>
                   </table>
+                  </>
                 );
               })()}
 
@@ -261,7 +347,25 @@ export function GuardConsole() {
                 const list = outLogs.filter((l) => match(l.visitor.fullName, l.request.applicantOrg, l.request.requestNo, l.visitor.vehiclePlate));
                 if (!list.length) return <Empty>ยังไม่มีผู้ออกจากพื้นที่วันนี้</Empty>;
                 return (
-                  <table className="w-full text-sm">
+                  <>
+                  <ul className="divide-y divide-slate-100 sm:hidden">
+                    {list.map((l) => (
+                      <li key={l.id} className="p-3.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-base font-bold text-slate-800">{l.visitor.fullName}</div>
+                            <div className="text-sm text-slate-700">{l.request.applicantOrg}</div>
+                            <div className="text-xs text-slate-500">{l.request.requestNo} · {l.visitor.vehiclePlate ?? 'ไม่มีรถ'}</div>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <div className="text-sm font-semibold text-slate-800">{fmtTime(l.loggedAt)}</div>
+                            <div className="text-xs text-slate-500">{l.gateName ?? '-'}</div>
+                          </div>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                  <table className="hidden w-full text-sm sm:table">
                     <thead><tr className="bg-slate-50 text-left text-slate-600">
                       {["เวลาออก","ชื่อ - สกุล","บริษัท / เลขที่คำขอ","ทะเบียนรถ","ป้อม / ผู้บันทึก"].map((h, i) => <th key={i} className="px-2.5 py-2.5 font-medium">{h}</th>)}
                     </tr></thead>
@@ -277,6 +381,7 @@ export function GuardConsole() {
                       ))}
                     </tbody>
                   </table>
+                  </>
                 );
               })()}
             </div>
@@ -285,7 +390,7 @@ export function GuardConsole() {
 
         {/* right column */}
         <div className="space-y-4 sm:space-y-5">
-          <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm">
+          <section className="hidden rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:block">
             <h2 className="mb-3 flex items-center gap-2 font-semibold text-navy-800"><QrCode className="h-5 w-5 text-brand-600" /> สแกน QR Code / บัตรผ่าน</h2>
             <button onClick={() => setScanOpen(true)} className="group relative mx-auto flex h-44 w-full max-w-64 flex-col items-center justify-center gap-2 rounded-2xl bg-brand-50/60 transition hover:bg-brand-50">
               {['left-2 top-2 border-l-4 border-t-4 rounded-tl-xl', 'right-2 top-2 border-r-4 border-t-4 rounded-tr-xl', 'bottom-2 left-2 border-b-4 border-l-4 rounded-bl-xl', 'bottom-2 right-2 border-b-4 border-r-4 rounded-br-xl'].map((c) => (

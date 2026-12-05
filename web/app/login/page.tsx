@@ -1,6 +1,6 @@
 'use client';
 
-import { Lock, ShieldCheck, User } from 'lucide-react';
+import { Eye, EyeOff, Lock, ShieldCheck, User } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState, type FormEvent } from 'react';
 import { Brand } from '@/components/Brand';
@@ -12,6 +12,7 @@ function LoginForm() {
   const params = useSearchParams();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -43,7 +44,16 @@ function LoginForm() {
         <span className="mb-1 block text-sm font-medium text-slate-700">รหัสผ่าน</span>
         <div className="relative">
           <Lock className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <input type="password" className="input pl-9" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <input type={showPassword ? 'text' : 'password'} className="input pl-9 pr-10" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <button
+            type="button"
+            onClick={() => setShowPassword((s) => !s)}
+            className="absolute right-2 top-1.5 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+            title={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+          >
+            {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          </button>
         </div>
       </label>
       <Button type="submit" loading={loading} className="w-full py-2.5">

@@ -195,8 +195,8 @@ function GeneralGate() {
   );
 }
 
-/** Guards get the console layout; HR / admin keep the general view. */
+/** Guards and admins get the console layout (with the live scan feed); HR keeps the general view. */
 export default function GatePage() {
   const { user } = useAuth();
-  return user.roles.includes('SECURITY') ? <GuardConsole /> : <GeneralGate />;
+  return user.roles.includes('SECURITY') || user.roles.includes('ADMIN') ? <GuardConsole /> : <GeneralGate />;
 }

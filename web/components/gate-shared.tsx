@@ -3,9 +3,11 @@
 import { BadgeCheck, Car, CheckCircle2, ClipboardCheck, Clock, CreditCard, LogIn, LogOut, Pencil, ShieldAlert, Users, XCircle } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useState } from 'react';
-import { Button, cx, RiskBadge, Table } from '@/components/ui';
+import { Button, cx, RiskBadge } from '@/components/ui';
+import { TrainingGateInfo } from '@/components/training';
+import { ZoneCardBanner } from '@/components/zone-card';
 import { api } from '@/lib/api';
-import { fmtDateTime, fmtVisitDate, RESULT_LABEL } from '@/lib/format';
+import { fmtVisitDate, RESULT_LABEL } from '@/lib/format';
 import { fmtIdCard, normalizeIdCard, validIdCard } from '@/lib/idcard';
 import type { RiskLevel, Visitor } from '@/lib/types';
 
@@ -76,7 +78,6 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
   onDone: (message?: string) => void;
 }) {
   const allowed = !r.denyReason;
-  const scanned = r.visitors.find((v) => v.id === highlight);
   const canIn = (v: Visitor) => (gate === 'FACTORY' ? v.gateStatus === 'INSIDE' && !v.inFactory && r.factoryAccess : v.gateStatus !== 'INSIDE');
   const canOut = (v: Visitor) => (gate === 'FACTORY' ? !!v.inFactory : v.gateStatus === 'INSIDE');
   const [sel, setSel] = useState<number[]>(() => r.visitors.filter((v) => (gate === 'FACTORY' ? v.gateStatus === 'INSIDE' && !v.inFactory : v.gateStatus !== 'INSIDE')).map((v) => v.id));
@@ -100,122 +101,124 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
     }
   }
 
+  const factoryBlocked = allowed && gate === 'FACTORY' && !r.factoryAccess;
+  const verdict = !allowed ? 'deny' : factoryBlocked ? 'deny' : r.timeWarning ? 'warn' : 'ok';
+  const people = highlight ? [...r.visitors].sort((a, b) => Number(b.id === highlight) - Number(a.id === highlight)) : r.visitors;
+  const statusOf = (v: Visitor) =>
+    v.gateStatus === 'INSIDE' && v.inFactory ? { t: 'อยู่ในโซนโรงงาน', c: 'bg-violet-100 text-violet-700' }
+      : v.gateStatus === 'INSIDE' ? { t: 'อยู่ในพื้นที่ (ออฟฟิศ)', c: 'bg-blue-100 text-blue-700' }
+      : v.gateStatus === 'LEFT' ? { t: 'ออกแล้ว', c: 'bg-green-100 text-green-700' }
+      : { t: 'ยังไม่เข้า', c: 'bg-slate-100 text-slate-600' };
+
   return (
     <div className="space-y-4">
-      {group && (
-        <div className="flex items-center gap-3 rounded-2xl bg-violet-50 p-3.5 text-violet-900 ring-1 ring-violet-200">
-          <Users className="h-6 w-6 shrink-0 text-violet-600" />
-          <div className="text-sm"><b>สแกนบัตรกลุ่มคณะ</b> — {r.visitors.length} คน ตรวจเลขบัตรประชาชนของแต่ละคน ติ๊กคนที่มาจริง แล้วกดบันทึกทีเดียว</div>
+      {/* 1. the answer the guard needs first */}
+      <div className={cx('rounded-3xl p-4 ring-1', verdict === 'ok' && 'bg-green-50 text-green-900 ring-green-200', verdict === 'warn' && 'bg-amber-50 text-amber-900 ring-amber-300', verdict === 'deny' && 'bg-red-50 text-red-800 ring-red-200')}>
+        <div className="flex items-center gap-3">
+          {verdict === 'deny' ? <XCircle className="h-12 w-12 shrink-0" /> : <CheckCircle2 className="h-12 w-12 shrink-0" />}
+          <div className="min-w-0">
+            <div className="text-2xl font-extrabold leading-tight">
+              {!allowed ? 'ไม่อนุญาตให้เข้า' : factoryBlocked ? 'ห้ามเข้าโซนโรงงาน' : 'อนุญาตให้เข้าได้'}
+            </div>
+            <div className="text-sm">{r.denyReason ?? (factoryBlocked ? r.factoryDenyReason : `${fmtVisitDate(r)} · ${r.timeFrom}–${r.timeTo} น.`)}</div>
+          </div>
         </div>
-      )}
-      <div className={cx('flex items-center gap-3 rounded-2xl p-4 ring-1', allowed ? 'bg-green-50 text-green-800 ring-green-200' : 'bg-red-50 text-red-800 ring-red-200')}>
-        {allowed ? <CheckCircle2 className="h-12 w-12 shrink-0" /> : <XCircle className="h-12 w-12 shrink-0" />}
-        <div>
-          <div className="text-xl font-bold">{allowed ? 'ได้รับอนุมัติ — อนุญาตให้เข้าพื้นที่ได้' : 'ไม่อนุญาตให้เข้าพื้นที่'}</div>
-          <div className="text-sm">{r.denyReason ?? `${fmtVisitDate(r)} เวลา ${r.timeFrom}–${r.timeTo} น.`}</div>
-        </div>
+        {allowed && (
+          <ZoneCardBanner factoryAccess={r.factoryAccess} className="mt-3" />
+        )}
+        {allowed && <div className="mt-2"><TrainingGateInfo requestId={r.id} visitorId={group ? null : highlight} /></div>}
+        {allowed && r.timeWarning && (
+          <div className="mt-2 flex items-start gap-2 text-sm font-semibold"><Clock className="mt-0.5 h-4 w-4 shrink-0" /> {r.timeWarning} — โปรดตรวจสอบกับผู้พาเข้าก่อนอนุญาต</div>
+        )}
       </div>
-      {allowed && (
-        <div className={cx('flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold ring-1', r.factoryAccess ? 'bg-violet-50 text-violet-800 ring-violet-200' : 'bg-amber-50 text-amber-900 ring-amber-300')}>
-          {r.factoryAccess ? 'อนุญาตเข้า: โซนออฟฟิศ + โซนโรงงาน (ผ่านป้อม 1 แล้วเข้าป้อม 2)' : 'อนุญาตเข้า: เฉพาะโซนออฟฟิศ (ป้อม 1) — ห้ามเข้าโซนโรงงาน'}
-        </div>
-      )}
-      {allowed && gate === 'FACTORY' && !r.factoryAccess && (
-        <div className="flex items-center gap-3 rounded-2xl bg-red-50 p-4 text-red-800 ring-1 ring-red-200">
-          <XCircle className="h-10 w-10 shrink-0" />
-          <div><div className="text-lg font-bold">ไม่อนุญาตให้เข้าโซนโรงงาน</div><div className="text-sm">{r.factoryDenyReason}</div></div>
-        </div>
-      )}
-      {allowed && r.timeWarning && (
-        <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
-          <Clock className="h-5 w-5 shrink-0" /> {r.timeWarning} — โปรดตรวจสอบกับผู้พาเข้าก่อนอนุญาต
-        </div>
-      )}
 
-      {scanned && (
-        <div className="rounded-2xl border-2 border-brand-500 bg-brand-50 p-4">
-          <div className="text-xs font-semibold text-brand-700">ผู้ถือบัตรที่สแกน — ตรวจให้ตรงกับตัวบุคคลและรถ</div>
-          <div className="mt-1 text-2xl font-bold text-navy-800">{scanned.fullName}</div>
-          <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-700">
-            {scanned.position && <span>ตำแหน่ง {scanned.position}</span>}
-            <span className="flex items-center gap-1"><Car className="h-4 w-4" /> ทะเบียนรถ <b>{scanned.vehiclePlate || 'ไม่ได้ระบุ'}</b></span>
-            <span className="flex items-center gap-1"><CreditCard className="h-4 w-4" /> เลขบัตรประชาชน <b className="font-mono tracking-wide">{fmtIdCard(scanned.idCardNo) || 'ยังไม่มี'}</b></span>
-          </div>
+      {/* 2. who */}
+      <div>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h3 className="flex items-center gap-1.5 font-bold text-navy-800"><Users className="h-5 w-5 text-brand-600" /> ผู้เข้าพื้นที่ {r.visitors.length} คน</h3>
+          {group && <span className="text-xs text-violet-700">ติ๊กคนที่มาจริง แล้วกดบันทึกด้านล่าง</span>}
         </div>
-      )}
-
-      <ul className="grid gap-2 sm:grid-cols-2">
-        <li className={cx('flex items-start gap-2 rounded-xl p-3 text-sm ring-1', r.assessment ? 'bg-white ring-slate-200' : 'bg-red-50 ring-red-200')}>
-          <ClipboardCheck className={cx('mt-0.5 h-5 w-5 shrink-0', r.assessment ? 'text-green-600' : 'text-red-500')} />
-          <div>
-            <div className="font-semibold text-navy-800">{r.assessment ? 'ผ่านการประเมินความเสี่ยงแล้ว' : 'ยังไม่มีผลการประเมินความเสี่ยง'}</div>
-            {r.assessment && <div className="text-slate-600">{RESULT_LABEL[r.assessment.result]} · จป. {r.assessment.by}<br />{fmtDateTime(r.assessment.at)}</div>}
-          </div>
-        </li>
-        <li className={cx('flex items-start gap-2 rounded-xl p-3 text-sm ring-1', r.approval ? 'bg-white ring-slate-200' : 'bg-amber-50 ring-amber-200')}>
-          <BadgeCheck className={cx('mt-0.5 h-5 w-5 shrink-0', r.approval ? 'text-green-600' : 'text-amber-500')} />
-          <div>
-            <div className="font-semibold text-navy-800">{r.approval ? 'ผู้จัดการฝ่ายอนุมัติแล้ว' : 'อนุมัติเข้าพื้นที่แล้ว'}</div>
-            {r.approval && <div className="text-slate-600">{r.approval.by}{r.approval.position && ` (${r.approval.position})`}{r.approval.at && <><br />{fmtDateTime(r.approval.at)}</>}</div>}
-          </div>
-        </li>
-      </ul>
-
-      <dl className="grid gap-3 rounded-xl border border-slate-200 p-4 text-sm sm:grid-cols-2">
-        <div><dt className="text-xs text-slate-500">บริษัท / หน่วยงาน</dt><dd className="font-medium">{r.applicantOrg} ({r.visitorType})</dd></div>
-        <div><dt className="text-xs text-slate-500">ผู้ขออนุญาต (หัวหน้าคณะ)</dt><dd className="font-medium">{r.applicantName}</dd></div>
-        <div><dt className="text-xs text-slate-500">วัน - เวลาที่อนุญาต</dt><dd className="font-medium">{fmtVisitDate(r)} · {r.timeFrom}–{r.timeTo} น.</dd></div>
-        <div><dt className="text-xs text-slate-500">ฝ่ายที่ไปทำงาน</dt><dd className="font-medium">{r.approvalDepartment ?? '-'}</dd></div>
-        <div className="sm:col-span-2"><dt className="text-xs text-slate-500">พื้นที่ที่อนุญาตให้เข้า</dt><dd className="mt-1 flex flex-wrap gap-1.5">{r.areas.map((a) => <span key={a} className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">{a}</span>)}</dd></div>
-        <div className="sm:col-span-2"><dt className="text-xs text-slate-500">วัตถุประสงค์</dt><dd>{r.purpose}</dd></div>
-        <div className="rounded-lg bg-brand-50 px-3 py-2 sm:col-span-2">
-          <dt className="text-xs font-medium text-brand-700">พนักงานผู้พาเข้า (ติดต่อได้ที่)</dt>
-          <dd className="font-semibold text-navy-800">{r.host.fullName}{r.host.phone && ` · โทร ${r.host.phone}`}{r.department && <span className="font-normal text-slate-600"> · {r.department}</span>}</dd>
-        </div>
-      </dl>
-
-      <div className="flex flex-wrap gap-2">
-        {r.riskLevel && <RiskBadge level={r.riskLevel} />}
-        <span className={cx('rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset', r.photoRequested ? 'bg-amber-50 text-amber-700 ring-amber-200' : 'bg-slate-100 text-slate-600 ring-slate-200')}>
-          {r.photoRequested ? 'อนุญาตให้ถ่ายภาพ' : 'ห้ามถ่ายภาพ'}
-        </span>
+        <ul className="space-y-2.5">
+          {people.map((v) => {
+            const st = statusOf(v);
+            const mine = v.id === highlight;
+            return (
+              <li key={v.id} className={cx('rounded-2xl p-3.5 ring-1', mine ? 'bg-brand-50 ring-2 ring-brand-500' : 'bg-white ring-slate-200')}>
+                <div className="flex items-start gap-3">
+                  {group && <input type="checkbox" className="mt-1.5 h-5 w-5 shrink-0 accent-brand-600" checked={sel.includes(v.id)} onChange={(e) => setSel((s) => (e.target.checked ? [...s, v.id] : s.filter((x) => x !== v.id)))} />}
+                  <div className="min-w-0 flex-1">
+                    {mine && <div className="text-[11px] font-bold text-brand-700">ผู้ถือบัตรที่สแกน — ตรวจให้ตรงกับตัวบุคคล</div>}
+                    <div className="text-lg font-bold leading-tight text-navy-800">{v.fullName}</div>
+                    {v.position && <div className="text-xs text-slate-500">{v.position}</div>}
+                  </div>
+                  <span className={cx('shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold', st.c)}>{st.t}</span>
+                </div>
+                <div className="mt-2.5 grid gap-2 text-sm sm:grid-cols-2">
+                  <div className="rounded-xl bg-slate-50 px-3 py-2">
+                    <div className="flex items-center gap-1 text-[11px] text-slate-500"><CreditCard className="h-3.5 w-3.5" /> เลขบัตรประชาชน</div>
+                    <IdCardCell v={v} canEdit={canRecord} onDone={onDone} />
+                  </div>
+                  <div className="rounded-xl bg-slate-50 px-3 py-2">
+                    <div className="flex items-center gap-1 text-[11px] text-slate-500"><Car className="h-3.5 w-3.5" /> ทะเบียนรถ</div>
+                    <div className="font-semibold text-slate-800">{v.vehiclePlate || 'ไม่มีรถ'}</div>
+                  </div>
+                </div>
+                {!group && (
+                  <div className="mt-2.5 flex justify-end">
+                    {canRecord && gate === 'ENTRANCE' && allowed && v.gateStatus !== 'INSIDE' && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} onDone={onDone} />}
+                    {canRecord && gate === 'ENTRANCE' && v.gateStatus === 'INSIDE' && <GateButton visitorId={v.id} direction="out" gate={gate} method={mine ? method : 'MANUAL'} who={v.fullName} onDone={onDone} />}
+                    {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus === 'INSIDE' && !v.inFactory && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} onDone={onDone} />}
+                    {canRecord && gate === 'FACTORY' && v.inFactory && <GateButton visitorId={v.id} direction="out" gate={gate} method={mine ? method : 'MANUAL'} who={v.fullName} onDone={onDone} />}
+                    {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus !== 'INSIDE' && <span className="text-xs font-medium text-amber-700">ต้องผ่านป้อม 1 ก่อน</span>}
+                    {canRecord && !gate && <span className="text-xs font-medium text-amber-700">เลือกป้อมก่อน</span>}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </div>
+
+      {/* 3. conditions the guard must relay */}
+      {r.riskConditions && (
+        <div className="rounded-2xl border border-orange-300 bg-orange-50 p-3 text-sm text-orange-900">
+          <b>อนุญาตแบบมีเงื่อนไข (จป.): </b>{r.riskConditions}
+        </div>
+      )}
       {r.measures.length > 0 && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
-          <div className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-amber-800"><ShieldAlert className="h-4 w-4" /> มาตรการที่ต้องแจ้งผู้เข้าพื้นที่</div>
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3">
+          <div className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-amber-800"><ShieldAlert className="h-4 w-4" /> แจ้งผู้เข้าพื้นที่ก่อนเข้า</div>
           <ul className="list-inside list-disc text-sm text-amber-900">{r.measures.map((m) => <li key={m}>{m}</li>)}</ul>
         </div>
       )}
 
-      {r.riskConditions && (
-        <div className="rounded-lg border border-orange-300 bg-orange-50 p-3 text-sm text-orange-900">
-          <b>อนุญาตแบบมีเงื่อนไข (จป.): </b>{r.riskConditions}
+      {/* 4. approval proof + request details */}
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        <div className={cx('flex items-center gap-1.5 rounded-xl px-3 py-2 font-semibold ring-1', r.assessment ? 'bg-white text-green-700 ring-slate-200' : 'bg-red-50 text-red-700 ring-red-200')}>
+          <ClipboardCheck className="h-4 w-4 shrink-0" /> {r.assessment ? 'ประเมินความเสี่ยงแล้ว' : 'ยังไม่ประเมินความเสี่ยง'}
         </div>
-      )}
+        <div className={cx('flex items-center gap-1.5 rounded-xl px-3 py-2 font-semibold ring-1', r.approval ? 'bg-white text-green-700 ring-slate-200' : 'bg-amber-50 text-amber-700 ring-amber-200')}>
+          <BadgeCheck className="h-4 w-4 shrink-0" /> {r.approval ? 'ผู้จัดการอนุมัติแล้ว' : 'อนุมัติเข้าพื้นที่แล้ว'}
+        </div>
+      </div>
 
-      <Table head={[...(group ? [''] : []), 'ชื่อ - สกุล', 'เลขบัตรประชาชน', 'ทะเบียนรถ', 'สถานะ', ...(group ? [] : [''])]}>
-        {r.visitors.map((v) => (
-          <tr key={v.id} className={cx(v.id === highlight && 'bg-blue-50')}>
-            {group && (
-              <td className="px-3 py-2.5">
-                <input type="checkbox" checked={sel.includes(v.id)} onChange={(e) => setSel((s) => (e.target.checked ? [...s, v.id] : s.filter((x) => x !== v.id)))} />
-              </td>
-            )}
-            <td className="px-3 py-2.5">{v.fullName}<div className="text-xs text-slate-500">{v.position}</div></td>
-            <td className="px-3 py-2.5"><IdCardCell v={v} canEdit={canRecord} onDone={onDone} /></td>
-            <td className="px-3 py-2.5">{v.vehiclePlate ? <span className="flex items-center gap-1"><Car className="h-4 w-4 text-slate-400" />{v.vehiclePlate}</span> : '-'}</td>
-            <td className="px-3 py-2.5">{v.gateStatus === 'INSIDE' && v.inFactory ? <span className="font-medium text-violet-600">อยู่ในโซนโรงงาน</span> : { NOT_ARRIVED: 'ยังไม่เข้า', INSIDE: <span className="font-medium text-blue-600">อยู่ในพื้นที่ (โซนออฟฟิศ)</span>, LEFT: <span className="text-green-600">ออกแล้ว</span> }[v.gateStatus]}</td>
-            {!group && <td className="px-3 py-2.5 text-right">
-              {canRecord && gate === 'ENTRANCE' && allowed && v.gateStatus !== 'INSIDE' && <GateButton visitorId={v.id} direction="in" gate={gate} method={v.id === highlight ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} onDone={onDone} />}
-              {canRecord && gate === 'ENTRANCE' && v.gateStatus === 'INSIDE' && <GateButton visitorId={v.id} direction="out" gate={gate} method={v.id === highlight ? method : 'MANUAL'} who={v.fullName} onDone={onDone} />}
-              {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus === 'INSIDE' && !v.inFactory && <GateButton visitorId={v.id} direction="in" gate={gate} method={v.id === highlight ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} onDone={onDone} />}
-              {canRecord && gate === 'FACTORY' && v.inFactory && <GateButton visitorId={v.id} direction="out" gate={gate} method={v.id === highlight ? method : 'MANUAL'} who={v.fullName} onDone={onDone} />}
-              {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus !== 'INSIDE' && <span className="text-xs font-medium text-amber-700">ต้องผ่านป้อม 1 ก่อน</span>}
-              {canRecord && !gate && <span className="text-xs font-medium text-amber-700">เลือกป้อมก่อน</span>}
-            </td>}
-          </tr>
-        ))}
-      </Table>
+      <dl className="grid gap-3 rounded-2xl border border-slate-200 p-4 text-sm sm:grid-cols-2">
+        <div><dt className="text-xs text-slate-500">บริษัท / หน่วยงาน</dt><dd className="font-medium">{r.applicantOrg}</dd></div>
+        <div><dt className="text-xs text-slate-500">ผู้ขออนุญาต (หัวหน้าคณะ)</dt><dd className="font-medium">{r.applicantName}</dd></div>
+        <div className="sm:col-span-2"><dt className="text-xs text-slate-500">พื้นที่ที่อนุญาตให้เข้า</dt><dd className="mt-1 flex flex-wrap gap-1.5">{r.areas.map((a) => <span key={a} className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">{a}</span>)}</dd></div>
+        <div className="sm:col-span-2"><dt className="text-xs text-slate-500">วัตถุประสงค์</dt><dd>{r.purpose}</dd></div>
+        <div className="rounded-xl bg-brand-50 px-3 py-2 sm:col-span-2">
+          <dt className="text-xs font-medium text-brand-700">พนักงานผู้พาเข้า (โทรยืนยันได้)</dt>
+          <dd className="font-semibold text-navy-800">{r.host.fullName}{r.host.phone && ` · โทร ${r.host.phone}`}{r.department && <span className="font-normal text-slate-600"> · {r.department}</span>}</dd>
+        </div>
+        <div className="flex flex-wrap gap-2 sm:col-span-2">
+          {r.riskLevel && <RiskBadge level={r.riskLevel} />}
+          <span className={cx('rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset', r.photoRequested ? 'bg-amber-50 text-amber-700 ring-amber-200' : 'bg-slate-100 text-slate-600 ring-slate-200')}>
+            {r.photoRequested ? 'อนุญาตให้ถ่ายภาพ' : 'ห้ามถ่ายภาพ'}
+          </span>
+        </div>
+      </dl>
+
 
       {group && canRecord && (
         <div className="sticky bottom-0 -mx-5 -mb-5 rounded-b-3xl border-t border-slate-200 bg-white/95 p-4 backdrop-blur">

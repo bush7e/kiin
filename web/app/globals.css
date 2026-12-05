@@ -2,13 +2,16 @@
 
 @theme {
   --font-sans: var(--font-thai), ui-sans-serif, system-ui, sans-serif;
-  --color-brand-50: #eff6ff;
-  --color-brand-100: #dbeafe;
-  --color-brand-500: #2563eb;
-  --color-brand-600: #1d4ed8;
-  --color-brand-700: #1e40af;
-  --color-navy-800: #0f2a5c;
-  --color-navy-900: #0b1f45;
+  --color-brand-50: #f0f9ff;
+  --color-brand-100: #e0f2fe;
+  --color-brand-200: #bae6fd;
+  --color-brand-300: #7dd3fc;
+  --color-brand-400: #38bdf8;
+  --color-brand-500: #0ea5e9;
+  --color-brand-600: #0284c7;
+  --color-brand-700: #0369a1;
+  --color-navy-800: #0e3a5f;
+  --color-navy-900: #0c2d48;
   --color-leaf-500: #16a34a;
   --color-leaf-600: #15803d;
 }
@@ -27,7 +30,7 @@ input[type='radio'] {
 
 body {
   overflow-x: hidden;
-  background: #f1f5fb;
+  background: #eef6fb;
   color: #0f172a;
 }
 
@@ -67,6 +70,47 @@ body {
   }
 }
 
+/* Header bell: while there are notifications the user has not looked at yet, it shakes for about a second every 3.5 seconds. */
+@keyframes bellAlert {
+  0%,
+  31%,
+  100% {
+    transform: rotate(0);
+  }
+  3% {
+    transform: rotate(20deg);
+  }
+  7% {
+    transform: rotate(-18deg);
+  }
+  11% {
+    transform: rotate(15deg);
+  }
+  15% {
+    transform: rotate(-12deg);
+  }
+  19% {
+    transform: rotate(8deg);
+  }
+  23% {
+    transform: rotate(-5deg);
+  }
+  27% {
+    transform: rotate(3deg);
+  }
+}
+
+@keyframes badgeAlert {
+  0%,
+  14%,
+  100% {
+    transform: scale(1);
+  }
+  6% {
+    transform: scale(1.4);
+  }
+}
+
 @media print {
   .no-print {
     display: none !important;
@@ -74,10 +118,37 @@ body {
   body {
     background: white;
   }
+  /* pass cards keep their green / yellow zone colour on paper */
+  article[id^='pass-'] {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }
 
 /* Dropdown lists keep dark text even when the control sits on a dark hero header. */
 select.input option {
   color: #0f172a;
   background: #ffffff;
+}
+
+/* iOS Safari gives date/time inputs a fixed intrinsic width that pokes out of narrow grid cells; make them behave like text inputs. */
+.input[type='date'],
+.input[type='time'],
+.input[type='datetime-local'] {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.75rem;
+  -webkit-appearance: none;
+  appearance: none;
+  text-align: left;
+}
+.input::-webkit-date-and-time-value {
+  text-align: left;
+}
+
+/* Desktop screens: render at 90% so more fits without the user having to zoom the browser out. Phones keep full size. */
+@media (min-width: 1024px) {
+  html {
+    font-size: 90%;
+  }
 }

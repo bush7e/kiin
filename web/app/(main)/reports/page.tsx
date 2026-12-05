@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { cx, Empty, Spinner } from '@/components/ui';
+import { Alert, cx, Empty, Spinner } from '@/components/ui';
 import { useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
@@ -44,7 +44,7 @@ interface Breakdown {
   topOrgs: Row[];
 }
 
-const COLORS = ['#1d4ed8', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#64748b'];
+const COLORS = ['#0284c7', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#64748b'];
 const STATUS_COLOR: Record<string, string> = {
   PENDING_SAFETY: '#f59e0b', PENDING_HR: '#f97316', PENDING_APPROVAL: '#eab308', RETURNED: '#a855f7',
   APPROVED: '#16a34a', IN_PROGRESS: '#0891b2', COMPLETED: '#1d4ed8', REJECTED: '#ef4444', CANCELLED: '#94a3b8', EXPIRED: '#64748b',
@@ -99,7 +99,7 @@ function Kpi({ icon: Icon, label, value, unit, sub, accent, tint }: {
 }
 
 /** Ranked list: gold / silver / bronze chips and proportional bars. */
-function RankBars({ rows, color = '#1d4ed8', empty = 'ยังไม่มีข้อมูล' }: { rows: Row[]; color?: string; empty?: string }) {
+function RankBars({ rows, color = '#0284c7', empty = 'ยังไม่มีข้อมูล' }: { rows: Row[]; color?: string; empty?: string }) {
   if (!rows.length) return <Empty>{empty}</Empty>;
   const max = Math.max(...rows.map((r) => r.count), 1);
   const chip = ['bg-amber-400 text-white', 'bg-slate-400 text-white', 'bg-orange-400 text-white'];
@@ -164,6 +164,8 @@ export default function ReportsPage() {
   const diff = s ? s.thisMonth - s.lastMonth : 0;
   const riskTotal = b?.byRisk.reduce((n, r) => n + r.count, 0) ?? 0;
   const gateTotal = g ? g.waiting + g.inside + g.left : 0;
+  // Reports are for HR and the department heads (จป. does not use them).
+  if (!hasRole('HR', 'APPROVER')) return <Alert>หน้านี้สำหรับ HR และหัวหน้าฝ่ายเท่านั้น</Alert>;
   const chartData = (monthly.data ?? []).slice(-range).map((m) => ({ ...m, label: monthLabel(m.month) }));
 
   const gateStats = [

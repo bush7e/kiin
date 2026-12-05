@@ -21,9 +21,19 @@ interface Row {
   Cmb1NameT: string | null;
   CurrentTel: string | null;
   ResignStatus: boolean;
+  EndDate: Date | null;
 }
 
-const COLUMNS = 'PersonCode, InitialT, FnameT, LnameT, PositionNameT, Cmb1ID, Cmb1NameT, CurrentTel, ResignStatus';
+const COLUMNS = 'PersonCode, InitialT, FnameT, LnameT, PositionNameT, Cmb1ID, Cmb1NameT, CurrentTel, ResignStatus, EndDate';
+
+/**
+ * Who is still employed. `V_Bank.ResignStatus` does NOT mean "has resigned": checked against the real data (16 พ.ย. 2569),
+ * every ResignStatus = 0 row has an EndDate in the past (3,615 people who left) while ResignStatus = 1 rows have no EndDate
+ * (1,329 of 1,330 — the people who work here now). So an employee is working when ResignStatus = 1 and there is no EndDate,
+ * or the EndDate has not passed yet.
+ */
+const WORKING_SQL = '(ResignStatus = 1 AND (EndDate IS NULL OR EndDate > GETDATE()))';
+const isWorking = (r: Pick<Row, 'ResignStatus' | 'EndDate'>) => !!r.ResignStatus && (!r.EndDate || r.EndDate.getTime() > Date.now());
 
 /**
  * Read-only access to the HR database (CyberHRM, view V_Bank) on SQL Server.
@@ -48,12 +58,12 @@ export class HrmService implements OnModuleDestroy {
    */
   async verify(code: string, password: string): Promise<{ status: 'ok'; employee: HrmEmployee } | { status: 'resigned' | 'invalid' }> {
     const rows = await this.query<Row & { Pws: string | null }>(
-      `SELECT TOP (5) ${COLUMNS}, Pws FROM V_Bank WHERE PersonCode = @code ORDER BY ResignStatus ASC, StartDate DESC`,
+      `SELECT TOP (5) ${COLUMNS}, Pws FROM V_Bank WHERE PersonCode = @code ORDER BY CASE WHEN ${WORKING_SQL} THEN 0 ELSE 1 END, StartDate DESC`,
       { code },
     );
     // Compared here, not in SQL, so the check is case-sensitive whatever the column collation.
     const matches = rows.filter((r) => r.Pws !== null && r.Pws === password);
-    const active = matches.find((r) => !r.ResignStatus);
+    const active = matches.find(isWorking);
     if (active) return { status: 'ok', employee: toEmployee(active) };
     return { status: matches.length ? 'resigned' : 'invalid' };
   }
@@ -63,7 +73,7 @@ export class HrmService implements OnModuleDestroy {
     const like = `%${term.trim().replace(/[%_[]/g, '[$&]')}%`;
     const rows = await this.query<Row>(
       `SELECT TOP (30) ${COLUMNS} FROM V_Bank
-       WHERE ResignStatus = 0 AND (PersonCode LIKE @like OR FnameT LIKE @like OR LnameT LIKE @like OR (FnameT + ' ' + LnameT) LIKE @like)
+       WHERE ${WORKING_SQL} AND (PersonCode LIKE @like OR FnameT LIKE @like OR LnameT LIKE @like OR (FnameT + ' ' + LnameT) LIKE @like)
        ORDER BY PersonCode`,
       { like },
     );
@@ -74,7 +84,7 @@ export class HrmService implements OnModuleDestroy {
   async divisions(): Promise<{ id: number; name: string }[]> {
     const rows = await this.query<{ id: number; name: string }>(
       `SELECT Cmb1ID AS id, MAX(Cmb1NameT) AS name FROM V_Bank
-       WHERE ResignStatus = 0 AND Cmb1ID IS NOT NULL AND Cmb1NameT IS NOT NULL AND Cmb1NameT NOT IN ('NONE', '-') AND Cmb1NameT NOT LIKE 'NONE(%'
+       WHERE ${WORKING_SQL} AND Cmb1ID IS NOT NULL AND Cmb1NameT IS NOT NULL AND Cmb1NameT NOT IN ('NONE', '-') AND Cmb1NameT NOT LIKE 'NONE(%'
        GROUP BY Cmb1ID ORDER BY MAX(Cmb1NameT)`,
       {},
     );
@@ -83,7 +93,7 @@ export class HrmService implements OnModuleDestroy {
 
   async findActive(code: string): Promise<HrmEmployee | null> {
     const rows = await this.query<Row>(
-      `SELECT TOP (1) ${COLUMNS} FROM V_Bank WHERE PersonCode = @code AND ResignStatus = 0 ORDER BY StartDate DESC`,
+      `SELECT TOP (1) ${COLUMNS} FROM V_Bank WHERE PersonCode = @code AND ${WORKING_SQL} ORDER BY StartDate DESC`,
       { code },
     );
     return rows[0] ? toEmployee(rows[0]) : null;

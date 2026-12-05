@@ -6,6 +6,7 @@ import { parseDateOnly, todayBkk, yearBe } from '../common/dates';
 import { originalName, storedPath } from '../common/files';
 import { PrismaService } from '../common/prisma.service';
 import { NotificationsService } from '../notifications/notifications';
+import { TrainingService } from '../training/training';
 import { AttachmentMetaDto, ListQuery, RequestDto } from './dto';
 import { randomBytes } from 'node:crypto';
 import { maskIdCard, normalizeIdCard, validIdCard } from '../common/idcard';
@@ -20,6 +21,7 @@ export const requestDetailInclude = {
   approvalDepartment: true,
   approver: { select: { id: true, fullName: true, position: true } },
   visitorType: true,
+  trainingSet: { select: { id: true, name: true, isActive: true } },
   areas: { include: { area: true } },
   visitors: { orderBy: { seq: 'asc' } },
   attachments: { orderBy: { uploadedAt: 'asc' } },
@@ -44,6 +46,7 @@ export class RequestsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notify: NotificationsService,
+    private readonly training: TrainingService,
   ) {}
 
   /** Staff who review requests may see every request; everyone else only their own. */
@@ -108,14 +111,15 @@ export class RequestsService {
       groupToken = randomBytes(18).toString('base64url');
       await this.prisma.request.update({ where: { id }, data: { groupToken } });
     }
-    // ID numbers are personal data: shown in full to the host, guards, HR and admin; masked for everyone else.
-    const fullId = req.requesterId === user.id || hasRole(user, 'SECURITY', 'HR');
+    // ID numbers are personal data: shown in full to the host, guards, HR, จป., department heads (approvers) and admin; masked for everyone else.
+    const fullId = req.requesterId === user.id || hasRole(user, 'SECURITY', 'HR', 'SAFETY', 'APPROVER');
     const visitors = fullId ? req.visitors : req.visitors.map((v) => ({ ...v, idCardNo: maskIdCard(v.idCardNo) }));
     return { ...req, groupToken, visitors, pendingApprovers, canApprove };
   }
 
   async create(user: AuthUser, dto: RequestDto) {
     this.validate(dto);
+    await this.checkTrainingSet(dto);
     return this.prisma.$transaction(async (tx) => {
       const requestNo = await this.nextRequestNo(tx);
       const req = await tx.request.create({
@@ -137,6 +141,7 @@ export class RequestsService {
 
   async update(user: AuthUser, id: number, dto: RequestDto) {
     this.validate(dto);
+    await this.checkTrainingSet(dto);
     await this.ownedEditable(user, id);
     return this.prisma.$transaction(async (tx) => {
       await tx.requestVisitor.deleteMany({ where: { requestId: id } });
@@ -157,6 +162,8 @@ export class RequestsService {
     if (!hostConfirmed) throw new BadRequestException('กรุณารับรองว่าคุณเป็นผู้พาบุคคลภายนอกเข้าพื้นที่');
     const req = await this.ownedEditable(user, id);
     await this.assertComplete(id);
+    // Visitors must have passed the chosen safety training (checked here, not only in the browser).
+    await this.training.assertTrained(id, user.id);
     if (req.visitDateFrom.toISOString().slice(0, 10) < todayBkk()) {
       throw new BadRequestException('วันที่เข้าพื้นที่ผ่านไปแล้ว กรุณาแก้ไขวันที่ก่อนส่ง');
     }
@@ -295,6 +302,13 @@ export class RequestsService {
     if (badId) throw new BadRequestException(`เลขบัตรประชาชนของ "${badId.fullName}" ไม่ถูกต้อง (13 หลัก หรือเลขพาสปอร์ตของชาวต่างชาติ)`);
   }
 
+  private async checkTrainingSet(dto: RequestDto) {
+    if (!dto.trainingSetId) return;
+    if (!(await this.prisma.trainingSet.findUnique({ where: { id: dto.trainingSetId }, select: { id: true } }))) {
+      throw new BadRequestException('ไม่พบชุดอบรมความปลอดภัยที่เลือก');
+    }
+  }
+
   private fields(dto: RequestDto) {
     return {
       applicantName: dto.applicantName.trim(),
@@ -315,6 +329,7 @@ export class RequestsService {
       visitorTypeOther: dto.visitorTypeOther?.trim() || null,
       areaOther: dto.areaOther?.trim() || null,
       factoryAccess: dto.factoryAccess ?? null,
+      trainingSetId: dto.trainingSetId || null,
     };
   }
 

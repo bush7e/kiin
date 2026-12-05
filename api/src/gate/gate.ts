@@ -93,7 +93,51 @@ export class GateService {
     return null;
   }
 
-  async lookupQr(token: string) {
+  /** Recent QR scans, so a guard's PC can show what the phone just scanned. Kept in memory: it only needs to live a minute. */
+  // Starts from the clock so numbers keep increasing across API restarts (open pages remember the last one they saw).
+  private scanSeq = Date.now();
+  private scans: { seq: number; at: number; token: string; client: string; by: string }[] = [];
+
+  scanFeed(since: number) {
+    const cutoff = Date.now() - 60_000;
+    this.scans = this.scans.filter((x) => x.at >= cutoff);
+    return { last: this.scanSeq, scans: this.scans.filter((x) => x.seq > since) };
+  }
+
+  async lookupQr(token: string, scanned?: { client: string; by: string }) {
+    const res = await this.findQr(token);
+    if (scanned) this.scans.push({ seq: ++this.scanSeq, at: Date.now(), token: token.trim(), ...scanned });
+    return res;
+  }
+
+  /**
+   * Multi-day requests: someone who left on an earlier day is expected again today, so put them back to NOT_ARRIVED
+   * (once per day, the first time the gate is used). Without this, "everyone has left" is true on the last day as soon as
+   * the people who did come leave, and the request is closed before the others arrive. Idempotent: anyone with an OUT
+   * record today is left alone.
+   */
+  private resetDay: string | null = null;
+  private async resetNewDay() {
+    const today = todayBkk();
+    if (this.resetDay === today) return;
+    await this.prisma.$executeRaw`
+      UPDATE request_visitors v
+      SET "gateStatus" = 'NOT_ARRIVED', "inFactory" = false
+      WHERE v."gateStatus" = 'LEFT'
+        AND v."requestId" IN (
+          SELECT r.id FROM requests r
+          WHERE r.status IN ('APPROVED', 'IN_PROGRESS') AND r."visitDateFrom" <= ${today}::date AND r."visitDateTo" >= ${today}::date
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM gate_logs l
+          WHERE l."visitorId" = v.id AND l.direction = 'OUT'
+            AND (l."loggedAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Bangkok')::date = ${today}::date
+        )`;
+    this.resetDay = today;
+  }
+
+  private async findQr(token: string) {
+    await this.resetNewDay();
     const visitor = await this.prisma.requestVisitor.findUnique({
       where: { qrToken: token.trim() },
       include: { request: { include: gateRequestInclude } },
@@ -110,6 +154,7 @@ export class GateService {
 
   /** Requests allowed in today, optionally filtered by name / plate / number. */
   async today(q?: string) {
+    await this.resetNewDay();
     const today = parseDateOnly(todayBkk());
     const term = q?.trim();
     const requests = await this.prisma.request.findMany({
@@ -178,22 +223,31 @@ export class GateService {
       // Everyone must come through ป้อม 1 (office zone) first; ป้อม 2 only lets them into the factory zone.
       if (visitor.gateStatus !== 'INSIDE') throw new BadRequestException('ต้องผ่านป้อม 1 (โซนออฟฟิศ) และบันทึกเข้าก่อน จึงจะเข้าโซนโรงงานได้');
       if (visitor.inFactory) throw new BadRequestException('บุคคลนี้บันทึกเข้าโซนโรงงานแล้ว');
-      await this.prisma.$transaction([
-        this.prisma.requestVisitor.update({ where: { id: visitorId }, data: { inFactory: true } }),
-        this.prisma.gateLog.create({ data: this.log(user, visitor, 'IN', dto, gate) }),
-      ]);
+      await this.prisma.$transaction(async (tx) => {
+        // Lock the request, then re-check on fresh data so a double click / two scanners can't both pass.
+        const cur = await this.lockFresh(tx, visitorId);
+        if (cur.gateStatus !== 'INSIDE') throw new BadRequestException('ต้องผ่านป้อม 1 (โซนออฟฟิศ) และบันทึกเข้าก่อน จึงจะเข้าโซนโรงงานได้');
+        if (cur.inFactory) throw new BadRequestException('บุคคลนี้บันทึกเข้าโซนโรงงานแล้ว');
+        await tx.requestVisitor.update({ where: { id: visitorId }, data: { inFactory: true } });
+        await tx.gateLog.create({ data: this.log(user, visitor, 'IN', dto, gate) });
+      });
       return;
     }
 
     if (visitor.gateStatus === 'INSIDE') throw new BadRequestException('บุคคลนี้บันทึกเข้าพื้นที่แล้ว');
     if (!visitor.idCardNo) throw new BadRequestException(`ยังไม่มีเลขบัตรประชาชนของ ${visitor.fullName} — กรอกเลขบัตรก่อนบันทึกเข้า`);
 
-    const first = visitor.request.status === 'APPROVED';
+    let first = false;
     await this.prisma.$transaction(async (tx) => {
+      const cur = await this.lockFresh(tx, visitorId);
+      if (cur.gateStatus === 'INSIDE') throw new BadRequestException('บุคคลนี้บันทึกเข้าพื้นที่แล้ว');
+      const reasonNow = this.denyReason(cur.request);
+      if (reasonNow) throw new BadRequestException(reasonNow);
+      first = cur.request.status === 'APPROVED';
       await tx.requestVisitor.update({ where: { id: visitorId }, data: { gateStatus: 'INSIDE' } });
       await tx.gateLog.create({ data: this.log(user, visitor, 'IN', dto, gate) });
-      if (visitor.request.status === 'APPROVED') {
-        await this.workflow.transition(tx, visitor.request, {
+      if (first) {
+        await this.workflow.transition(tx, cur.request, {
           to: 'IN_PROGRESS',
           step: 'SYSTEM',
           action: 'ENTER',
@@ -244,16 +298,21 @@ export class GateService {
     if (gate === 'FACTORY') {
       // Leaving the factory zone only; the final exit is recorded at ป้อม 1.
       if (!visitor.inFactory) throw new BadRequestException('บุคคลนี้ไม่ได้อยู่ในโซนโรงงาน');
-      await this.prisma.$transaction([
-        this.prisma.requestVisitor.update({ where: { id: visitorId }, data: { inFactory: false } }),
-        this.prisma.gateLog.create({ data: this.log(user, visitor, 'OUT', dto, gate) }),
-      ]);
+      await this.prisma.$transaction(async (tx) => {
+        const cur = await this.lockFresh(tx, visitorId);
+        if (cur.gateStatus !== 'INSIDE') throw new BadRequestException('บุคคลนี้ยังไม่ได้บันทึกเข้าพื้นที่');
+        if (!cur.inFactory) throw new BadRequestException('บุคคลนี้ไม่ได้อยู่ในโซนโรงงาน');
+        await tx.requestVisitor.update({ where: { id: visitorId }, data: { inFactory: false } });
+        await tx.gateLog.create({ data: this.log(user, visitor, 'OUT', dto, gate) });
+      });
       return;
     }
-    // Leaving the company at ป้อม 1 while the record still says "in the factory" (ป้อม 2 exit forgotten): allow, and note it.
-    const forgotFactoryExit = visitor.inFactory;
 
     const completed = await this.prisma.$transaction(async (tx) => {
+      const cur = await this.lockFresh(tx, visitorId);
+      if (cur.gateStatus !== 'INSIDE') throw new BadRequestException('บุคคลนี้ยังไม่ได้บันทึกเข้าพื้นที่');
+      // Leaving the company at ป้อม 1 while the record still says "in the factory" (ป้อม 2 exit forgotten): allow, and note it.
+      const forgotFactoryExit = cur.inFactory;
       await tx.requestVisitor.update({ where: { id: visitorId }, data: { gateStatus: 'LEFT', inFactory: false } });
       await tx.gateLog.create({
         data: this.log(user, visitor, 'OUT', forgotFactoryExit ? { ...dto, note: [dto.note, 'ออกที่ป้อม 1 โดยไม่ได้บันทึกออกจากโซนโรงงานที่ป้อม 2'].filter(Boolean).join(' · ') } : dto, gate),
@@ -281,6 +340,14 @@ export class GateService {
         `ผู้เข้าพื้นที่ออกจากโรงงานครบทุกคน เวลา ${timeBkk()} น.`,
       );
     }
+  }
+
+  /** Lock the visitor's request row (serialises gate actions on one request) and return fresh visitor + request. */
+  private async lockFresh(tx: Prisma.TransactionClient, visitorId: number) {
+    await tx.$queryRaw`SELECT id FROM requests WHERE id = (SELECT "requestId" FROM request_visitors WHERE id = ${visitorId}) FOR UPDATE`;
+    const v = await tx.requestVisitor.findUnique({ where: { id: visitorId }, include: { request: true } });
+    if (!v) throw new NotFoundException('ไม่พบผู้เข้าพื้นที่');
+    return v;
   }
 
   private async visitorWithRequest(id: number) {
@@ -343,8 +410,13 @@ export class GateController {
   constructor(private readonly gate: GateService) {}
 
   @Get('qr/:token')
-  lookup(@Param('token') token: string) {
-    return this.gate.lookupQr(token);
+  lookup(@CurrentUser() user: AuthUser, @Param('token') token: string, @Query('client') client?: string) {
+    return this.gate.lookupQr(token, client ? { client, by: user.fullName } : undefined);
+  }
+
+  @Get('scan-feed')
+  scanFeed(@Query('since') since?: string) {
+    return this.gate.scanFeed(Number(since) || 0);
   }
 
   @Get('today')

@@ -51,6 +51,9 @@ export class RequestDto {
   /** true = ขอเข้าโซนโรงงาน (ป้อม 2) ด้วย; false = เฉพาะโซนออฟฟิศ; ว่าง = ยังไม่เลือก (ร่าง) */
   @IsOptional() @IsBoolean() factoryAccess?: boolean | null;
 
+  /** ชุดอบรมความปลอดภัย (ว่าง = ไม่มีชุดอบรมสำหรับงานนี้) */
+  @IsOptional() @IsInt() trainingSetId?: number | null;
+
   @IsBoolean() hasAttachment: boolean;
 
   @IsArray() @IsInt({ each: true }) areaIds: number[];

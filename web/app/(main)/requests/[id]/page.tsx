@@ -20,9 +20,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { use, useState, type ReactNode } from 'react';
 import { Alert, Button, Card, cx, LinkButton, Modal, RiskBadge, Spinner, StatusBadge, Table } from '@/components/ui';
+import { TrainingPanel } from '@/components/training';
+import { ZoneCardInfo } from '@/components/zone-card';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { ACTION_LABEL, fileSize, fmtDate, fmtDateTime, fmtVisitDate, RESULT_LABEL, STEP_LABEL } from '@/lib/format';
+import { fmtIdCard } from '@/lib/idcard';
 import type { AssessmentResult, Master, RequestDetail, RequestStatus } from '@/lib/types';
 
 const RESULT_STYLE: Record<AssessmentResult, string> = {
@@ -125,11 +128,15 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
               <Info label="เบอร์ติดต่อ">{r.applicantPhone || '-'}</Info>
             </dl>
             <h3 className="mb-2 mt-5 font-semibold text-navy-800">รายชื่อผู้เข้าพื้นที่ ({r.visitors.length} คน)</h3>
-            <Table head={['ลำดับ', 'ชื่อ - สกุล', 'ตำแหน่ง', 'ทะเบียนรถ', 'สถานะที่ป้อม']}>
+            <Table head={['ลำดับ', 'ชื่อ - สกุล', 'เลขบัตรประชาชน', 'ตำแหน่ง', 'ทะเบียนรถ', 'สถานะที่ป้อม']}>
               {r.visitors.map((v) => (
                 <tr key={v.id}>
                   <td className="px-3 py-2">{v.seq}</td>
-                  <td className="px-3 py-2">{v.fullName}</td>
+                  <td className="px-3 py-2">
+                    {v.fullName}
+                    {v.priorVisitChecked && <span className="ml-2 whitespace-nowrap rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 ring-1 ring-inset ring-blue-200">จป. ยืนยัน: เคยมาแล้ว</span>}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px]">{fmtIdCard(v.idCardNo) || '-'}</td>
                   <td className="px-3 py-2">{v.position || '-'}</td>
                   <td className="px-3 py-2">{v.vehiclePlate || '-'}</td>
                   <td className={cx('px-3 py-2', GATE_STYLE[v.gateStatus])}>{GATE_LABEL[v.gateStatus]}</td>
@@ -166,7 +173,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
                   {r.areaOther && <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs ring-1 ring-amber-200">อื่นๆ: {r.areaOther}</span>}
                 </div>
               </Info>
-              <Info label="โซนที่เข้า" wide>{r.factoryAccess === false ? 'เฉพาะโซนออฟฟิศ (ป้อม 1)' : 'โซนออฟฟิศ + โซนโรงงาน (ป้อม 1 และป้อม 2)'}</Info>
+              <Info label="โซนที่เข้า / สีบัตร" wide><ZoneCardInfo factoryAccess={r.factoryAccess} /></Info>
               <Info label="การขออนุญาตถ่ายภาพ">
                 {r.photoRequested ? <span className="flex items-center gap-1 text-amber-700"><Camera className="h-4 w-4" /> ต้องการ — {r.photoReason}</span> : 'ไม่ต้องการ'}
               </Info>
@@ -174,6 +181,8 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
               <Info label="ประเภทบุคคลภายนอก">{r.visitorType.name}{r.visitorTypeOther && `: ${r.visitorTypeOther}`}</Info>
             </dl>
           </Card>
+
+          <TrainingPanel requestId={r.id} variant="detail" />
 
           {assessment && (
             <Card title="ผลการประเมินความเสี่ยง (จป.)" icon={<ShieldCheck className="h-5 w-5 text-cyan-600" />}>

@@ -6,9 +6,13 @@ import {
   Check,
   CheckCircle2,
   ClipboardList,
+  ExternalLink,
   FileText,
+  GraduationCap,
+  RefreshCw,
   RotateCcw,
   Save,
+  Search,
   Send,
   ShieldCheck,
   type LucideIcon,
@@ -16,10 +20,14 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { use, useEffect, useState, type ReactNode } from 'react';
+import { StandingBadge, type Standing } from '@/components/people';
 import { Alert, Button, cx, LinkButton, Spinner } from '@/components/ui';
+import { TrainingPanel } from '@/components/training';
+import { ZoneCardInfo } from '@/components/zone-card';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtDate, fmtVisitDate, RISK_LABEL } from '@/lib/format';
+import { fmtIdCard } from '@/lib/idcard';
 import type { AssessmentResult, Master, RequestDetail, RiskItem, RiskLevel } from '@/lib/types';
 
 interface Draft {
@@ -28,6 +36,20 @@ interface Draft {
   conditions: string | null;
   result: AssessmentResult;
   measures: { measureId: number }[];
+}
+
+interface VisitorCheckRow {
+  visitorId: number;
+  fullName: string;
+  position: string | null;
+  idCardNo: string | null;
+  priorVisitChecked: boolean;
+  previousVisits: number;
+  lastVisit: { requestId: number; requestNo: string; org: string; purpose: string; date: string } | null;
+  training: Standing;
+  certificate: Standing;
+  trainingRecord: { title: string; expiresAt: string | null } | null;
+  certificateRecord: { title: string; expiresAt: string | null } | null;
 }
 
 const ORDER: RiskLevel[] = ['LOW', 'MEDIUM', 'HIGH'];
@@ -51,6 +73,14 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
   const { data: r, error } = useApi<RequestDetail>(`/requests/${id}`);
   const master = useApi<Master>('/master');
   const draft = useApi<Draft | null>(hasRole('SAFETY') ? `/requests/${id}/assessment-draft` : null);
+  const visitors = useApi<VisitorCheckRow[]>(hasRole('SAFETY') ? `/people/by-request/${id}` : null);
+  const reloadVisitors = visitors.reload;
+  // Training saved in another tab ("ค้นหาบุคคล") shows up as soon as จป. comes back to this one.
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === 'visible' && void reloadVisitors();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [reloadVisitors]);
 
   const [items, setItems] = useState<Record<string, { level?: RiskLevel; note: string }>>({});
   const [measureIds, setMeasureIds] = useState<number[]>([]);
@@ -172,7 +202,7 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
               <Row label="เลขที่คำขอ"><span className="rounded-md bg-brand-50 px-2 py-0.5 font-semibold text-brand-700">{r.requestNo}</span></Row>
               <Row label="ประเภทงาน">{r.purpose}</Row>
               <Row label="ชื่อบริษัท">{r.applicantOrg}</Row>
-              <Row label="โซนที่เข้า">{r.factoryAccess === false ? 'เฉพาะโซนออฟฟิศ (ป้อม 1)' : 'โซนออฟฟิศ + โซนโรงงาน (ป้อม 1 และป้อม 2)'}</Row>
+              <Row label="โซนที่เข้า"><ZoneCardInfo factoryAccess={r.factoryAccess} /></Row>
               <Row label="พื้นที่ปฏิบัติงาน">{[...r.areas.map((a) => a.area.name), ...(r.areaOther ? [`อื่นๆ: ${r.areaOther}`] : [])].join(', ')}</Row>
               <Row label="ผู้ประสานงาน">{r.requester.fullName}</Row>
               <Row label="จำนวนคน">{r.visitorCount} คน</Row>
@@ -187,6 +217,30 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
                 <LinkButton href={`/requests/${r.id}`} variant="outline" size="sm">ดูรายละเอียดคำขอ</LinkButton>
               </div>
             </div>
+          </Panel>
+
+          <TrainingPanel requestId={r.id} variant="assess" />
+
+          <Panel icon={GraduationCap} title="ตรวจประวัติผู้เข้าพื้นที่ (เคยมา / อบรม / ใบรับรอง)">
+            <p className="mb-3 text-sm text-slate-600">
+              ถ้าเคยมาแล้วและทำงานประเภทเดิม <b>ไม่ต้องอบรมซ้ำ</b> — ตรวจประวัติด้านล่างแล้วติ๊ก “เคยมาแล้ว” ·
+              ถ้ายังไม่เคยอบรม ให้อบรมก่อนแล้วบันทึกอบรม/ใบรับรองที่หน้า “ค้นหาบุคคล” (กด “บันทึกอบรม/ใบรับรอง” ที่คนนั้น)
+            </p>
+            <div className="mb-3 flex flex-wrap gap-2">
+              <a href="/people" target="_blank" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                <Search className="h-4 w-4" /> ค้นหาบุคคลอื่น <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
+              </a>
+              <button type="button" onClick={() => void reloadVisitors()} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                <RefreshCw className="h-4 w-4" /> รีเฟรชข้อมูล
+              </button>
+            </div>
+            {!visitors.data ? (
+              <Spinner />
+            ) : (
+              <ul className="space-y-3">
+                {visitors.data.map((v) => <VisitorCheckCard key={v.visitorId} v={v} onChanged={reloadVisitors} />)}
+              </ul>
+            )}
           </Panel>
 
           <Panel icon={ShieldCheck} title="ประเมินความเสี่ยง">
@@ -305,6 +359,76 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
         <Button variant="success" className="px-6" loading={busy === 'submit'} disabled={!!busy} onClick={() => send('submit')}><Send className="h-4 w-4" /> ส่งผลการประเมิน</Button>
       </div>
     </div>
+  );
+}
+
+function recordText(r: { title: string; expiresAt: string | null } | null) {
+  return r ? `${r.title} · ${r.expiresAt ? `หมดอายุ ${fmtDate(r.expiresAt)}` : 'ไม่มีวันหมดอายุ'}` : null;
+}
+
+/** One visitor: what the system knows (earlier visits, training, certificate) and จป.'s “เคยมาแล้ว” tick. */
+function VisitorCheckCard({ v, onChanged }: { v: VisitorCheckRow; onChanged: () => void | Promise<unknown> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function toggle(checked: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/people/visitors/${v.visitorId}/prior-visit`, { method: 'PUT', body: { checked } });
+      await onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const trained = v.training === 'VALID' || v.training === 'EXPIRING';
+  return (
+    <li className={cx('rounded-2xl border p-3 sm:p-4', v.priorVisitChecked ? 'border-blue-200 bg-blue-50/40' : 'border-slate-200')}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="font-semibold text-navy-800">{v.fullName}{v.position && <span className="font-normal text-slate-500"> · {v.position}</span>}</div>
+          <div className="font-mono text-xs text-slate-500">{fmtIdCard(v.idCardNo) || 'ยังไม่มีเลขบัตร'}</div>
+        </div>
+        {v.idCardNo && (
+          <a href={`/people/${v.visitorId}`} target="_blank" className="inline-flex items-center gap-1 rounded-lg bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-100">
+            ดูประวัติ / บันทึกอบรม-ใบรับรอง <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        )}
+      </div>
+
+      <div className="mt-2 text-sm">
+        {v.previousVisits > 0 && v.lastVisit ? (
+          <span className="text-slate-700">
+            <b>เคยมาแล้ว {v.previousVisits} ครั้ง</b> · ล่าสุด {fmtDate(v.lastVisit.date)} ({v.lastVisit.requestNo}) · งานครั้งนั้น: {v.lastVisit.purpose}
+          </span>
+        ) : (
+          <span className="text-slate-500">ไม่พบประวัติการมาก่อนในระบบ</span>
+        )}
+      </div>
+
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        <div className="rounded-xl bg-slate-50 p-2.5 text-sm">
+          <div className="flex items-center gap-2"><span className="text-slate-600">อบรม</span><StandingBadge value={v.training} /></div>
+          <div className="mt-1 text-xs text-slate-500">{recordText(v.trainingRecord) ?? 'ยังไม่มีบันทึกการอบรม'}</div>
+        </div>
+        <div className="rounded-xl bg-slate-50 p-2.5 text-sm">
+          <div className="flex items-center gap-2"><span className="text-slate-600">ใบรับรอง</span><StandingBadge value={v.certificate} /></div>
+          <div className="mt-1 text-xs text-slate-500">{recordText(v.certificateRecord) ?? 'ยังไม่มีบันทึกใบรับรอง'}</div>
+        </div>
+      </div>
+
+      <label className={cx('mt-3 flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2 text-sm', v.priorVisitChecked ? 'border-blue-300 bg-white' : 'border-slate-200')}>
+        <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-600" checked={v.priorVisitChecked} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
+        <span>
+          <b>เคยมาแล้ว ทำงานประเภทเดิม — ไม่ต้องอบรมซ้ำ</b>
+          {!v.priorVisitChecked && v.previousVisits === 0 && !trained && <span className="block text-xs text-amber-700">คนนี้ยังไม่มีประวัติและยังไม่มีบันทึกอบรม — ถ้ายังไม่เคยอบรม ให้อบรมแล้วบันทึกก่อน</span>}
+        </span>
+      </label>
+      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+    </li>
   );
 }
 

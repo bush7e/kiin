@@ -116,7 +116,7 @@ export function Field({ label, required, hint, className, children }: {
   children: ReactNode;
 }) {
   return (
-    <label className={cx('block', className)}>
+    <label className={cx('block min-w-0', className)}>
       <span className="mb-1.5 block text-sm font-medium text-slate-700">
         {label}
         {required && <span className="text-red-500"> *</span>}

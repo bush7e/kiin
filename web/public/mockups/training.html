@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ตัวอย่าง: อบรมความปลอดภัยในแบบคำขอ</title>
+<!-- Mockup only (not part of the app). Delete web/public/mockups/ before go-live. -->
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: 'Noto Sans Thai', system-ui, sans-serif; background: linear-gradient(180deg,#e0f2fe 0%,#f8fafc 260px); }
+  .card { background:#fff; border-radius:1.5rem; box-shadow:0 1px 3px rgba(15,23,42,.08); border:1px solid #e2e8f0; }
+  .btn { display:inline-flex; align-items:center; gap:.4rem; border-radius:.75rem; padding:.55rem 1rem; font-weight:600; font-size:.9rem; transition:.15s; }
+  .btn-primary { background:#0284c7; color:#fff; } .btn-primary:hover { background:#0369a1; }
+  .btn-ghost { background:#fff; border:1px solid #cbd5e1; color:#334155; } .btn-ghost:hover { background:#f1f5f9; }
+  .btn[disabled] { opacity:.45; cursor:not-allowed; }
+  .chip { display:inline-flex; align-items:center; gap:.25rem; border-radius:999px; padding:.1rem .6rem; font-size:.75rem; font-weight:600; }
+  .tab { padding:.5rem .9rem; border-radius:.75rem; font-size:.85rem; font-weight:600; color:#0c2d48; white-space:nowrap; }
+  .tab.on { background:#0c2d48; color:#fff; }
+  .choice { display:flex; gap:.6rem; align-items:flex-start; border:1px solid #e2e8f0; border-radius:.9rem; padding:.6rem .8rem; cursor:pointer; }
+  .choice:hover { background:#f0f9ff; }
+  .choice.sel { border-color:#0284c7; background:#e0f2fe; }
+  .input { width:100%; border:1px solid #cbd5e1; border-radius:.75rem; padding:.45rem .7rem; font-size:.9rem; }
+  .step { display:flex; align-items:center; gap:.5rem; font-size:.85rem; font-weight:600; color:#94a3b8; }
+  .step .dot { width:1.8rem; height:1.8rem; border-radius:999px; display:grid; place-items:center; background:#e2e8f0; color:#64748b; }
+  .step.on { color:#0369a1; } .step.on .dot { background:#0284c7; color:#fff; }
+  .step.done { color:#15803d; } .step.done .dot { background:#16a34a; color:#fff; }
+</style>
+</head>
+<body class="text-slate-800">
+
+<div class="bg-amber-100 text-amber-900 text-sm text-center py-2 px-3 font-medium">
+  🧪 นี่คือ <b>หน้าตัวอย่าง</b> สำหรับดูหน้าตาก่อนทำจริง — ยังไม่บันทึกข้อมูลจริง · ข้อมูลและเฉลยเป็นของสมมุติ
+</div>
+
+<header class="bg-gradient-to-r from-[#0c2d48] to-[#0369a1] text-white">
+  <div class="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between gap-3">
+    <div>
+      <div class="text-xs opacity-80">ระบบขออนุญาตให้บุคคลภายนอกเข้าพื้นที่</div>
+      <div class="text-lg font-bold">ตัวอย่าง: อบรมความปลอดภัย + แบบทดสอบ</div>
+    </div>
+    <button class="btn bg-white/15 hover:bg-white/25 text-white text-xs" onclick="resetAll()">↺ เริ่มตัวอย่างใหม่</button>
+  </div>
+  <nav class="max-w-5xl mx-auto px-4 pb-3 flex gap-1 overflow-x-auto" id="tabs"></nav>
+</header>
+
+<main class="max-w-5xl mx-auto px-4 py-6" id="view"></main>
+
+<script>
+// ---------- mock data ----------
+const RULES = [
+ 'ผู้รับเหมาทุกคนต้องผ่านการอบรมปฐมนิเทศตามกฎหมาย พร้อมส่งหลักฐานก่อนทำงาน (พ.ร.บ.ความปลอดภัยฯ 2554)',
+ 'ผู้รับเหมาและคนงานทุกคนต้องรู้และปฏิบัติตามกฎระเบียบของบริษัทฯ โดยเคร่งครัด',
+ 'แต่งกายรัดกุม ห้ามรองเท้าแตะ กางเกงขาสั้น และสวม PPE ให้เหมาะกับงาน (รองเท้านิรภัย หมวกนิรภัย ถุงมือ ฯลฯ)',
+ 'ต้องแลกบัตรและติดบัตรทุกครั้งที่เข้าเขตบริษัทฯ และติดบัตรตลอดเวลา',
+ 'ปฏิบัติตามป้ายความปลอดภัยของบริษัทฯ อย่างเคร่งครัด',
+ 'เมื่อมีสัญญาณแจ้งเหตุหรือสั่งอพยพ ให้ไปที่จุดรวมพล แยกแถวตามบริษัท ผู้รับเหมา ผู้รับเหมาช่วง',
+ 'เกิดอุบัติเหตุให้รายงานผู้ควบคุมงาน และแจ้งเจ้าหน้าที่ความปลอดภัยภายใน 24 ชั่วโมง',
+ 'ห้ามหยอกล้อ ทะเลาะวิวาท หรือแสดงกิริยาวาจาไม่ดีต่อผู้บริหารและลูกค้า',
+ 'ห้ามหลับนอนในเขตก่อสร้างหรือพื้นที่อันตรายโดยเด็ดขาด',
+ 'ห้ามโยกย้ายอุปกรณ์ความปลอดภัยโดยไม่ได้รับมอบหมาย',
+ 'ห้ามใช้เครื่องจักรหรือเครื่องมือโดยไม่มีหน้าที่เกี่ยวข้อง',
+ 'ห้ามใช้เครื่องมือ/เครื่องใช้ไฟฟ้าที่ชำรุด และต้องติดป้ายบ่งชี้ว่าชำรุด',
+ 'ห้ามต่ออุปกรณ์ไฟฟ้าเกินกำลังแหล่งจ่ายหรือขนาดสายไฟ',
+ 'ห้ามก่อไฟหรือกองไฟทุกประเภทโดยไม่ได้รับอนุญาต',
+ 'ห้ามเล่นการพนันทุกชนิด',
+ 'ห้ามสูบบุหรี่ ยกเว้นพื้นที่ที่จัดไว้ให้เท่านั้น',
+ 'ห้ามดื่มของมึนเมาหรือเสพยาเสพติด และห้ามทำงานขณะมึนเมา',
+ 'ห้ามพกอาวุธทุกชนิดเข้าบริษัทฯ',
+ 'ห้ามนำสิ่งของออกนอกบริษัทโดยไม่ได้รับอนุญาต',
+ 'รักษาพื้นที่ทำงานให้สะอาด จัดเก็บวัสดุ เครื่องมือให้เรียบร้อยทุกครั้ง',
+ 'ห้ามวางสิ่งของกีดขวางทางเข้า-ออก และทางหนีไฟ',
+ 'ทำงานที่สูง 2 เมตรขึ้นไป ต้องสวมเข็มขัดนิรภัยทุกครั้ง',
+ 'ทำงานที่สูงเกิน 2 เมตร ต้องใช้นั่งร้าน/บันไดที่มั่นคงและมีราวกันตก',
+ 'ผู้ที่ทำให้เกิดหลุม บ่อ ช่องเปิด ต้องติดตั้งเครื่องป้องกันและป้ายเตือน',
+ 'ห้ามกระทำการใดที่เสี่ยงอันตรายต่อตนเอง ผู้อื่น หรือทรัพย์สิน',
+ 'พบการกระทำหรือสภาพที่ไม่ปลอดภัย ให้แจ้งหัวหน้างานหรือ จป. ทันที',
+ 'ปั้นจั่น/เครนทุกคันต้องผ่านการตรวจตามกฎหมาย มีหนังสือรับรอง ปจ.2',
+ 'อุปกรณ์ไฟฟ้าต้องได้มาตรฐานและติดสติกเกอร์ผ่านการตรวจก่อนใช้งาน',
+ 'เครื่องมือไฟฟ้าเปลือกโลหะต้องมีสายดินและต่อลงดินถูกต้อง',
+ 'มือเปียกหรือไม่สวมรองเท้า ห้ามแตะอุปกรณ์ไฟฟ้า',
+ 'ทำงานใกล้สายไฟฟ้าแรงสูงต้องขออนุญาต และเว้นระยะอย่างน้อย 3 เมตร',
+ 'ขณะมีพายุ ฝนตก ลมแรง ให้หยุดงานชั่วคราว',
+ 'ตรวจความปลอดภัยของพื้นที่ เครื่องจักร เครื่องมือ ก่อนเริ่มงานทุกครั้ง',
+ 'เครื่องจักรที่มีจุดหมุน/จุดเหวี่ยงต้องติดเซฟการ์ด',
+ 'ถังลม ถังแก๊ส เก็บแยกในคอก ตั้งตรง มีป้ายเตือน',
+ 'งานตัด/เชื่อมต้องมีใบอนุญาต PPE และถังดับเพลิงตลอดเวลา',
+ 'งานเชื่อม/ตัดต้องมีวัสดุปิดกันสะเก็ดไฟ และสวม PPE ให้เหมาะสม',
+ 'งานสารเคมีต้องใช้ PPE กันสารเคมี ห้ามรั่วลงรางระบายน้ำ ห้ามทำใกล้ความร้อน',
+ 'ต้องเขียนใบขออนุญาตทำงาน (Work Permit) ตามประเภทงาน อายุ 7 วัน ส่งที่ห้อง จป.',
+ 'งานเสี่ยง (ขุดเจาะ ที่อับอากาศ ความร้อน ที่สูง ไฟฟ้า ขนถ่ายสารเคมี/น้ำมัน) ต้องขอใบอนุญาตพิเศษ อายุ 1 วัน',
+ 'ทุกคนต้องปฏิบัติตามกฎกระทรวงตาม พ.ร.บ. ความปลอดภัยฯ อย่างเคร่งครัด',
+];
+const QUIZ = [
+ ['“ความปลอดภัย” หมายถึงข้อใด', ['การที่ร่างกายปราศจากอุบัติภัย','ทรัพย์สินปราศจากความเสียหาย','ความไม่เกิดโรคจากการทำงาน','ถูกทุกข้อ'], 3],
+ ['ข้อใดคือ “อุบัติเหตุที่เกิดจากการกระทำที่ไม่ปลอดภัย”', ['พื้นโรงงานมีเศษวัสดุ น้ำ น้ำมันบนพื้น','เครื่องมือ เครื่องจักร อุปกรณ์ ชำรุด','การไม่ปฏิบัติตามกฎระเบียบ','ถูกทุกข้อ'], 2],
+ ['การปฐมพยาบาลผู้บาดเจ็บที่มีวัตถุแข็งปักคา ข้อใดห้ามทำโดยเด็ดขาด', ['ใช้วัสดุสะอาดติดรอบๆ บาดแผล','โทรแจ้งสายด่วนฉุกเฉิน 1669','ประคองยึดตรึงวัตถุให้หยุดนิ่ง','ดึงวัตถุที่ปักคาออกจากบาดแผล'], 3],
+ ['ข้อใดถูกต้องที่สุด เกี่ยวกับหน้าที่ความรับผิดชอบด้านความปลอดภัย', ['เจ้าหน้าที่ความปลอดภัยคนเดียว','คณะกรรมการความปลอดภัย','นายจ้างคนเดียว','พนักงานทุกคน'], 3],
+ ['สัญลักษณ์สีใด หมายถึง ข้อบังคับให้ปฏิบัติตาม', ['สีแดง','สีเขียว','สีเหลือง','สีน้ำเงิน'], 3],
+ ['ข้อใด ไม่ใช่ สิ่งคุกคามจากมลพิษในสภาพแวดล้อม', ['สภาพแวดล้อมทางเคมี','สภาพแวดล้อมทางคุณภาพ','สภาพแวดล้อมทางชีวภาพ','สภาพแวดล้อมทางการยศาสตร์'], 1],
+ ['เสียง (Noise) เป็นอันตรายจากมลพิษด้านใด', ['ด้านกายภาพ','ด้านคุณภาพ','ด้านชีวภาพ','ด้านการยศาสตร์'], 0],
+ ['ข้อใดคือวิธีใช้ถังดับเพลิงที่ถูกต้อง', ['ดึง, กด, ปลด, ส่าย','บิด, ปลด, กด, ส่าย','ดึง, ปลด, กด, ส่าย','ปลด, ดึง, กด, ส่าย'], 2],
+ ['เชื้อเพลิงประเภท A หมายถึงข้อใด', ['ฟืน, ฟาง, น้ำมันดีเซล','น้ำมันเบนซิน, น้ำมันดีเซล','ฟืน, ฟาง, กระดาษ','ไทเทเนียม, อลูมิเนียม'], 2],
+ ['เมื่อพบเหตุเพลิงไหม้ สิ่งแรกที่ควรทำคือ', ['เข้าดับเพลิงทันที','วิ่งหนีสุดชีวิต','ตะโกนดังๆ เพื่อขอความช่วยเหลือ','โทรแจ้งเทศบาลใกล้เคียง'], 2],
+];
+const PASS = 8, LETTERS = ['ก','ข','ค','ง'];
+const SETS = [
+ { name:'ผู้รับเหมาชั้นต้น / ผู้รับเหมาช่วง', quiz:'B · ผู้รับเหมา (10 ข้อ)', rules:true, clip:'อบรมผู้รับเหมาชั้นต้น รับเหมาช่วง', state:'ระยะ 1', on:true },
+ { name:'VISITOR (ผู้มาติดต่อ / เยี่ยมชม)', quiz:'C · VISITOR (3 ข้อ)', rules:false, clip:'อบรมความปลอดภัยสำหรับ VISITOR', state:'ระยะ 2', on:false },
+ { name:'ส่งของ / พัสดุ', quiz:'A · ชุดกลาง (6 ข้อ)', rules:false, clip:'อบรม ส่งของพัสดุ', state:'ระยะ 3', on:false },
+ { name:'รับ-ส่งน้ำตาล / โมลาส / ไม้สับ', quiz:'A · ชุดกลาง (6 ข้อ)', rules:false, clip:'วีดีโออบรมผู้รับเหมาน้ำตาล ไม้สับ', state:'ระยะ 3', on:false },
+ { name:'ส่งน้ำมันและสารเคมี', quiz:'A · ชุดกลาง (6 ข้อ)', rules:false, clip:'อบรมน้ำมันและสารเคมีอันตราย', state:'ระยะ 3', on:false },
+];
+const fresh = () => ({
+  tab: 'form', step: 1, rulesAck: false, rulesAckAt: null, videoDone: false, videoDoneAt: null,
+  current: null, answers: {}, startedAt: null, lastResult: null,
+  visitors: [
+    { name:'นายสมชาย ใจดี', id:'3-1012-xxxxx-45-1', prior:{ score:9, at:'12 มี.ค. 2569', exp:'12 มี.ค. 2570' }, attempts:[] },
+    { name:'นายสมศักดิ์ รักงาน', id:'1-3201-xxxxx-12-8', attempts:[] },
+    { name:'นายวิชัย ขยันดี', id:'1-3299-xxxxx-07-3', attempts:[] },
+  ],
+});
+let S = fresh();
+const now = () => new Date().toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'});
+const passed = v => v.prior || v.attempts.some(a => a.passed);
+const best = v => v.attempts.filter(a=>a.passed).slice(-1)[0];
+const allPassed = () => S.visitors.every(passed);
+
+// ---------- tabs ----------
+const TABS = [
+  ['form','① พนักงาน: แบบคำขอ ส่วนที่ 4'],
+  ['train','② โหมดอบรม (บนเครื่องพนักงาน)'],
+  ['safety','③ จป.: ผลอบรมในหน้าประเมิน'],
+  ['admin','④ จป.: จัดการชุดอบรม'],
+  ['guard','⑤ รปภ.: ตอนสแกน'],
+];
+function go(t){ S.tab=t; render(); window.scrollTo({top:0,behavior:'smooth'}); }
+function resetAll(){ S=fresh(); player=null; render(); }
+
+function statusChip(v){
+  if (v.prior) return `<span class="chip bg-green-100 text-green-800">✅ ผ่านแล้ว (เคยสอบ ${v.prior.score}/10 · ใช้ได้ถึง ${v.prior.exp})</span>`;
+  const b = best(v);
+  if (b) return `<span class="chip bg-green-100 text-green-800">✅ ผ่าน ${b.score}/10</span>`;
+  if (v.attempts.length) return `<span class="chip bg-red-100 text-red-700">❌ ไม่ผ่าน ${v.attempts.slice(-1)[0].score}/10 — ทำใหม่ได้</span>`;
+  return `<span class="chip bg-amber-100 text-amber-800">⏳ ยังไม่ได้สอบ</span>`;
+}
+
+// ---------- ① form section 4 ----------
+function viewForm(){
+  const done = S.visitors.filter(passed).length;
+  return `
+  <div class="card p-5 mb-4 opacity-70">
+    <div class="text-sm text-slate-500">ส่วนที่ 1–2 (เหมือนเดิม) …</div>
+    <div class="mt-3 text-sm font-semibold text-[#0c2d48]">ส่วนที่ 3 ประเภทบุคคลภายนอก</div>
+    <div class="mt-2 grid sm:grid-cols-2 gap-3 text-sm">
+      <label class="choice sel"><input type="radio" checked> อื่นๆ: <b>ผู้รับเหมา งานซ่อมหลังคาโกดัง</b></label>
+      <div>
+        <div class="text-xs text-slate-500 mb-1">ชุดอบรมความปลอดภัย <span class="chip bg-sky-100 text-sky-800">ใหม่</span></div>
+        <select class="input"><option>ผู้รับเหมาชั้นต้น / ผู้รับเหมาช่วง</option><option>ไม่มีชุดอบรมสำหรับงานนี้</option></select>
+        <div class="text-[11px] text-slate-500 mt-1">ช่องนี้ไม่พิมพ์ลงแบบฟอร์ม FM-51110-60</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card p-5">
+    <div class="flex items-start justify-between gap-3 flex-wrap">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-sky-600 text-white grid place-items-center font-bold">4</div>
+        <div>
+          <div class="font-bold text-[#0c2d48]">อบรมความปลอดภัย</div>
+          <div class="text-xs text-slate-500">ชุด: ผู้รับเหมาชั้นต้น / ผู้รับเหมาช่วง · ผ่าน ${PASS}/10 ขึ้นไป · ผลสอบใช้ได้ 1 ปี</div>
+        </div>
+      </div>
+      <button class="btn btn-primary" onclick="go('train')">▶ เริ่ม / ทำต่อ โหมดอบรม</button>
+    </div>
+
+    <div class="mt-4 grid sm:grid-cols-3 gap-2 text-sm">
+      <div class="rounded-xl p-3 ${S.rulesAck?'bg-green-50 text-green-800':'bg-slate-50 text-slate-500'}">${S.rulesAck?'✅':'○'} อ่านกฎระเบียบ 41 ข้อ ${S.rulesAckAt?`<span class="text-xs">(${S.rulesAckAt})</span>`:''}</div>
+      <div class="rounded-xl p-3 ${S.videoDone?'bg-green-50 text-green-800':'bg-slate-50 text-slate-500'}">${S.videoDone?'✅':'○'} ดูคลิปจบ ${S.videoDoneAt?`<span class="text-xs">(${S.videoDoneAt})</span>`:''}</div>
+      <div class="rounded-xl p-3 ${allPassed()?'bg-green-50 text-green-800':'bg-slate-50 text-slate-500'}">${allPassed()?'✅':'○'} สอบผ่าน ${done}/${S.visitors.length} คน</div>
+    </div>
+
+    <table class="w-full mt-4 text-sm">
+      <thead><tr class="text-left text-xs text-slate-500 border-b"><th class="py-2">#</th><th>ชื่อ</th><th class="hidden sm:table-cell">เลขบัตร</th><th>ผลอบรม</th></tr></thead>
+      <tbody>${S.visitors.map((v,i)=>`<tr class="border-b last:border-0"><td class="py-2.5">${i+1}</td><td class="font-medium">${v.name}</td><td class="hidden sm:table-cell text-slate-500">${v.id}</td><td>${statusChip(v)}</td></tr>`).join('')}</tbody>
+    </table>
+  </div>
+
+  <div class="mt-4 flex flex-wrap items-center justify-end gap-3">
+    ${allPassed()?'':`<span class="text-sm text-amber-700">⚠ ส่งคำขอได้เมื่อทุกคนสอบผ่าน (เหลือ ${S.visitors.length-done} คน) — บันทึกร่างไว้ก่อนได้</span>`}
+    <button class="btn btn-ghost">บันทึกร่าง</button>
+    <button class="btn btn-primary" ${allPassed()?'':'disabled'} onclick="alert('ตัวอย่าง: ส่งคำขอไปให้ จป. แล้ว → ลองเปิดแท็บ ③ ดูมุมมองของ จป.')">ส่งคำขอ</button>
+  </div>`;
+}
+
+// ---------- ② training mode ----------
+function steps(){
+  const st = (n,label,ok)=>`<div class="step ${ok?'done':S.step===n?'on':''}"><span class="dot">${ok?'✓':n}</span>${label}</div>`;
+  return `<div class="flex flex-wrap gap-x-6 gap-y-2 mb-5">${st(1,'อ่านกฎระเบียบ',S.rulesAck)}${st(2,'ดูคลิปให้จบ',S.videoDone)}${st(3,'ทำแบบทดสอบรายคน',allPassed())}</div>`;
+}
+function viewTrain(){
+  let body='';
+  if (S.step===1) body = `
+    <div class="card p-5">
+      <div class="font-bold text-[#0c2d48]">กฎระเบียบข้อปฏิบัติความปลอดภัย สำหรับผู้รับเหมาและผู้รับเหมาช่วง</div>
+      <div class="text-xs text-slate-500">บริษัท น้ำตาลสุรินทร์ จำกัด และบริษัท ไฟฟ้าสุรินทร์ จำกัด · ${RULES.length} ข้อ · (ตัวอย่างนี้ย่อข้อความ)</div>
+      <ol class="mt-3 max-h-80 overflow-y-auto pr-2 space-y-1.5 text-sm list-decimal pl-6 marker:text-sky-700 marker:font-semibold">${RULES.map(r=>`<li>${r}</li>`).join('')}</ol>
+      <label class="mt-4 flex items-center gap-2 rounded-xl bg-sky-50 p-3 text-sm font-medium"><input type="checkbox" class="w-5 h-5" ${S.rulesAck?'checked':''} onchange="S.rulesAck=this.checked; S.rulesAckAt=this.checked?now():null; render()"> ทุกคนในคณะได้อ่านและรับทราบกฎระเบียบแล้ว</label>
+      <div class="mt-4 text-right"><button class="btn btn-primary" ${S.rulesAck?'':'disabled'} onclick="S.step=2; render()">ถัดไป: ดูคลิป →</button></div>
+    </div>`;
+  else if (S.step===2) body = `
+    <div class="card p-5">
+      <div class="font-bold text-[#0c2d48]">คลิปอบรม: อบรมผู้รับเหมาชั้นต้น รับเหมาช่วง</div>
+      <div class="text-xs text-slate-500">ดูพร้อมกันทั้งคณะ 1 ครั้ง — ปุ่มทำแบบทดสอบจะเปิดเมื่อคลิปเล่นจบ</div>
+      <div class="mt-3 aspect-video w-full rounded-2xl overflow-hidden bg-black"><div id="yt"></div></div>
+      <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
+        <div class="text-sm ${S.videoDone?'text-green-700 font-semibold':'text-slate-500'}">${S.videoDone?'✅ ดูคลิปจบแล้ว ('+S.videoDoneAt+')':'⏳ รอคลิปเล่นจบ…'}</div>
+        <div class="flex gap-2">
+          ${S.videoDone?'':`<button class="btn btn-ghost text-xs" onclick="markVideo()">⏭ ข้ามคลิป (มีเฉพาะในตัวอย่างนี้)</button>`}
+          <button class="btn btn-primary" ${S.videoDone?'':'disabled'} onclick="S.step=3; render()">ถัดไป: ทำแบบทดสอบ →</button>
+        </div>
+      </div>
+    </div>`;
+  else if (S.current===null) body = `
+    <div class="card p-5">
+      <div class="font-bold text-[#0c2d48]">แตะชื่อตัวเองเพื่อเริ่มทำแบบทดสอบ</div>
+      <div class="text-xs text-slate-500">ทำทีละคน 10 ข้อ · ผ่าน ${PASS} ข้อขึ้นไป · ไม่ผ่านทำใหม่ได้</div>
+      ${S.lastResult?resultBox(S.lastResult):''}
+      <div class="mt-4 grid sm:grid-cols-3 gap-3">${S.visitors.map((v,i)=>`
+        <button class="text-left rounded-2xl border p-4 ${passed(v)?'bg-green-50 border-green-200 cursor-default':'hover:bg-sky-50 hover:border-sky-300'}" ${passed(v)?'disabled':''} onclick="startQuiz(${i})">
+          <div class="font-semibold">${v.name}</div><div class="mt-1.5">${statusChip(v)}</div>
+          ${passed(v)?'':`<div class="mt-2 text-sm text-sky-700 font-semibold">${v.attempts.length?'ทำใหม่':'เริ่มทำ'} →</div>`}
+        </button>`).join('')}</div>
+      ${allPassed()?`<div class="mt-5 rounded-2xl bg-green-600 text-white p-4 flex flex-wrap items-center justify-between gap-3"><b>🎉 ผ่านครบทุกคนแล้ว — ส่งเครื่องคืนพนักงานเพื่อกด "ส่งคำขอ"</b><button class="btn bg-white text-green-700" onclick="go('form')">กลับไปที่แบบคำขอ</button></div>`:''}
+    </div>`;
+  else { const v=S.visitors[S.current]; const n=Object.keys(S.answers).length; body = `
+    <div class="card p-5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div><div class="text-xs text-slate-500">ผู้ทำแบบทดสอบ</div><div class="font-bold text-lg text-[#0c2d48]">${v.name}</div></div>
+        <div class="text-sm text-slate-500">ตอบแล้ว ${n}/${QUIZ.length}</div>
+      </div>
+      <div class="mt-4 space-y-5">${QUIZ.map((q,qi)=>`
+        <div><div class="font-medium">${qi+1}. ${q[0]}</div>
+          <div class="mt-2 grid sm:grid-cols-2 gap-2">${q[1].map((c,ci)=>`
+            <div class="choice ${S.answers[qi]===ci?'sel':''}" onclick="S.answers[${qi}]=${ci}; render(false)"><b class="text-sky-700">${LETTERS[ci]}.</b><span>${c}</span></div>`).join('')}</div></div>`).join('')}</div>
+      <div class="mt-6 flex justify-between gap-2">
+        <button class="btn btn-ghost" onclick="S.current=null; render()">ยกเลิก</button>
+        <button class="btn btn-primary" ${n<QUIZ.length?'disabled':''} onclick="submitQuiz()">ส่งคำตอบ</button>
+      </div>
+      <div class="mt-2 text-right"><button class="text-xs text-slate-400 underline" onclick="autoFill(true)">เติมคำตอบถูกทั้งหมด (ตัวอย่าง)</button> · <button class="text-xs text-slate-400 underline" onclick="autoFill(false)">เติมแบบผิดหลายข้อ (ตัวอย่าง)</button></div>
+    </div>`; }
+  return steps()+body;
+}
+function resultBox(r){
+  return `<div class="mt-4 rounded-2xl p-4 ${r.passed?'bg-green-50 text-green-900':'bg-red-50 text-red-900'}">
+    <b>${r.name}: ${r.passed?'✅ ผ่าน':'❌ ยังไม่ผ่าน'} ${r.score}/10</b>
+    ${r.passed?'':`<div class="text-sm mt-1">ข้อที่ผิด: ${r.wrong.map(i=>i+1).join(', ')} — กลับไปทบทวนกับ จป./พนักงานผู้พาเข้า แล้วทำใหม่ได้</div>`}
+  </div>`;
+}
+function startQuiz(i){ S.current=i; S.answers={}; S.startedAt=Date.now(); S.lastResult=null; render(); }
+function autoFill(good){ QUIZ.forEach((q,i)=>S.answers[i]= good||i>4 ? q[2] : (q[2]+1)%4); render(false); }
+function submitQuiz(){
+  const v=S.visitors[S.current]; const wrong=QUIZ.map((q,i)=>S.answers[i]===q[2]?null:i).filter(x=>x!==null);
+  const score=QUIZ.length-wrong.length; const secs=Math.max(1,Math.round((Date.now()-S.startedAt)/1000));
+  const a={score, passed:score>=PASS, wrong, answers:{...S.answers}, at:now(), secs};
+  v.attempts.push(a); S.lastResult={name:v.name,...a}; S.current=null; render();
+}
+
+// YouTube player (real clip from the customer's form)
+let player=null, ytReady=false;
+function onYouTubeIframeAPIReady(){ ytReady=true; if(S.tab==='train'&&S.step===2) mountYT(); }
+function mountYT(){
+  if(!ytReady||!document.getElementById('yt')) return;
+  player=new YT.Player('yt',{width:'100%',height:'100%',videoId:'ML6enBZYegE',playerVars:{rel:0},events:{onStateChange:e=>{ if(e.data===YT.PlayerState.ENDED) markVideo(); }}});
+}
+function markVideo(){ if(!S.videoDone){ S.videoDone=true; S.videoDoneAt=now(); render(); } }
+
+// ---------- ③ safety view ----------
+function viewSafety(){
+  const fmt=s=>`${Math.floor(s/60)} นาที ${s%60} วิ`;
+  return `
+  <div class="card p-5">
+    <div class="text-xs text-slate-500">หน้าประเมินความเสี่ยง · คำขอ 2569/0015 · ผู้รับเหมา งานซ่อมหลังคาโกดัง</div>
+    <div class="mt-1 flex items-center gap-2 font-bold text-[#0c2d48]">🎓 ผลอบรมความปลอดภัย <span class="chip bg-sky-100 text-sky-800">ผู้รับเหมาชั้นต้น / ผู้รับเหมาช่วง</span></div>
+    <div class="mt-3 grid sm:grid-cols-3 gap-2 text-sm">
+      <div class="rounded-xl bg-slate-50 p-3">อ่านกฎระเบียบ: <b>${S.rulesAck?'✅ '+S.rulesAckAt:'— ยังไม่ทำ'}</b></div>
+      <div class="rounded-xl bg-slate-50 p-3">ดูคลิปจบ: <b>${S.videoDone?'✅ '+S.videoDoneAt:'— ยังไม่ทำ'}</b></div>
+      <div class="rounded-xl bg-slate-50 p-3">บนเครื่องของ: <b>นายพนักงาน ตัวอย่าง</b> (ผู้พาเข้า)</div>
+    </div>
+    <div class="mt-4 space-y-3">${S.visitors.map(v=>{
+      if (v.prior) return `<div class="rounded-2xl border p-4"><div class="flex flex-wrap justify-between gap-2"><b>${v.name}</b>${statusChip(v)}</div><div class="text-sm text-slate-500 mt-1">ไม่ต้องสอบซ้ำ — สอบผ่านเมื่อ ${v.prior.at} (คำขอ 2569/0003) · ดูประวัติในค้นหาบุคคล</div></div>`;
+      if (!v.attempts.length) return `<div class="rounded-2xl border p-4"><div class="flex flex-wrap justify-between gap-2"><b>${v.name}</b>${statusChip(v)}</div><div class="text-sm text-slate-400 mt-1">ลองทำแบบทดสอบในแท็บ ② แล้วกลับมาดูตรงนี้</div></div>`;
+      const last=v.attempts.slice(-1)[0];
+      return `<div class="rounded-2xl border p-4">
+        <div class="flex flex-wrap justify-between gap-2"><b>${v.name}</b>${statusChip(v)}</div>
+        <div class="text-sm text-slate-600 mt-1">ทำทั้งหมด <b>${v.attempts.length}</b> ครั้ง · ${v.attempts.map((a,i)=>`ครั้งที่ ${i+1}: ${a.score}/10 (${a.at}, ใช้เวลา ${fmt(a.secs)})`).join(' · ')}</div>
+        ${last.wrong.length?`<details class="mt-2 text-sm"><summary class="cursor-pointer text-sky-700 font-medium">ดูข้อที่ตอบผิดครั้งล่าสุด (${last.wrong.length} ข้อ)</summary>
+          <ul class="mt-2 space-y-1.5">${last.wrong.map(i=>`<li class="rounded-lg bg-red-50 p-2">${i+1}. ${QUIZ[i][0]}<br><span class="text-red-700">ตอบ: ${LETTERS[last.answers[i]]}. ${QUIZ[i][1][last.answers[i]]}</span> · <span class="text-green-700">ที่ถูก: ${LETTERS[QUIZ[i][2]]}. ${QUIZ[i][1][QUIZ[i][2]]}</span></li>`).join('')}</ul></details>`:''}
+      </div>`;}).join('')}</div>
+    <div class="mt-4 text-xs text-slate-500">ข้อมูลนี้ใช้ประกอบการประเมินเท่านั้น — จป. ยังเลือกผลประเมิน (ผ่าน / มีเงื่อนไข / ไม่ผ่าน / ส่งกลับ) เองเหมือนเดิม</div>
+  </div>`;
+}
+
+// ---------- ④ admin ----------
+function viewAdmin(){
+  return `
+  <div class="card p-5">
+    <div class="flex flex-wrap justify-between gap-2"><div class="font-bold text-[#0c2d48]">ชุดอบรมความปลอดภัย</div><button class="btn btn-ghost text-sm">+ เพิ่มชุดอบรม</button></div>
+    <div class="text-xs text-slate-500">ชุดอบรม = กฎให้อ่าน (ถ้ามี) + คลิป + เลือกชุดข้อสอบ · ชุดข้อสอบใช้ร่วมกันได้หลายชุดอบรม</div>
+    <div class="mt-3 overflow-x-auto"><table class="w-full text-sm min-w-[640px]">
+      <thead><tr class="text-left text-xs text-slate-500 border-b"><th class="py-2">ชุดอบรม</th><th>กฎ</th><th>คลิป</th><th>ชุดข้อสอบ</th><th>สถานะ</th></tr></thead>
+      <tbody>${SETS.map(s=>`<tr class="border-b last:border-0"><td class="py-2.5 font-medium">${s.name}</td><td>${s.rules?'41 ข้อ':'—'}</td><td class="text-slate-600">${s.clip}</td><td><span class="chip bg-slate-100 text-slate-700">${s.quiz}</span></td>
+        <td>${s.on?'<span class="chip bg-green-100 text-green-800">เปิดใช้</span>':`<span class="chip bg-slate-100 text-slate-500">ปิด (${s.state})</span>`}</td></tr>`).join('')}</tbody>
+    </table></div>
+  </div>
+
+  <div class="card p-5 mt-4">
+    <div class="flex flex-wrap justify-between gap-2 items-center">
+      <div class="font-bold text-[#0c2d48]">แก้ไข: ผู้รับเหมาชั้นต้น / ผู้รับเหมาช่วง</div>
+      <div class="flex gap-2"><button class="btn btn-ghost text-sm" onclick="go('train')">👁 ทดลองทำ</button><button class="btn btn-primary text-sm">บันทึก</button></div>
+    </div>
+    <div class="mt-3 grid sm:grid-cols-2 gap-3 text-sm">
+      <label>ชื่อชุดอบรม<input class="input mt-1" value="ผู้รับเหมาชั้นต้น / ผู้รับเหมาช่วง"></label>
+      <label>ลิงก์คลิป YouTube<input class="input mt-1" value="https://youtu.be/ML6enBZYegE"></label>
+      <label>เกณฑ์ผ่าน<div class="flex items-center gap-2 mt-1"><input class="input w-20" value="8"> จาก 10 ข้อ</div></label>
+      <label>อายุผลสอบ<div class="flex items-center gap-2 mt-1"><input class="input w-24" value="365"> วัน</div></label>
+      <label class="sm:col-span-2">กฎระเบียบให้อ่านก่อนดูคลิป (เว้นว่างได้)<textarea class="input mt-1 h-24">${RULES.slice(0,4).map((r,i)=>`${i+1}. ${r}`).join('\n')}\n…</textarea></label>
+    </div>
+  </div>
+
+  <div class="card p-5 mt-4">
+    <div class="flex flex-wrap justify-between gap-2 items-center">
+      <div><div class="font-bold text-[#0c2d48]">ชุดข้อสอบ B · ผู้รับเหมา (10 ข้อ)</div><div class="text-xs text-slate-500">ใช้กับ: ผู้รับเหมาชั้นต้น / ผู้รับเหมาช่วง</div></div>
+      <span class="chip bg-amber-100 text-amber-800">⚠ เฉลยร่าง — รอ จป. ยืนยัน</span>
+    </div>
+    <div class="mt-3 space-y-3">${QUIZ.map((q,qi)=>`
+      <div class="rounded-2xl border p-3">
+        <div class="flex gap-2"><b class="text-slate-500">${qi+1}.</b><input class="input" value="${q[0].replace(/"/g,'&quot;')}"></div>
+        <div class="mt-2 grid sm:grid-cols-2 gap-2 pl-5">${q[1].map((c,ci)=>`
+          <label class="flex items-center gap-2 text-sm"><input type="radio" name="k${qi}" ${ci===q[2]?'checked':''} title="ข้อที่ถูก"><b class="text-sky-700">${LETTERS[ci]}.</b><input class="input" value="${c}"></label>`).join('')}</div>
+      </div>`).join('')}</div>
+    <div class="mt-3 text-xs text-slate-500">วงกลมหน้าตัวเลือก = ข้อที่ถูก · เฉลยเก็บที่เซิร์ฟเวอร์เท่านั้น ไม่ส่งไปที่เครื่องผู้ทำแบบทดสอบ</div>
+  </div>`;
+}
+
+// ---------- ⑤ guard ----------
+function viewGuard(){
+  return `
+  <div class="max-w-md mx-auto card overflow-hidden">
+    <div class="bg-gradient-to-br from-yellow-200 via-yellow-400 to-amber-400 p-4 text-slate-900">
+      <div class="text-xs font-semibold">YELLOW PASS · โซนใน</div><div class="text-2xl font-black">บัตรเหลือง</div>
+    </div>
+    <div class="p-5 space-y-3">
+      <div><div class="text-xs text-slate-500">ผู้เข้าพื้นที่</div><div class="text-lg font-bold">นายสมศักดิ์ รักงาน</div><div class="text-sm text-slate-500">1-3201-xxxxx-12-8 · คำขอ 2569/0015</div></div>
+      <div class="rounded-2xl bg-green-50 text-green-900 p-3 text-sm">
+        <b>✅ อบรมความปลอดภัยแล้ว</b><br>ผู้รับเหมาชั้นต้น / ผู้รับเหมาช่วง · ${(best(S.visitors[1])||{score:9}).score}/10 · ใช้ได้ถึง 5 ธ.ค. 2570
+      </div>
+      <button class="btn btn-primary w-full justify-center">บันทึกเข้า (ป้อม 1)</button>
+      <div class="text-xs text-slate-500 text-center">ส่วนอื่นของหน้าต่างสแกนเหมือนเดิม — เพิ่มแค่กล่องสีเขียวนี้</div>
+    </div>
+  </div>`;
+}
+
+// ---------- render ----------
+function render(scrollTop){
+  document.getElementById('tabs').innerHTML = TABS.map(([k,l])=>`<button class="tab ${S.tab===k?'on':'bg-white/80'}" onclick="go('${k}')">${l}</button>`).join('');
+  const v = { form:viewForm, train:viewTrain, safety:viewSafety, admin:viewAdmin, guard:viewGuard }[S.tab]();
+  document.getElementById('view').innerHTML = v;
+  if (S.tab==='train' && S.step===2) { player=null; mountYT(); }
+}
+render();
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body>
+</html>

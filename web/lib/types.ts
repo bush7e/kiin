@@ -66,6 +66,8 @@ export interface Visitor {
   qrToken?: string | null;
   /** เลขบัตรประชาชน / พาสปอร์ต (ผู้ที่ไม่เกี่ยวข้องเห็นแบบปิดบางส่วน) */
   idCardNo?: string | null;
+  /** จป. ยืนยันว่าเคยมาแล้ว งานประเภทเดิม (ไม่ต้องอบรมซ้ำ) */
+  priorVisitChecked?: boolean;
   gateStatus: 'NOT_ARRIVED' | 'INSIDE' | 'LEFT';
   /** ผ่านป้อม 2 เข้าโซนโรงงานแล้ว */
   inFactory?: boolean;
@@ -110,6 +112,9 @@ export interface RequestDetail extends RequestSummary {
   approvalDepartment: Named | null;
   visitorTypeOther: string | null;
   areaOther: string | null;
+  /** ชุดอบรมความปลอดภัยที่เลือก (ว่าง = ไม่มีชุดอบรมสำหรับงานนี้) */
+  trainingSetId?: number | null;
+  trainingSet?: { id: number; name: string; isActive: boolean } | null;
   /** QR ใบเดียวสำหรับทั้งกลุ่มคณะ */
   groupToken?: string | null;
   approverId: number | null;

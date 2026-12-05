@@ -16,11 +16,26 @@ Key files: `api/prisma/schema.prisma`, `api/src/requests/workflow.service.ts` (a
 `api/src/common/hrm.service.ts`, `api/src/auth/auth.controller.ts`, `web/components/RequestForm.tsx`,
 `web/app/(main)/requests/[id]/assess/page.tsx`, `web/app/(main)/gate/page.tsx`, `web/app/(main)/admin/page.tsx`.
 
+Theme colours are the `@theme` tokens (`brand-*`, `navy-*`, `leaf-*`) in `web/app/globals.css`.
+**Switch themes with one command (run in `web/`): `node themes/apply-theme.mjs navy-classic` (original navy blue) or `... sky-bright`.**
+It edits only the tokens + `body` background (globals.css), `themeColor` (layout.tsx) and the two main report-chart colours; the round trip
+sky → navy was verified byte-identical to the original files. Add a theme by adding an entry to `THEMES` in that script.
+**Current trial theme (13 พ.ย. 2569): `sky-bright`.** To go back to the customer's original look: `node themes/apply-theme.mjs navy-classic`.
+(`web/themes/navy-classic.css` is a readable copy of the original values; it is not imported.)
+A light/dark mode toggle was built (13 พ.ย. 2569) and removed again at the user's request — there is no dark mode in the app.
+An earlier emerald-green trial was reverted; it had also edited brand-role classes by hand — that is why the switcher touches tokens only.
+The desktop side menu can be collapsed to icons with the "ย่อเมนู" button at its bottom (`AppShell.tsx`, remembered per browser in
+`localStorage` key `svp_nav_collapsed`); the phone drawer is never collapsed.
+Semantic colours stay the same in every theme: blue for "info / inside", green for success, amber/orange for waiting, red for rejected.
+Note: `brand-200/300/400` exist only in `sky-bright`; in the navy theme classes using them render nothing.
+
 ## Running (Windows)
 
 PowerShell blocks `npm.ps1` on this machine — use `npm.cmd` or a Command Prompt / Git Bash terminal.
 Three terminals: `npm.cmd run db` → wait for "PostgreSQL ready" → `npm.cmd run api` → `npm.cmd run web`.
-Open http://localhost:3000 (LAN: http://192.168.230.66:3000 when this PC serves it).
+Open http://localhost:3000 (LAN: http://<this PC's Wi-Fi IP>:3000 — it is DHCP, was 192.168.230.106 on 2 ธ.ค. 2569).
+The IP must be listed in `allowedDevOrigins` (`web/next.config.ts`, restart `web` after editing) or pages opened by IP keep running stale JS.
+Phone camera scanning needs HTTPS: `node scripts/https-proxy.mjs` in `web/` → https://<IP>:3443 (self-signed cert in `web/.certs`; it lists only 192.168.22.24 — regenerate it with the current IP in subjectAltName, or iPhone shows a name mismatch).
 
 Checks: `cd web && npx tsc --noEmit`, `cd api && npx tsc --noEmit -p .`. There is no automated test suite;
 features were verified with ad-hoc API scripts and the in-app browser.
@@ -52,7 +67,11 @@ The request detail API returns `pendingApprovers` and `canApprove` for the viewe
 - Login: local accounts have `passwordHash` and are checked locally; everyone else is checked live against
   `V_Bank` (`PersonCode` = username, `Pws` = plaintext password, compared in JS). HR passwords are never stored.
 - On each login the user is synced (`api/src/auth/employees.ts`): name, `PositionNameT`, ฝ่าย (`Cmb1ID/Cmb1NameT` →
-  department code `HRM-<id>`), `CurrentTel`. New users get REQUESTER only. `ResignStatus = 1` → blocked + deactivated.
+  department code `HRM-<id>`), `CurrentTel`. New users get REQUESTER only.
+- **`V_Bank.ResignStatus` is inverted vs its name** (verified on the real data, 16 พ.ย. 2569): `ResignStatus = 0` rows (3,615) all have a past `EndDate` =
+  people who LEFT; `ResignStatus = 1` rows (1,330) have no `EndDate` (1,329) = people who work here now. An employee may log in / be listed only when
+  `ResignStatus = 1 AND (EndDate IS NULL OR EndDate > now)` (`WORKING_SQL` / `isWorking` in `hrm.service.ts`); a password match on anyone else → blocked + deactivated.
+  The first version had this backwards, so no real employee could log in — never reuse `ResignStatus = 0` as "active".
 - **Never select `AccountNO` or `TaxID`** (bank account / tax ID) from `V_Bank`.
 - Admin → ตั้งค่าระบบ → ผู้ใช้งานและสิทธิ์ → "เพิ่มพนักงานจาก HR" searches HR and grants roles before first login.
   When APPROVER is ticked (here or in the edit dialog) the admin must also tick **which ฝ่าย the person heads**
@@ -85,8 +104,9 @@ real employee account** (the user must test with their own credentials — do no
   HTTPS (phone camera QR scanning needs it), assign real roles + ฝ่าย heads, disable demo accounts and change
   `admin` password, strong `JWT_SECRET`, customer UAT.
 - Tell customer IT: `CaneAccount` has database-wide SELECT on CyberHRM (1,157 tables, 73 views) — should be limited
-  to a narrow view with only the columns we use; `Pws` is plaintext and 153 employees use their code as password;
-  3 active `PersonCode`s are duplicated.
+  to a narrow view with only the columns we use; `Pws` is plaintext and 27 of the 1,329 working employees use their own code as password
+  (recounted 16 พ.ย. 2569 on the correct "working" group; the earlier 153 / 3 duplicates were counted on the wrong group); 1 working `PersonCode` is duplicated.
+  The position → role counts below were also taken before this fix and should be recounted on working staff before use.
 - Email / LINE Messaging API notifications (hook point: `NotificationsService.toUsers`). LINE Notify is discontinued.
 - Visitor type: contractors use "อื่นๆ" + free text for now (customer's choice); a separate type needs customer approval
   because it changes the printed FM form.
@@ -102,10 +122,38 @@ real employee account** (the user must test with their own credentials — do no
   `nest start --watch` reloads fine; restart the API if runtime client errors appear.
 - `prisma migrate reset` requires explicit user consent (`PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION`); ask first,
   and remember the user may have real test data.
+- Port 3000 may already be taken by another project (e.g. `ki-expense` in Downloads) after a reboot — check which process owns it
+  (`Get-CimInstance Win32_Process`) before assuming the page you see is this app.
+- The scan feed (`GateService.scanSeq`) starts from `Date.now()` so open guard pages keep working after an API restart.
+- Admin gets the guard console (`GuardConsole`) on `/gate`; HR gets the general view.
 - Thai text in shell `curl -d` arguments gets mangled on this Windows bash — write JSON via Node scripts instead.
 - New PostgreSQL clusters must be UTF-8 (`initdbFlags` in `scripts/dev-db.mjs`); Thai Windows defaults to WIN874.
 - API endpoints that return nothing use `@HttpCode(204)`; `web/lib/api.ts` handles empty bodies.
 - Git author is configured as `bush7e <levelgoup@gmail.com>`; the user's work email is papavarin.s@surinsugar.com.
+
+## People search (ค้นหาบุคคล) — จป. / HR / ADMIN
+
+Menu item above "ตั้งค่าระบบ" (`/people`, `/people/[ref]`; API `api/src/people/people.ts`, controller `people`, `@Roles('HR','SAFETY')`).
+**จป. (SAFETY) is who trains the visitors and records training/certificates** (add/edit/delete = `@Roles('SAFETY')`, ADMIN passes); HR can search and view only.
+In the risk assessment page (`/requests/[id]/assess`) a panel "ตรวจประวัติผู้เข้าพื้นที่" (`GET /people/by-request/:id`) lists each visitor with earlier
+visits, training/certificate standing and a tick **"เคยมาแล้ว ทำงานประเภทเดิม — ไม่ต้องอบรมซ้ำ"** (`RequestVisitor.priorVisitChecked`,
+`PUT /people/visitors/:id/prior-visit`, only while the request is PENDING_SAFETY; shown as a chip on the request detail). It is informational — it does not block submit.
+Editing a returned request recreates its visitor rows, so the tick must be redone.
+Search by name or part of the ID number over `request_visitors` (drafts excluded), grouped by `idCardNo`. The profile shows visit count
+(requests that were approved/in progress/completed/expired), days actually passed through ป้อม 1, the visit history, and the person's
+**training / certificate records** (`PersonRecord`, table `person_records`: kind TRAINING|CERTIFICATE, title, issuedAt, expiresAt, note,
+optional file). Records are keyed by the normalized ID number, not by request, so they carry over to every future visit. HR/ADMIN add,
+edit and delete them on the profile page (SAFETY/ADMIN only). Standing per kind: NONE / VALID / EXPIRING (≤ 30 days) / EXPIRED (`standing()` in people.ts).
+URLs carry a visitor row id (`ref`), never the ID number. Every profile view and record change is written to `audit_logs` (entity `person`).
+Records are not yet shown to the approvers/จป./guards and do not block approval — informational only (a possible next step).
+
+## Cars on the request form
+
+The visitor section of `RequestForm.tsx` has a "รถที่นำเข้ามา" panel: type each plate once, then every visitor picks which car they ride in
+("นั่งรถคัน") or "ไม่ได้นำรถเข้ามา". This is only the entry UI — the database, API, the printed FM-51110-60 PDF, QR passes and the gate still use
+one `vehiclePlate` per visitor (the form copies the car's plate to each rider on save; opening a draft regroups people with the same plate,
+ignoring spacing/case). The PDF layout was deliberately left unchanged (customer). The people search (`/people`) and profile show the cars a
+person has come with (`vehicles` in `api/src/people/people.ts`: distinct plates, newest first; the profile also has a plate column in the visit history).
 
 ## Gates (ป้อม รปภ.)
 
@@ -114,14 +162,35 @@ Admin assigns each guard a gate (`User.gate`, shown in the user edit dialog when
 Rules (`GateService.checkIn/checkOut`): ป้อม 2 entry needs the visitor already INSIDE via ป้อม 1 (`RequestVisitor.inFactory` marks "in the factory zone");
 ป้อม 2 exit only clears `inFactory`; the final exit is at ป้อม 1 (allowed even if the ป้อม 2 exit was forgotten, noted in the log).
 
+Pass colour by zone (customer, 2 ธ.ค. 2569): โซนนอก (`factoryAccess = false`) = **บัตรเขียว**, โซนใน (`true`) = **บัตรเหลือง**. Colours, names and
+wording live only in `web/components/zone-card.tsx` (`zoneCard`, `ZoneCardChip`, `ZoneCardInfo`, `ZoneCardBanner`), used by the QR pass
+(header band + print colour), the gate dialog and waiting list, the request detail, the assess page and the form's zone choice.
+Only the on-screen QR pass is coloured — the FM-51110-60 PDF is unchanged; no physical-card tracking.
+
 ## ID numbers and the group QR (customer decision, 3 พ.ย. 2569)
 
 - Each visitor has `idCardNo` (Thai national ID, 13 digits with checksum, or a passport number for foreigners). The host enters it on the
   form (required when submitting; drafts may leave it empty). It is **not** printed on the FM-51110-60 PDF and **not** in the Excel export.
-  Full number is shown to the host, SECURITY, HR and ADMIN; everyone else gets it masked (`maskIdCard` in `requests.service.get`).
+  Full number is shown to the host, SECURITY, HR, SAFETY (จป.), APPROVER (หัวหน้าฝ่าย — customer asked 13 พ.ย. 2569) and ADMIN; everyone else gets it masked (`maskIdCard` in `requests.service.get`).
 - Guards see the number when they scan, can fill/correct it at the gate (`PUT /gate/visitors/:id/id-card`), and the ENTRANCE check-in refuses a
   visitor who has none.
 - `Request.groupToken`: one QR for the whole party, made at approval (older approved requests get one when first opened). Scanning it returns
   `{ group: true }` and the gate dialog lets the guard tick who came and record them together (`POST /gate/requests/:id/in|out`);
   per-person rules still apply and per-person QR passes still work.
 - Open question for the customer: how long ID numbers are kept / who may see them (PDPA).
+
+## Safety training (อบรมความปลอดภัย) — step 1 built 5 ธ.ค. 2569, not yet committed
+
+Plan and the customer's 5 Google Forms: see memory `safety-training-plan.md`. One core keyed by **normalized ID number + set**, 3 doors:
+(1) request form section 4 "อบรมความปลอดภัย" on the employee's device (full-screen `TrainingRunner`: rules → clip → pick person → quiz → result),
+(2) self-service page by ID number — **not built yet (step 2)**, (3) จป. records a pass by hand (`/training` page → "บันทึกผลอบรมด้วยมือ", method MANUAL).
+- API `api/src/training/training.ts` (controller `training`); UI `web/components/training.tsx`, จป. page `web/app/(main)/training/page.tsx` (menu for SAFETY).
+- Tables: `training_quizzes/questions` (quizzes are shared between sets), `training_sets` (`isActive`, `validDays` 365), `training_views` (rules read /
+  clip ended, valid 12 h, required before an attempt), `training_attempts` (`expiresAt`; a pass also writes a `PersonRecord` TRAINING → shows in ค้นหาบุคคล).
+- The server grades; the answer key never goes to the browser. Limit 20 attempts per person per day.
+- `Request.trainingSetId` is chosen in section 3 (or "ไม่มีชุดอบรม"); `RequestsService.submit` → `TrainingService.assertTrained` refuses submit until every
+  visitor has a valid pass. **Turning a set off (`isActive = false`) removes the requirement** — the emergency switch.
+- Shown on: assess page (`TrainingPanel` assess — warns when no set was chosen; จป. sees wrong answers), request detail, gate dialog (`TrainingGateInfo`).
+- Seed data (migration `20261205090100_safety_training_data`): only the contractor set (41 rules + clip + 10 questions, pass 8) is active; VISITOR / พัสดุ /
+  น้ำตาล-ไม้สับ / น้ำมัน are loaded but off. **Answer keys are drafts** (`answersConfirmed = false`, flagged "รอ จป. ยืนยัน") until จป. checks them.
+- Test requests 2569/0015 (draft) and 2569/0016 were created by the submit-gate API test — delete before go-live, with the mockup `web/public/mockups/training.html`.

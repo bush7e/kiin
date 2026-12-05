@@ -10,9 +10,11 @@ import { DocumentsController, NewsController } from './content/content';
 import { DashboardController, DashboardService } from './dashboard/dashboard';
 import { GateController, GateService } from './gate/gate';
 import { NotificationsController, NotificationsService } from './notifications/notifications';
+import { PeopleController } from './people/people';
 import { RequestsController } from './requests/requests.controller';
 import { RequestsService } from './requests/requests.service';
 import { WorkflowService } from './requests/workflow.service';
+import { TrainingController, TrainingService } from './training/training';
 
 @Module({
   imports: [
@@ -29,6 +31,8 @@ import { WorkflowService } from './requests/workflow.service';
     AdminController,
     NewsController,
     DocumentsController,
+    PeopleController,
+    TrainingController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },
@@ -38,6 +42,7 @@ import { WorkflowService } from './requests/workflow.service';
     WorkflowService,
     GateService,
     DashboardService,
+    TrainingService,
   ],
 })
 export class AppModule {}

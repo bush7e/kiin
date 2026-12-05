@@ -1,6 +1,6 @@
 'use client';
 
-import { FileText, Plus, Users, Save, Send, Trash2, UploadCloud, UserCheck } from 'lucide-react';
+import { Ban, Car, FileText, GraduationCap, Plus, Save, Send, Trash2, UploadCloud, UserCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, useApi } from '@/lib/api';
@@ -8,16 +8,27 @@ import { useAuth } from '@/lib/auth';
 import { normalizeIdCard, validIdCard } from '@/lib/idcard';
 import { fileSize, RISK_LABEL, todayIso } from '@/lib/format';
 import type { Division, Master, RequestDetail } from '@/lib/types';
-import { Alert, Button, cx, Field, Modal, Spinner } from './ui';
+import { Alert, Button, cx, Field, Spinner } from './ui';
+import { TrainingFormSection, type TrainingSetOption } from './training';
+import { ZoneCardChip } from './zone-card';
 
 interface VisitorRow {
   fullName: string;
   position: string;
   idCardNo: string;
-  vehiclePlate: string;
-  /** ติ๊ก "ไม่ได้นำรถเข้ามา" แทนการกรอกทะเบียน */
-  noCar: boolean;
+  /** รหัสรถใน `vehicles` ที่ผู้เข้าพื้นที่คนนี้นั่งมา, 'none' = ไม่ได้นำรถเข้ามา, '' = ยังไม่ได้เลือก */
+  vehicle: string;
 }
+
+/** รถหนึ่งคัน: กรอกทะเบียนครั้งเดียว แล้วให้ผู้เข้าพื้นที่แต่ละคนเลือกว่านั่งคันไหน (ทะเบียนถูกกระจายไปเก็บต่อคนตอนบันทึก) */
+interface Vehicle {
+  id: string;
+  plate: string;
+}
+
+const NO_CAR = 'none';
+const plateKey = (p: string) => p.replace(/\s+/g, '').toLowerCase();
+const newVehicleId = () => `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
 interface PendingFile {
   file: File;
@@ -28,7 +39,27 @@ interface PendingFile {
 
 const MAX_FILE = 10 * 1024 * 1024;
 
-const emptyVisitor = (): VisitorRow => ({ fullName: '', position: '', idCardNo: '', vehiclePlate: '', noCar: false });
+const emptyVisitor = (vehicle = ''): VisitorRow => ({ fullName: '', position: '', idCardNo: '', vehicle });
+
+/** คำขอที่มีอยู่แล้ว (ร่าง/ส่งกลับ): คนที่ทะเบียนเหมือนกันถูกจัดเป็นรถคันเดียวกัน, คนที่ไม่มีทะเบียนคือไม่ได้นำรถเข้ามา */
+function initialCars(existing?: RequestDetail): { vehicles: Vehicle[]; visitors: VisitorRow[] } {
+  const vehicles: Vehicle[] = [];
+  const visitors: VisitorRow[] = (existing?.visitors ?? []).map((v) => {
+    const plate = (v.vehiclePlate ?? '').trim();
+    let vehicle = NO_CAR;
+    if (plate) {
+      let car = vehicles.find((c) => plateKey(c.plate) === plateKey(plate));
+      if (!car) {
+        car = { id: `v${vehicles.length + 1}`, plate };
+        vehicles.push(car);
+      }
+      vehicle = car.id;
+    }
+    return { fullName: v.fullName, position: v.position ?? '', idCardNo: v.idCardNo ?? '', vehicle };
+  });
+  if (!visitors.length) return { vehicles: [{ id: 'v1', plate: '' }], visitors: [emptyVisitor('v1')] };
+  return { vehicles, visitors };
+}
 
 function Section({ no, title, hint, children }: { no: number; title: string; hint?: string; children: ReactNode }) {
   return (
@@ -61,13 +92,14 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   const { user, refreshTasks } = useAuth();
   const master = useApi<Master>('/master');
   const divisions = useApi<Division[]>('/master/divisions');
+  const trainingSets = useApi<TrainingSetOption[]>('/training/sets');
+  // Set by section 4: every visitor holds a valid pass for the chosen training set.
+  const [trainingOk, setTrainingOk] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<'draft' | 'submit' | null>(null);
   const [hostConfirmed, setHostConfirmed] = useState(false);
-  // "มาเป็นกลุ่ม": ใส่ทะเบียนให้ผู้เข้าพื้นที่หลายคนพร้อมกัน (รถคันเดียวกัน)
-  const [groupOpen, setGroupOpen] = useState(false);
-  const [groupPlate, setGroupPlate] = useState('');
-  const [groupSel, setGroupSel] = useState<number[]>([]);
+  const [init] = useState(() => initialCars(existing));
+  const [vehicles, setVehicles] = useState<Vehicle[]>(init.vehicles);
 
   const [f, setF] = useState(() => ({
     applicantName: existing?.applicantName ?? '',
@@ -87,14 +119,11 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
     areaOther: existing?.areaOther ?? '',
     factoryAccess: (existing?.factoryAccess ?? null) as boolean | null,
     hasAttachment: existing?.hasAttachment ?? false,
+    trainingSetId: existing?.trainingSetId ?? 0,
   }));
   const [areaOtherOn, setAreaOtherOn] = useState(!!existing?.areaOther);
   const [areaIds, setAreaIds] = useState<number[]>(existing?.areas.map((a) => a.area.id) ?? []);
-  const [visitors, setVisitors] = useState<VisitorRow[]>(
-    existing?.visitors.map((v) => ({ fullName: v.fullName, position: v.position ?? '', idCardNo: v.idCardNo ?? '', vehiclePlate: v.vehiclePlate ?? '', noCar: !v.vehiclePlate })) ?? [
-      emptyVisitor(),
-    ],
-  );
+  const [visitors, setVisitors] = useState<VisitorRow[]>(init.visitors);
   const [attachments, setAttachments] = useState(existing?.attachments ?? []);
   const [pending, setPending] = useState<PendingFile[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -109,14 +138,29 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   }
 
   // A message from the last submit attempt is stale once the user edits the form.
-  useEffect(() => setError(null), [f, areaIds, visitors, pending, hostConfirmed]);
+  useEffect(() => setError(null), [f, areaIds, visitors, vehicles, pending, hostConfirmed]);
 
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
-  const setVisitor = (i: number, k: keyof VisitorRow, v: string | boolean) =>
+  const setVisitor = (i: number, k: keyof VisitorRow, v: string) =>
     setVisitors((rows) => rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+
+  const setPlate = (id: string, plate: string) => setVehicles((cs) => cs.map((c) => (c.id === id ? { ...c, plate } : c)));
+  const addVehicle = () => setVehicles((cs) => [...cs, { id: newVehicleId(), plate: '' }]);
+  const removeVehicle = (id: string) => {
+    setVehicles((cs) => cs.filter((c) => c.id !== id));
+    setVisitors((rows) => rows.map((r) => (r.vehicle === id ? { ...r, vehicle: '' } : r)));
+  };
+  const noOneHasCar = () => {
+    setVehicles([]);
+    setVisitors((rows) => rows.map((r) => ({ ...r, vehicle: NO_CAR })));
+  };
+  const plateOf = (v: VisitorRow) => (v.vehicle === NO_CAR ? '' : (vehicles.find((c) => c.id === v.vehicle)?.plate.trim() ?? ''));
 
   if (!master.data) return <Spinner />;
   const types = master.data.visitorTypes;
+  // Only switched-on sets need training; a set switched off after the draft was saved no longer blocks sending.
+  const activeSet = trainingSets.data?.find((x) => x.id === f.trainingSetId) ?? null;
+  const trainees = visitors.map((v) => ({ fullName: v.fullName, idCardNo: v.idCardNo }));
 
   async function save(e: FormEvent, mode: 'draft' | 'submit') {
     e.preventDefault();
@@ -133,20 +177,25 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
       if (noId >= 0) return setError(`กรุณากรอกเลขบัตรประชาชนของผู้เข้าพื้นที่คนที่ ${noId + 1} (ชาวต่างชาติกรอกเลขพาสปอร์ต)`);
       const badId = rows.findIndex((v) => !validIdCard(v.idCardNo));
       if (badId >= 0) return setError(`เลขบัตรประชาชนของผู้เข้าพื้นที่คนที่ ${badId + 1} ไม่ถูกต้อง — ตรวจสอบเลข 13 หลักอีกครั้ง`);
-      const missing = rows.findIndex((v) => !v.position.trim() || (!v.noCar && !v.vehiclePlate.trim()));
-      if (missing >= 0) return setError(`กรุณากรอกตำแหน่งและทะเบียนรถของผู้เข้าพื้นที่คนที่ ${missing + 1} (ถ้าไม่ได้นำรถเข้ามา ให้ติ๊ก "ไม่ได้นำรถเข้ามา")`);
+      const noPosition = rows.findIndex((v) => !v.position.trim());
+      if (noPosition >= 0) return setError(`กรุณากรอกตำแหน่งของผู้เข้าพื้นที่คนที่ ${noPosition + 1}`);
+      const noCar = rows.findIndex((v) => !v.vehicle);
+      if (noCar >= 0) return setError(`กรุณาเลือกรถของผู้เข้าพื้นที่คนที่ ${noCar + 1} (ถ้าไม่ได้นำรถเข้ามา ให้เลือก "ไม่ได้นำรถเข้ามา")`);
+      const noPlate = vehicles.findIndex((c) => rows.some((v) => v.vehicle === c.id) && !c.plate.trim());
+      if (noPlate >= 0) return setError(`กรุณากรอกทะเบียนรถคันที่ ${noPlate + 1}`);
       if (!f.approvalDepartmentId) return setError('กรุณาเลือกฝ่ายที่บุคคลภายนอกจะไปทำงาน เพื่อขออนุมัติจากผู้จัดการฝ่ายนั้น (ส่วนที่ 2)');
       if (!f.purpose.trim()) return setError('กรุณาระบุวัตถุประสงค์ (ส่วนที่ 2)');
       if (areaOtherOn && !f.areaOther.trim()) return setError('กรุณาระบุพื้นที่อื่นๆ ที่ต้องการเข้า (ส่วนที่ 2)');
       if (!areaIds.length && !areaOtherOn) return setError('กรุณาเลือกพื้นที่ที่จะเข้าอย่างน้อย 1 พื้นที่');
       if (f.factoryAccess === null) return setError('กรุณาเลือกโซนที่จะเข้า: เฉพาะโซนออฟฟิศ หรือเข้าโซนโรงงานด้วย (ส่วนที่ 2)');
+      if (activeSet && !trainingOk) return setError(`ผู้เข้าพื้นที่ยังอบรมความปลอดภัยไม่ครบ (ส่วนที่ 4: ${activeSet.name}) — กด “เริ่มโหมดอบรม” ให้ทุกคนทำจนผ่าน หรือบันทึกร่างไว้ก่อน`);
       if (!hostConfirmed) return setError('กรุณาติ๊กรับรองว่าคุณเป็นผู้พาบุคคลภายนอกเข้าพื้นที่ (ด้านล่าง)');
     }
 
     setSaving(mode);
     try {
       // "เอกสารแนบ มี/ไม่มี" on the FM form follows the files actually attached.
-      const body = { ...f, areaOther: areaOtherOn ? f.areaOther.trim() : '', hasAttachment: attachments.length + pending.length > 0, areaIds, visitors: rows.map((v) => ({ fullName: v.fullName, position: v.position.trim(), idCardNo: v.idCardNo.trim() ? normalizeIdCard(v.idCardNo) : '', vehiclePlate: v.noCar ? '' : v.vehiclePlate.trim() })) };
+      const body = { ...f, areaOther: areaOtherOn ? f.areaOther.trim() : '', hasAttachment: attachments.length + pending.length > 0, trainingSetId: f.trainingSetId || null, areaIds, visitors: rows.map((v) => ({ fullName: v.fullName, position: v.position.trim(), idCardNo: v.idCardNo.trim() ? normalizeIdCard(v.idCardNo) : '', vehiclePlate: plateOf(v) })) };
       const saved = existing
         ? await api<{ id: number }>(`/requests/${existing.id}`, { method: 'PUT', body })
         : await api<{ id: number }>('/requests', { body });
@@ -225,22 +274,61 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
         </div>
 
         <div className="border-t border-slate-100 pt-5">
+          <div className="mb-6">
+            <SubHead
+              title="รถที่นำเข้ามา"
+              note="(กรอกทะเบียนครั้งเดียวต่อคัน แล้วเลือกให้ผู้เข้าพื้นที่แต่ละคนด้านล่าง)"
+              right={
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={noOneHasCar}>ไม่มีใครนำรถเข้ามา</Button>
+                  <Button type="button" variant="outline" size="sm" onClick={addVehicle}><Plus className="h-4 w-4" /> เพิ่มรถ</Button>
+                </div>
+              }
+            />
+            {!vehicles.length ? (
+              <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+                ไม่มีรถนำเข้ามา — กด “เพิ่มรถ” ถ้ามีรถเข้ามา
+              </p>
+            ) : (
+              <ul className="grid gap-3 md:grid-cols-2">
+                {vehicles.map((c, ci) => {
+                  const members = visitors.map((v, i) => ({ v, i })).filter(({ v }) => v.vehicle === c.id);
+                  const dup = c.plate.trim() ? vehicles.findIndex((o) => plateKey(o.plate) === plateKey(c.plate)) : -1;
+                  return (
+                    <li key={c.id} className="relative rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:p-4">
+                      <div className="flex items-start gap-3">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-brand-700 ring-1 ring-slate-200"><Car className="h-4 w-4" /></span>
+                        <div className="min-w-0 flex-1">
+                          <Field label={`ทะเบียนรถคันที่ ${ci + 1}`} required={members.length > 0}>
+                            <input className="input" value={c.plate} placeholder="กข 1234 สุรินทร์" onChange={(e) => setPlate(c.id, e.target.value)} />
+                          </Field>
+                          {dup >= 0 && dup !== ci && <p className="mt-1.5 text-xs text-red-600">ทะเบียนนี้ซ้ำกับรถคันที่ {dup + 1} — ควรรวมเป็นคันเดียว (เลือกรถคันเดียวกันให้ผู้เข้าพื้นที่)</p>}
+                          <p className="mt-1.5 text-xs text-slate-600">
+                            {members.length ? (
+                              <>คนในรถ ({members.length}): {members.map(({ v, i }) => v.fullName.trim() || `คนที่ ${i + 1}`).join(', ')}</>
+                            ) : (
+                              <span className="text-amber-700">ยังไม่มีใครเลือกรถคันนี้</span>
+                            )}
+                          </p>
+                        </div>
+                        <button type="button" onClick={() => removeVehicle(c.id)} className="rounded-full p-2 text-red-500 hover:bg-red-50" aria-label="ลบรถคันนี้">
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
           <SubHead
             title="รายชื่อผู้เข้าพื้นที่"
             note={`(${visitors.filter((v) => v.fullName.trim()).length} คน)`}
             right={
-              <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => {
-                  setGroupPlate('');
-                  setGroupSel(visitors.map((v, i) => (!v.vehiclePlate.trim() ? i : -1)).filter((i) => i >= 0));
-                  setGroupOpen(true);
-                }}>
-                  <Users className="h-4 w-4" /> มาเป็นกลุ่ม (ใช้รถคันเดียวกัน)
-                </Button>
-                <Button type="button" variant="outline" size="sm" onClick={() => setVisitors((v) => [...v, emptyVisitor()])}>
-                  <Plus className="h-4 w-4" /> เพิ่มรายชื่อ
-                </Button>
-              </div>
+              <Button type="button" variant="outline" size="sm" onClick={() => setVisitors((rows) => [...rows, emptyVisitor(rows[rows.length - 1]?.vehicle ?? vehicles[0]?.id ?? '')])}>
+                <Plus className="h-4 w-4" /> เพิ่มรายชื่อ
+              </Button>
             }
           />
           <ul className="space-y-3">
@@ -253,11 +341,12 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
                   <Field label="เลขบัตรประชาชน" required hint="13 หลัก — ชาวต่างชาติกรอกเลขพาสปอร์ต">
                     <input className="input" inputMode="numeric" autoComplete="off" maxLength={20} value={v.idCardNo} placeholder="x-xxxx-xxxxx-xx-x" onChange={(e) => setVisitor(i, 'idCardNo', e.target.value)} />
                   </Field>
-                  <Field label="ทะเบียนรถ" required={!v.noCar}>
-                    <input className="input" value={v.noCar ? '' : v.vehiclePlate} disabled={v.noCar} placeholder={v.noCar ? 'ไม่ได้นำรถเข้ามา' : 'กข 1234 สุรินทร์'} onChange={(e) => setVisitor(i, 'vehiclePlate', e.target.value)} />
-                    <span className="mt-1.5 flex items-center gap-2 text-xs text-slate-600">
-                      <input type="checkbox" checked={v.noCar} onChange={(e) => setVisitor(i, 'noCar', e.target.checked)} /> ไม่ได้นำรถเข้ามา
-                    </span>
+                  <Field label="นั่งรถคัน" required>
+                    <select className="input" value={v.vehicle} onChange={(e) => setVisitor(i, 'vehicle', e.target.value)}>
+                      <option value="">— เลือกรถ —</option>
+                      {vehicles.map((c, ci) => <option key={c.id} value={c.id}>{`คันที่ ${ci + 1}${c.plate.trim() ? ' · ' + c.plate.trim() : ' (ยังไม่ใส่ทะเบียน)'}`}</option>)}
+                      <option value={NO_CAR}>ไม่ได้นำรถเข้ามา</option>
+                    </select>
                   </Field>
                 </div>
                 {visitors.length > 1 && (
@@ -372,7 +461,8 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
             ] as const).map(([value, title, hint]) => (
               <label key={String(value)} className={cx('flex min-h-14 cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 text-sm transition', f.factoryAccess === value ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-slate-200 hover:border-brand-200 hover:bg-slate-50')}>
                 <input type="radio" name="zone" className="mt-0.5" checked={f.factoryAccess === value} onChange={() => set('factoryAccess', value)} />
-                <span><b className="block text-slate-800">{title}</b><span className="text-xs text-slate-500">{hint}</span></span>
+                <span className="min-w-0 flex-1"><b className="block text-slate-800">{title}</b><span className="text-xs text-slate-500">{hint}</span></span>
+                <ZoneCardChip factoryAccess={value} className="mt-0.5 shrink-0" />
               </label>
             ))}
           </div>
@@ -403,7 +493,39 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
             </label>
           ))}
         </div>
+
+        <div className="border-t border-slate-100 pt-5">
+          <SubHead
+            title="ชุดอบรมความปลอดภัย"
+            note="(ผู้เข้าพื้นที่ต้องผ่านก่อนส่งคำขอ · ไม่พิมพ์ลงแบบฟอร์ม FM-51110-60)"
+          />
+          <div className="grid gap-2 sm:grid-cols-2">
+            {[...(trainingSets.data ?? []), ...(existing?.trainingSet && !trainingSets.data?.some((x) => x.id === existing.trainingSet!.id) ? [{ id: existing.trainingSet.id, name: `${existing.trainingSet.name} (ปิดใช้แล้ว)`, description: null, hasRules: false, hasVideo: false, questionCount: 0, passScore: 0, validDays: 0 }] : [])].map((t) => (
+              <label key={t.id} className={cx('flex min-h-14 cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 text-sm transition', f.trainingSetId === t.id ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-slate-200 hover:border-brand-200 hover:bg-slate-50')}>
+                <input type="radio" name="trainingSet" className="mt-1" checked={f.trainingSetId === t.id} onChange={() => set('trainingSetId', t.id)} />
+                <GraduationCap className={cx('mt-0.5 h-5 w-5 shrink-0', f.trainingSetId === t.id ? 'text-brand-600' : 'text-slate-400')} />
+                <span className="min-w-0 flex-1">
+                  <b className="block text-slate-800">{t.name}</b>
+                  {t.questionCount > 0 && (
+                    <span className="text-xs text-slate-500">{[t.hasRules && 'กฎระเบียบ', t.hasVideo && 'คลิป', `แบบทดสอบ ${t.questionCount} ข้อ`].filter(Boolean).join(' + ')}</span>
+                  )}
+                </span>
+              </label>
+            ))}
+            <label className={cx('flex min-h-14 cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 text-sm transition', !f.trainingSetId ? 'border-slate-400 bg-slate-50 ring-1 ring-slate-400' : 'border-slate-200 hover:bg-slate-50')}>
+              <input type="radio" name="trainingSet" className="mt-1" checked={!f.trainingSetId} onChange={() => set('trainingSetId', 0)} />
+              <Ban className="mt-0.5 h-5 w-5 shrink-0 text-slate-400" />
+              <span className="min-w-0 flex-1"><b className="block text-slate-800">ไม่มีชุดอบรมสำหรับงานนี้</b><span className="text-xs text-slate-500">จป. จะเห็นตอนประเมิน และส่งกลับได้ถ้างานนี้ต้องอบรม</span></span>
+            </label>
+          </div>
+        </div>
       </Section>
+
+      {activeSet && (
+        <Section no={4} title="อบรมความปลอดภัย" hint="อ่านกฎ → ดูคลิป → ทำแบบทดสอบทีละคน บนเครื่องนี้โดยมีผู้เข้าพื้นที่อยู่ด้วย">
+          <TrainingFormSection set={activeSet} people={trainees} requestId={existing?.id} onAllPassed={setTrainingOk} />
+        </Section>
+      )}
 
       <label className={cx('flex cursor-pointer items-start gap-3 rounded-3xl border-2 bg-white p-4 text-sm shadow-sm', hostConfirmed ? 'border-leaf-500' : 'border-amber-300')}>
         <input type="checkbox" className="mt-0.5 h-5 w-5 accent-green-600" checked={hostConfirmed} onChange={(e) => setHostConfirmed(e.target.checked)} />
@@ -412,44 +534,6 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
           และจะดูแลให้ปฏิบัติตามระเบียบและมาตรการความปลอดภัยของบริษัทตลอดเวลาที่อยู่ในพื้นที่
         </span>
       </label>
-
-      <Modal open={groupOpen} title="มาเป็นกลุ่ม — ใช้ทะเบียนรถคันเดียวกัน" onClose={() => setGroupOpen(false)}>
-        <div className="space-y-4">
-          <p className="text-sm text-slate-600">เลือกผู้เข้าพื้นที่ที่มาด้วยรถคันเดียวกัน แล้วกรอกทะเบียนครั้งเดียว ระบบจะใส่ให้ทุกคนที่เลือก (ถ้ามีหลายคัน ทำซ้ำทีละคัน)</p>
-          <Field label="ทะเบียนรถ" required>
-            <input className="input" autoFocus value={groupPlate} placeholder="เช่น กข 1234 สุรินทร์" onChange={(e) => setGroupPlate(e.target.value)} />
-          </Field>
-          <div>
-            <div className="mb-1.5 flex items-center justify-between text-sm">
-              <span className="font-medium text-slate-700">คนที่มากับรถคันนี้ ({groupSel.length} คน)</span>
-              <span className="flex gap-3 text-xs">
-                <button type="button" className="text-brand-600 hover:underline" onClick={() => setGroupSel(visitors.map((_, i) => i))}>เลือกทั้งหมด</button>
-                <button type="button" className="text-slate-500 hover:underline" onClick={() => setGroupSel([])}>ล้าง</button>
-              </span>
-            </div>
-            <ul className="max-h-64 space-y-1.5 overflow-y-auto">
-              {visitors.map((v, i) => (
-                <li key={i}>
-                  <label className={cx('flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm', groupSel.includes(i) ? 'border-brand-500 bg-brand-50' : 'border-slate-200')}>
-                    <input type="checkbox" checked={groupSel.includes(i)} onChange={(e) => setGroupSel((sel) => (e.target.checked ? [...sel, i] : sel.filter((x) => x !== i)))} />
-                    <span className="w-5 text-xs text-slate-400">{i + 1}</span>
-                    <span className="min-w-0 flex-1 truncate">{v.fullName || <span className="text-slate-400">(ยังไม่ได้กรอกชื่อ)</span>}</span>
-                    {v.vehiclePlate && !v.noCar && <span className="shrink-0 text-xs text-slate-500">{v.vehiclePlate}</span>}
-                  </label>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setGroupOpen(false)}>ยกเลิก</Button>
-            <Button type="button" disabled={!groupPlate.trim() || !groupSel.length} onClick={() => {
-              const plate = groupPlate.trim();
-              setVisitors((rows) => rows.map((r, i) => (groupSel.includes(i) ? { ...r, vehiclePlate: plate, noCar: false } : r)));
-              setGroupOpen(false);
-            }}>ใส่ทะเบียนให้ {groupSel.length} คน</Button>
-          </div>
-        </div>
-      </Modal>
 
       {error && <Alert>{error}</Alert>}
 

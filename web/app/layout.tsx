@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   description: 'ระบบขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ในเขตโรงงาน',
 };
 
-export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#0f2a5c' };
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#0e3a5f' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

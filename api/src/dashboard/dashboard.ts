@@ -338,25 +338,25 @@ export class DashboardController {
   }
 
   @Get('monthly')
-  @Roles('HR', 'SAFETY', 'APPROVER')
+  @Roles('HR', 'APPROVER')
   monthly() {
     return this.dashboard.monthly();
   }
 
   @Get('by-type')
-  @Roles('HR', 'SAFETY', 'APPROVER')
+  @Roles('HR', 'APPROVER')
   byType() {
     return this.dashboard.byVisitorType();
   }
 
   @Get('gate-today')
-  @Roles('HR', 'SAFETY', 'APPROVER')
+  @Roles('HR', 'APPROVER')
   gateToday() {
     return this.dashboard.gateToday();
   }
 
   @Get('breakdown')
-  @Roles('HR', 'SAFETY', 'APPROVER')
+  @Roles('HR', 'APPROVER')
   breakdown() {
     return this.dashboard.breakdown();
   }

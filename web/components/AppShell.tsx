@@ -5,9 +5,12 @@ import {
   BarChart3,
   Bell,
   ChevronDown,
+  ChevronsLeft,
+  ChevronsRight,
   ClipboardCheck,
   FilePlus2,
   FileText,
+  GraduationCap,
   Home,
   ListChecks,
   LogOut,
@@ -15,6 +18,7 @@ import {
   ScanLine,
   Settings,
   ShieldCheck,
+  UserSearch,
   type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -26,6 +30,8 @@ import { fmtDateTime, ROLE_LABEL } from '@/lib/format';
 import type { RoleCode } from '@/lib/types';
 import { Brand } from './Brand';
 import { cx, Spinner } from './ui';
+
+const NAV_KEY = 'svp_nav_collapsed';
 
 interface MenuItem {
   href: string;
@@ -43,8 +49,10 @@ const MENU: MenuItem[] = [
   { href: '/tasks/hr', label: 'อนุมัติ (ผู้จัดการฝ่าย HR)', icon: ClipboardCheck, roles: ['HR'], badge: 'hr' },
   { href: '/tasks/approve', label: 'อนุมัติเข้าพื้นที่ (หัวหน้าฝ่าย)', icon: BadgeCheck, roles: ['APPROVER'], badge: 'approve' },
   { href: '/gate', label: 'ตรวจเข้า-ออก (รปภ.)', icon: ScanLine, roles: ['SECURITY', 'HR'] },
-  { href: '/reports', label: 'รายงาน', icon: BarChart3, roles: ['HR', 'SAFETY', 'APPROVER'] },
+  { href: '/reports', label: 'รายงาน', icon: BarChart3, roles: ['HR', 'APPROVER'] },
   { href: '/documents', label: 'เอกสาร/แบบฟอร์ม', icon: FileText },
+  { href: '/people', label: 'ค้นหาบุคคล', icon: UserSearch, roles: ['HR', 'SAFETY'] },
+  { href: '/training', label: 'ชุดอบรมความปลอดภัย', icon: GraduationCap, roles: ['SAFETY'] },
   { href: '/admin', label: 'ตั้งค่าระบบ', icon: Settings, roles: ['HR'] },
 ];
 
@@ -69,6 +77,25 @@ function Shell({ children }: { children: ReactNode }) {
     .filter((m) => (m.href === '/' ? pathname === '/' : pathname === m.href || pathname.startsWith(m.href + '/')))
     .sort((a, b) => b.href.length - a.href.length)[0]?.href;
 
+  // Desktop only: shrink the side menu to icons. The choice is remembered in this browser (the phone drawer is unaffected).
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    try {
+      setCollapsed(localStorage.getItem(NAV_KEY) === '1');
+    } catch {
+      /* storage blocked: stay expanded */
+    }
+  }, []);
+  const toggleCollapsed = () =>
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem(NAV_KEY, c ? '0' : '1');
+      } catch {
+        /* not remembered, still works */
+      }
+      return !c;
+    });
+
   useEffect(() => setOpen(false), [pathname]);
   // Keep the page behind the phone drawer from scrolling.
   useEffect(() => {
@@ -82,34 +109,68 @@ function Shell({ children }: { children: ReactNode }) {
       <div className="flex">
         <aside
           className={cx(
-            'no-print fixed inset-y-0 left-0 z-30 flex w-72 max-w-[85vw] transform flex-col overflow-y-auto bg-gradient-to-b from-navy-800 to-navy-900 pt-16 text-white transition lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] lg:w-64 lg:translate-x-0 lg:pt-0',
+            'no-print fixed inset-y-0 left-0 z-30 flex w-72 max-w-[85vw] transform flex-col overflow-y-auto bg-gradient-to-b from-navy-800 to-navy-900 pt-16 text-white transition-all duration-200 lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] lg:max-w-none lg:translate-x-0 lg:pt-0',
+            collapsed ? 'lg:w-[4.75rem]' : 'lg:w-64',
             open ? 'translate-x-0' : '-translate-x-full',
           )}
         >
-          <nav className="flex-1 space-y-1 p-3">
+          <nav className={cx('flex-1 space-y-1 p-3', collapsed && 'lg:px-2')}>
             {items.map((m) => {
               const count = m.badge ? tasks[m.badge] : 0;
               return (
                 <Link
                   key={m.href}
                   href={m.href}
+                  title={collapsed ? m.label : undefined}
                   className={cx(
-                    'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition',
+                    'relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition',
+                    collapsed && 'lg:justify-center lg:px-0',
                     active === m.href ? 'bg-brand-600 text-white shadow' : 'text-blue-100 hover:bg-white/10',
                   )}
                 >
                   <m.icon className="h-5 w-5 shrink-0" />
-                  <span className="flex-1">{m.label}</span>
+                  <span className={cx('flex-1', collapsed && 'lg:hidden')}>{m.label}</span>
                   {count > 0 && (
-                    <span className="rounded-full bg-red-500 px-2 py-0.5 text-xs font-semibold text-white">{count}</span>
+                    <span
+                      className={cx(
+                        'rounded-full bg-red-500 px-2 py-0.5 text-xs font-semibold text-white',
+                        collapsed && 'lg:absolute lg:right-1 lg:top-0.5 lg:min-w-[1.1rem] lg:px-1 lg:py-0 lg:text-center lg:text-[10px] lg:leading-4',
+                      )}
+                    >
+                      {count}
+                    </span>
                   )}
                 </Link>
               );
             })}
           </nav>
-          <div className="hidden p-5 text-center text-sm italic text-blue-200/80 [@media(min-height:640px)]:block">
-            “ความปลอดภัย<br />เริ่มต้นจากเรา”
+          <div className={cx('hidden px-3 pb-3 lg:block', collapsed && 'lg:px-2')}>
+            <div className="mb-3 h-px bg-gradient-to-r from-transparent via-white/20 to-transparent" />
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              className={cx(
+                'group flex w-full items-center gap-3 rounded-xl bg-white/10 px-3 py-2 text-sm font-medium text-white ring-1 ring-white/15 transition hover:bg-white/20 hover:ring-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
+                collapsed && 'justify-center px-0',
+              )}
+              aria-label={collapsed ? 'ขยายเมนู' : 'ย่อเมนู'}
+              title={collapsed ? 'ขยายเมนู' : 'ย่อเมนู'}
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15 shadow-inner shadow-white/5 transition group-hover:bg-white/25">
+                {collapsed ? (
+                  <ChevronsRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                ) : (
+                  <ChevronsLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
+                )}
+              </span>
+              {!collapsed && <span className="flex-1 text-left">ย่อเมนู</span>}
+            </button>
           </div>
+          {!collapsed && (
+            <div className="hidden p-5 pt-2 text-center text-sm italic text-blue-200/80 [@media(min-height:640px)]:block">
+              “ความปลอดภัย<br />เริ่มต้นจากเรา”
+            </div>
+          )}
         </aside>
         {open && <div className="fixed inset-0 z-20 bg-black/30 lg:hidden" onClick={() => setOpen(false)} />}
         <main className="min-w-0 flex-1 p-3 sm:p-6">{children}</main>
@@ -189,7 +250,31 @@ function Notifications() {
   const ref = useRef<HTMLDivElement>(null);
 
   const pathname = usePathname();
-  const { refreshTasks } = useAuth();
+  const { refreshTasks, user } = useAuth();
+
+  // The bell keeps shaking while there is an unread notification the user has not looked at. Opening the bell (or a notification)
+  // remembers the newest notification id, so it stays still until something newer arrives. Kept per user and browser.
+  const ackKey = `svp_bell_ack_${user.id}`;
+  const [ack, setAck] = useState(0);
+  useEffect(() => {
+    try {
+      setAck(Number(localStorage.getItem(ackKey)) || 0);
+    } catch {
+      /* storage blocked: the bell just shakes until the notifications are read */
+    }
+  }, [ackKey]);
+  const newestUnread = Math.max(0, ...data.items.filter((n) => !n.isRead).map((n) => n.id));
+  const attention = data.unread > 0 && newestUnread > ack;
+  const acknowledge = () => {
+    const newest = Math.max(0, ...data.items.map((n) => n.id));
+    setAck(newest);
+    try {
+      localStorage.setItem(ackKey, String(newest));
+    } catch {
+      /* not remembered after a reload */
+    }
+  };
+
   const load = () =>
     api<typeof data>('/notifications')
       .then((d) => {
@@ -230,6 +315,7 @@ function Notifications() {
   }, []);
 
   async function openItem(n: Notification) {
+    acknowledge();
     setOpen(false);
     if (!n.isRead) await api(`/notifications/${n.id}/read`, { method: 'POST' }).catch(() => undefined);
     void load();
@@ -257,10 +343,19 @@ function Notifications() {
           </button>
         ))}
       </div>
-      <button onClick={() => setOpen((o) => !o)} className="relative rounded-full p-2 text-white transition hover:bg-white/10" aria-label="การแจ้งเตือน">
-        <Bell className="h-6 w-6" />
+      <button
+        onClick={() => { acknowledge(); setOpen((o) => !o); }}
+        className="relative rounded-full p-2 text-white transition hover:bg-white/10"
+        aria-label="การแจ้งเตือน"
+      >
+        <Bell className={cx('h-6 w-6 origin-top', attention && 'animate-[bellAlert_3.5s_ease-in-out_infinite] motion-reduce:animate-none')} />
         {data.unread > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-bold text-white">
+          <span
+            className={cx(
+              'absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-bold text-white',
+              attention && 'animate-[badgeAlert_3.5s_ease-in-out_infinite] motion-reduce:animate-none',
+            )}
+          >
             {data.unread}
           </span>
         )}

@@ -143,6 +143,7 @@ model User {
   updatedAt    DateTime     @updatedAt
 
   roles             UserRole[]
+  personRecords     PersonRecord[]
   requests          Request[]          @relation("Requester")
   approvingRequests Request[]          @relation("Approver")
   assessments       RiskAssessment[]
@@ -152,6 +153,8 @@ model User {
   approvalRules     ApprovalRule[]
   attachments       RequestAttachment[]
   news              News[]
+  trainingViews     TrainingView[]
+  trainingAttempts  TrainingAttempt[]
 
   @@map("users")
 }
@@ -268,6 +271,9 @@ model Request {
   groupToken       String?         @unique
   /// true = ขอเข้าโซนโรงงาน (ผ่านป้อม 2) ด้วย; false = อยู่เฉพาะโซนออฟฟิศ. คำขอเดิมถูกตั้งเป็น true; ร่างที่ยังไม่เลือก = null (บังคับเลือกตอนส่ง)
   factoryAccess    Boolean?
+  /// ชุดอบรมความปลอดภัยที่ผู้เข้าพื้นที่ต้องผ่านก่อนส่งคำขอ (ว่าง = ไม่มีชุดอบรมสำหรับงานนี้); ไม่พิมพ์ลงแบบฟอร์ม FM-51110-60
+  trainingSetId    Int?
+  trainingSet      TrainingSet?  @relation(fields: [trainingSetId], references: [id])
 
   // Workflow
   status           RequestStatus @default(DRAFT)
@@ -289,6 +295,8 @@ model Request {
   actions       RequestAction[]
   gateLogs      GateLog[]
   notifications Notification[]
+  trainingViews    TrainingView[]
+  trainingAttempts TrainingAttempt[]
 
   @@index([status, visitDateFrom])
   @@index([requesterId, createdAt])
@@ -307,6 +315,8 @@ model RequestVisitor {
   qrToken      String?    @unique
   /// เลขบัตรประชาชน (หรือเลขพาสปอร์ตของชาวต่างชาติ) — ผู้พาเข้ากรอก, รปภ. ตรวจ/เติมที่ป้อม; เป็นข้อมูลส่วนบุคคล
   idCardNo     String?
+  /// จป. ยืนยันตอนประเมินว่าคนนี้เคยมาแล้วและทำงานประเภทเดิม (ไม่ต้องอบรมซ้ำ)
+  priorVisitChecked Boolean @default(false)
   gateStatus   GateStatus @default(NOT_ARRIVED)
   /// ผ่านป้อม 2 เข้าโซนโรงงานแล้ว (ยังไม่ออกจากโซนโรงงาน)
   inFactory    Boolean    @default(false)
@@ -471,6 +481,139 @@ model Document {
   createdAt DateTime         @default(now())
 
   @@map("documents")
+}
+
+enum PersonRecordKind {
+  TRAINING // อบรม (เช่น อบรมความปลอดภัย)
+  CERTIFICATE // ใบรับรอง/ใบเซอร์ (เช่น ทำงานในที่อับอากาศ, ทำงานบนที่สูง)
+}
+
+/// ประวัติอบรม/ใบรับรองของบุคคลภายนอก — ผูกกับเลขบัตรประชาชน/พาสปอร์ต (ปรับให้เป็นรูปแบบเดียวกัน) ไม่ผูกกับคำขอ จึงใช้ซ้ำได้ทุกครั้งที่มา
+model PersonRecord {
+  id        Int              @id @default(autoincrement())
+  idCardNo  String
+  kind      PersonRecordKind
+  title     String
+  issuedAt  DateTime?        @db.Date
+  expiresAt DateTime?        @db.Date
+  note      String?
+  fileName  String?
+  filePath  String?
+  mimeType  String?
+  createdBy Int
+  creator   User             @relation(fields: [createdBy], references: [id])
+  createdAt DateTime         @default(now())
+
+  @@index([idCardNo])
+  @@map("person_records")
+}
+
+enum TrainingMethod {
+  QUIZ // ดูคลิป + ทำแบบทดสอบในระบบ
+  MANUAL // จป. อบรมหน้างานแล้วบันทึกผลเอง
+}
+
+/// ชุดข้อสอบ — ใช้ร่วมกันได้หลายชุดอบรม (เช่น พัสดุ / น้ำตาล / น้ำมัน ใช้ชุดเดียวกัน)
+model TrainingQuiz {
+  id               Int                @id @default(autoincrement())
+  name             String
+  /// ต้องตอบถูกอย่างน้อยกี่ข้อจึงผ่าน
+  passScore        Int
+  /// false = เฉลยยังเป็นร่าง รอ จป. ยืนยัน
+  answersConfirmed Boolean            @default(false)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  questions        TrainingQuestion[]
+  sets             TrainingSet[]
+
+  @@map("training_quizzes")
+}
+
+model TrainingQuestion {
+  id           Int          @id @default(autoincrement())
+  quizId       Int
+  quiz         TrainingQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  seq          Int
+  text         String
+  choices      String[]
+  /// ตำแหน่งของตัวเลือกที่ถูก (0 = ก) — ไม่ส่งไปที่เครื่องผู้ทำแบบทดสอบ
+  correctIndex Int
+
+  @@index([quizId, seq])
+  @@map("training_questions")
+}
+
+/// ชุดอบรมต่อประเภทงาน = กฎระเบียบให้อ่าน (ถ้ามี) + คลิป + ชุดข้อสอบ
+model TrainingSet {
+  id          Int               @id @default(autoincrement())
+  name        String
+  description String?
+  rulesTitle  String?
+  rulesText   String?
+  /// ลิงก์ YouTube หรือไฟล์วิดีโอ (.mp4)
+  videoUrl    String?
+  quizId      Int?
+  quiz        TrainingQuiz?     @relation(fields: [quizId], references: [id])
+  /// ผลสอบผ่านใช้ได้กี่วัน
+  validDays   Int               @default(365)
+  /// ปิด = ไม่แสดงให้เลือกในแบบคำขอ และคำขอที่เลือกชุดนี้ไว้ส่งได้โดยไม่ต้องอบรม
+  isActive    Boolean           @default(false)
+  sortOrder   Int               @default(0)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  requests    Request[]
+  views       TrainingView[]
+  attempts    TrainingAttempt[]
+
+  @@map("training_sets")
+}
+
+/// การเปิดโหมดอบรมหนึ่งครั้งบนเครื่องของพนักงาน (อ่านกฎ / ดูคลิปจบ ครั้งเดียวทั้งคณะ)
+model TrainingView {
+  id           Int               @id @default(autoincrement())
+  setId        Int
+  set          TrainingSet       @relation(fields: [setId], references: [id])
+  requestId    Int?
+  request      Request?          @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  userId       Int
+  user         User              @relation(fields: [userId], references: [id])
+  rulesAckAt   DateTime?
+  videoEndedAt DateTime?
+  createdAt    DateTime          @default(now())
+  attempts     TrainingAttempt[]
+
+  @@map("training_views")
+}
+
+/// ผลอบรม/สอบหนึ่งครั้งของบุคคล — ผูกกับเลขบัตร (ปรับรูปแบบแล้ว) จึงใช้ได้กับทุกคำขอจนหมดอายุ
+model TrainingAttempt {
+  id         Int            @id @default(autoincrement())
+  setId      Int
+  set        TrainingSet    @relation(fields: [setId], references: [id])
+  idCardNo   String
+  fullName   String
+  method     TrainingMethod @default(QUIZ)
+  requestId  Int?
+  request    Request?       @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  viewId     Int?
+  view       TrainingView?  @relation(fields: [viewId], references: [id], onDelete: SetNull)
+  /// เครื่องของใคร (QUIZ) หรือ จป. ที่บันทึก (MANUAL)
+  userId     Int
+  user       User           @relation(fields: [userId], references: [id])
+  score      Int?
+  total      Int?
+  passed     Boolean
+  /// คำถาม/คำตอบตอนสอบ (เก็บข้อความไว้ เผื่อ จป. แก้ข้อสอบภายหลัง)
+  answers    Json?
+  note       String?
+  startedAt  DateTime?
+  finishedAt DateTime       @default(now())
+  /// วันสุดท้ายที่ผลผ่านยังใช้ได้ (เฉพาะที่ผ่าน)
+  expiresAt  DateTime?      @db.Date
+
+  @@index([idCardNo, setId])
+  @@index([requestId])
+  @@map("training_attempts")
 }
 
 model AuditLog {
