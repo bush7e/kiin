@@ -89,8 +89,8 @@ Done and committed: full workflow, risk assessment page (mockup-style), editable
 gate page, reports + CSV export, printable FM form, notifications, attachments dropzone, HR login.
 Request data was cleared at the customer's request (numbering restarts at `<ปีพ.ศ.>/0001`).
 
-Verified: HR connection, HR search, wrong-password rejection. **Not yet verified: a successful login with a
-real employee account** (the user must test with their own credentials — do not read anyone's `Pws` to log in).
+Verified: HR connection, HR search, wrong-password rejection, and **a successful login with a real employee account**
+(tested by the user with their own credentials, 5 ธ.ค. 2569). Never read anyone's `Pws` to log in.
 
 ## Open items / next steps
 
@@ -188,9 +188,19 @@ Plan and the customer's 5 Google Forms: see memory `safety-training-plan.md`. On
 - Tables: `training_quizzes/questions` (quizzes are shared between sets), `training_sets` (`isActive`, `validDays` 365), `training_views` (rules read /
   clip ended, valid 12 h, required before an attempt), `training_attempts` (`expiresAt`; a pass also writes a `PersonRecord` TRAINING → shows in ค้นหาบุคคล).
 - The server grades; the answer key never goes to the browser. Limit 20 attempts per person per day.
+- Questions may have pictures (5 ธ.ค. 2569): `TrainingQuestion.image` (shown above the choices) and `choiceImages` (one per choice, "" = none; any picture
+  turns the choices into a 2-column card grid like the Google Form). จป. uploads them in the quiz editor (`POST /training/admin/images`, PNG/JPG/WEBP/GIF ≤ 5 MB,
+  stored as `<uuid>.<ext>` in `uploads/`); served by `GET /training/images/:file` **without login** (quiz pictures are not personal data; door 2 will need them).
+  The pictures are the customer's originals, downloaded from their Google Forms (5 ธ.ค. 2569): the colour-sign question (4 choice pictures, same in
+  all 5 forms) and contractor Q9 (class A fire). No other form question has a picture.
+  **Quiz pictures and the quizzes below live only in the dev DB + `api/uploads`** (loaded by script, not a migration) — carry them over when deploying.
 - `Request.trainingSetId` is chosen in section 3 (or "ไม่มีชุดอบรม"); `RequestsService.submit` → `TrainingService.assertTrained` refuses submit until every
   visitor has a valid pass. **Turning a set off (`isActive = false`) removes the requirement** — the emergency switch.
 - Shown on: assess page (`TrainingPanel` assess — warns when no set was chosen; จป. sees wrong answers), request detail, gate dialog (`TrainingGateInfo`).
 - Seed data (migration `20261205090100_safety_training_data`): only the contractor set (41 rules + clip + 10 questions, pass 8) is active; VISITOR / พัสดุ /
-  น้ำตาล-ไม้สับ / น้ำมัน are loaded but off. **Answer keys are drafts** (`answersConfirmed = false`, flagged "รอ จป. ยืนยัน") until จป. checks them.
+  น้ำตาล-ไม้สับ / น้ำมัน are loaded but off. **Answer keys are drafts** (`answersConfirmed = false`, flagged "รอ จป. ยืนยัน") until จป. checks them
+  (the user will get the keys from จป. and enter them on `/training`).
+  Quizzes (re-checked against the forms 5 ธ.ค. 2569, typos fixed): "พัสดุ / น้ำมัน-สารเคมี (6 ข้อ)" → sets พัสดุ + น้ำมัน; "น้ำตาล / โมลาส / ไม้สับ (6 ข้อ)"
+  → its set (same as the first except Q6 "เหตุการณ์ไฟไหม้" vs "เหตุการณ์ผิดปกติ"); "VISITOR (2 ข้อ)" — the form's free-text question is left out
+  (the runner has no free-text type; awaiting จป.'s decision). พัสดุ clip: youtube uAQsn181oDo.
 - Test requests 2569/0015 (draft) and 2569/0016 were created by the submit-gate API test — delete before go-live, with the mockup `web/public/mockups/training.html`.

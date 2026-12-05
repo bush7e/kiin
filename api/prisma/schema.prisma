@@ -536,6 +536,10 @@ model TrainingQuestion {
   seq          Int
   text         String
   choices      String[]
+  /// รูปประกอบคำถาม (ชื่อไฟล์ใน uploads) เช่น ป้ายสัญลักษณ์
+  image        String?
+  /// รูปของแต่ละตัวเลือก เรียงตาม choices ("" = ไม่มีรูป)
+  choiceImages String[]     @default([])
   /// ตำแหน่งของตัวเลือกที่ถูก (0 = ก) — ไม่ส่งไปที่เครื่องผู้ทำแบบทดสอบ
   correctIndex Int
 

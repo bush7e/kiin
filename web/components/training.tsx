@@ -40,6 +40,9 @@ export interface TrainingSetOption {
   validDays: number;
 }
 
+/** URL of a quiz picture (question or choice) stored by the API. */
+export const trainingImage = (file: string) => `/api/training/images/${encodeURIComponent(file)}`;
+
 interface TakeData {
   id: number;
   name: string;
@@ -48,7 +51,7 @@ interface TakeData {
   videoUrl: string | null;
   validDays: number;
   passScore: number;
-  questions: { id: number; seq: number; text: string; choices: string[] }[];
+  questions: { id: number; seq: number; text: string; choices: string[]; image?: string | null; choiceImages?: string[] }[];
 }
 
 interface PassInfo {
@@ -524,52 +527,82 @@ export function TrainingRunner({ setId, people, requestId, onClose }: { setId: n
               )}
             </div>
           ) : step === 'quiz' && who !== null ? (
-            <div className="mx-auto max-w-2xl space-y-4">
-              <div className="flex items-center gap-3 rounded-2xl bg-white px-4 py-3 shadow-sm ring-1 ring-slate-200">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-700"><UserRound className="h-5 w-5" /></span>
+            <div className="mx-auto max-w-2xl space-y-2.5 sm:space-y-4">
+              <div className="flex items-center gap-3 rounded-2xl bg-white px-3 py-2 shadow-sm ring-1 ring-slate-200 sm:px-4 sm:py-3">
+                <span className="hidden h-10 w-10 shrink-0 sm:flex items-center justify-center rounded-full bg-brand-50 text-brand-700"><UserRound className="h-5 w-5" /></span>
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs text-slate-500">ผู้ทำแบบทดสอบ</div>
+                  <div className="hidden text-xs text-slate-500 sm:block">ผู้ทำแบบทดสอบ</div>
                   <div className="truncate font-bold text-navy-800">{people[who].fullName}</div>
                 </div>
-                <div className="text-right text-xs text-slate-500">ตอบแล้ว<div className="text-lg font-bold text-brand-700">{answered}/{t.questions.length}</div></div>
+                <div className="text-right text-xs text-slate-500">ตอบแล้ว<div className="font-bold text-brand-700 sm:text-lg">{answered}/{t.questions.length}</div></div>
               </div>
 
-              <div className="flex flex-wrap justify-center gap-1.5">
+              <div className="flex flex-wrap justify-center gap-1 sm:gap-1.5">
                 {t.questions.map((_, i) => (
                   <button
                     key={i}
                     type="button"
                     onClick={() => setQ(i)}
                     aria-label={`ข้อ ${i + 1}`}
-                    className={cx('h-8 w-8 rounded-full text-xs font-semibold transition', i === q ? 'bg-brand-600 text-white ring-4 ring-brand-100' : answers[i] !== null ? 'bg-brand-100 text-brand-700' : 'bg-white text-slate-500 ring-1 ring-slate-200')}
+                    className={cx('h-7 w-7 rounded-full text-xs font-semibold transition sm:h-8 sm:w-8', i === q ? 'bg-brand-600 text-white ring-2 ring-brand-100 sm:ring-4' : answers[i] !== null ? 'bg-brand-100 text-brand-700' : 'bg-white text-slate-500 ring-1 ring-slate-200')}
                   >
                     {i + 1}
                   </button>
                 ))}
               </div>
 
-              <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-6">
+              <div className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-6">
                 <div className="text-xs font-semibold text-brand-600">ข้อ {q + 1} จาก {t.questions.length}</div>
-                <h3 className="mt-1 text-lg font-bold leading-snug text-navy-800">{t.questions[q].text}</h3>
-                <div className="mt-4 grid gap-2.5">
-                  {t.questions[q].choices.map((c, ci) => {
-                    const sel = answers[q] === ci;
-                    return (
-                      <button
-                        key={ci}
-                        type="button"
-                        onClick={() => {
-                          setAnswers((a) => a.map((x, j) => (j === q ? ci : x)));
-                          if (q < t.questions.length - 1) setTimeout(() => setQ((n) => Math.min(n + 1, t.questions.length - 1)), 220);
-                        }}
-                        className={cx('flex items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left text-[15px] transition', sel ? 'border-brand-500 bg-brand-50 text-navy-800' : 'border-slate-200 bg-white text-slate-700 hover:border-brand-200 hover:bg-slate-50')}
-                      >
-                        <span className={cx('flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold', sel ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600')}>{LETTERS[ci]}</span>
-                        <span className="flex-1">{c}</span>
-                        {sel && <CheckCircle2 className="h-5 w-5 text-brand-600" />}
-                      </button>
-                    );
-                  })}
+                <h3 className="mt-1 text-base font-bold leading-snug text-navy-800 sm:text-lg">{t.questions[q].text}</h3>
+                <div className={cx(t.questions[q].image && 'md:mt-4 md:grid md:grid-cols-2 md:items-center md:gap-5')}>
+                {t.questions[q].image && (
+                  <div className="mt-3 flex justify-center rounded-2xl bg-slate-50 p-2 ring-1 ring-slate-200 sm:mt-4 md:mt-0">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={trainingImage(t.questions[q].image!)} alt="รูปประกอบคำถาม" className="max-h-[15vh] w-auto max-w-full rounded-lg object-contain md:max-h-[40vh]" />
+                  </div>
+                )}
+                {(() => {
+                  const pics = t.questions[q].choiceImages ?? [];
+                  const withPics = pics.some(Boolean);
+                  const pick = (ci: number) => {
+                    setAnswers((a) => a.map((x, j) => (j === q ? ci : x)));
+                    if (q < t.questions.length - 1) setTimeout(() => setQ((n) => Math.min(n + 1, t.questions.length - 1)), 220);
+                  };
+                  return (
+                    <div className={cx('mt-3 grid sm:mt-4', t.questions[q].image && 'md:mt-0', withPics ? cx('grid-cols-2 gap-2 sm:gap-3', t.questions[q].choices.length <= 4 ? 'md:grid-cols-4' : 'md:grid-cols-3') : 'gap-2 sm:gap-2.5')}>
+                      {t.questions[q].choices.map((c, ci) => {
+                        const sel = answers[q] === ci;
+                        const badge = <span className={cx('flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold', sel ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600')}>{LETTERS[ci]}</span>;
+                        if (withPics) {
+                          return (
+                            <button key={ci} type="button" onClick={() => pick(ci)}
+                              className={cx('group flex flex-col overflow-hidden rounded-2xl border-2 text-left transition', sel ? 'border-brand-500 bg-brand-50 shadow-md ring-2 ring-brand-200' : 'border-slate-200 bg-white hover:border-brand-200 hover:shadow-sm')}>
+                              <span className="flex h-[12vh] max-h-40 min-h-20 items-center justify-center bg-slate-50 p-1.5 sm:h-[18vh] sm:p-2">
+                                {pics[ci] ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img src={trainingImage(pics[ci])} alt={c} className="max-h-full max-w-full rounded-md object-contain" />
+                                ) : <span className="text-xs text-slate-400">ไม่มีรูป</span>}
+                              </span>
+                              <span className={cx('flex items-center gap-2 border-t px-2.5 py-2 text-[15px] sm:px-3 sm:py-2.5', sel ? 'border-brand-200 text-navy-800' : 'border-slate-100 text-slate-700')}>
+                                {badge}
+                                <span className="min-w-0 flex-1 font-medium">{c}</span>
+                                {sel && <CheckCircle2 className="h-5 w-5 shrink-0 text-brand-600" />}
+                              </span>
+                            </button>
+                          );
+                        }
+                        return (
+                          <button key={ci} type="button" onClick={() => pick(ci)}
+                            className={cx('flex items-center gap-3 rounded-2xl border-2 px-3 py-2.5 text-left text-[15px] transition sm:px-4 sm:py-3', sel ? 'border-brand-500 bg-brand-50 text-navy-800' : 'border-slate-200 bg-white text-slate-700 hover:border-brand-200 hover:bg-slate-50')}>
+                            {badge}
+                            <span className="flex-1">{c}</span>
+                            {sel && <CheckCircle2 className="h-5 w-5 text-brand-600" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
                 </div>
               </div>
             </div>

@@ -54,9 +54,9 @@ function GeneralGate() {
     void inside.reload();
     if (tab === 'logs') void logs.reload();
     if (selected) {
-      const list = await api<GateRequest[]>(`/gate/today?q=${encodeURIComponent(selected.request.requestNo)}`);
-      const fresh = list.find((r) => r.id === selected.request.id);
-      if (fresh) setSelected({ ...selected, request: fresh });
+      // by id, not via /gate/today: after the last person leaves the request is COMPLETED and drops out of that list
+      const fresh = await api<GateRequest>(`/gate/requests/${selected.request.id}`).catch(() => null);
+      if (fresh) setSelected((cur) => (cur && cur.request.id === fresh.id ? { ...cur, request: fresh } : cur));
     }
   }
 

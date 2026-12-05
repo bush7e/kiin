@@ -11,7 +11,15 @@ import {
   ParseIntPipe,
   Post,
   Put,
+  Res,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { diskStorage } from 'multer';
 import { Prisma, TrainingAttempt } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -28,7 +36,8 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
-import { AuthUser, CurrentUser, hasRole, Roles } from '../common/auth';
+import { AuthUser, CurrentUser, hasRole, Public, Roles } from '../common/auth';
+import { storedPath, UPLOAD_DIR } from '../common/files';
 import { dateOnly, parseDateOnly, todayBkk } from '../common/dates';
 import { normalizeIdCard, validIdCard } from '../common/idcard';
 import { PrismaService } from '../common/prisma.service';
@@ -38,6 +47,22 @@ const VIEW_VALID_MS = 12 * 60 * 60 * 1000;
 /** Guard against someone hammering the quiz for one person. */
 const MAX_ATTEMPTS_PER_DAY = 20;
 
+/** Quiz pictures: stored as <uuid>.<ext> in UPLOAD_DIR; only names of this shape are ever served. */
+const IMAGE_NAME = /^[0-9a-f-]{36}.(png|jpe?g|webp|gif)$/;
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+const imageUpload = {
+  storage: diskStorage({
+    destination: UPLOAD_DIR,
+    filename: (_req, file, cb) => cb(null, randomUUID() + (path.extname(file.originalname).toLowerCase().replace('.jpeg', '.jpg') || '.png')),
+  }),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req: unknown, file: Express.Multer.File, cb: (e: Error | null, ok: boolean) => void) => {
+    if (IMAGE_TYPES.includes(file.mimetype) && /.(png|jpe?g|webp|gif)$/i.test(file.originalname)) cb(null, true);
+    else cb(new BadRequestException('รองรับเฉพาะรูป PNG, JPG, WEBP หรือ GIF'), false);
+  },
+};
+const imageName = (v: unknown) => (typeof v === 'string' && IMAGE_NAME.test(v) ? v : null);
+
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const emptyToNull = ({ value }: { value: unknown }) => (value === '' ? null : typeof value === 'string' ? value.trim() : value);
 
@@ -45,6 +70,8 @@ class QuestionDto {
   @Transform(trim) @IsString() @MinLength(1) @MaxLength(1000) text: string;
   @IsArray() @ArrayMinSize(2) @ArrayMaxSize(6) @IsString({ each: true }) @MinLength(1, { each: true }) @MaxLength(500, { each: true }) choices: string[];
   @IsInt() @Min(0) @Max(5) correctIndex: number;
+  @IsOptional() @IsString() @MaxLength(100) image?: string | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(6) @IsString({ each: true }) @MaxLength(100, { each: true }) choiceImages?: string[];
 }
 
 class QuizDto {
@@ -221,7 +248,7 @@ export class TrainingController {
       videoUrl: s.videoUrl,
       validDays: s.validDays,
       passScore: s.quiz?.passScore ?? 0,
-      questions: (s.quiz?.questions ?? []).map((q) => ({ id: q.id, seq: q.seq, text: q.text, choices: q.choices })),
+      questions: (s.quiz?.questions ?? []).map((q) => ({ id: q.id, seq: q.seq, text: q.text, choices: q.choices, image: q.image, choiceImages: q.choiceImages })),
     };
   }
 
@@ -431,7 +458,7 @@ export class TrainingController {
     ]);
     return {
       sets: sets.map(({ _count, ...s }) => ({ ...s, passedCount: _count.attempts })),
-      quizzes: quizzes.map((q) => ({ ...q, questions: q.questions.map(({ id, seq, text, choices, correctIndex }) => ({ id, seq, text, choices, correctIndex })) })),
+      quizzes: quizzes.map((q) => ({ ...q, questions: q.questions.map(({ id, seq, text, choices, correctIndex, image, choiceImages }) => ({ id, seq, text, choices, correctIndex, image, choiceImages })) })),
       manual: manual.map((m) => ({ id: m.id, setName: m.set.name, fullName: m.fullName, idCardNo: m.idCardNo, note: m.note, by: m.user.fullName, finishedAt: m.finishedAt, expiresAt: m.expiresAt })),
     };
   }
@@ -485,6 +512,24 @@ export class TrainingController {
     return { id };
   }
 
+  /** A picture for a question or a choice (sign, symbol…). Returns the stored name to put in the quiz. */
+  @Post('admin/images')
+  @Roles('SAFETY')
+  @UseInterceptors(FileInterceptor('file', imageUpload))
+  uploadImage(@UploadedFile() file?: Express.Multer.File) {
+    if (!file) throw new BadRequestException('กรุณาเลือกรูป');
+    return { file: file.filename };
+  }
+
+  /** Quiz pictures are not personal data; public so the self-service page (no login) can show them later. */
+  @Get('images/:file')
+  @Public()
+  image(@Param('file') file: string, @Res() res: Response) {
+    if (!IMAGE_NAME.test(file)) throw new NotFoundException();
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.sendFile(storedPath(file), (err) => err && !res.headersSent && res.status(404).end());
+  }
+
   /** จป. trained someone on site (no phone, no internet…) and records the pass by hand. */
   @Post('manual')
   @Roles('SAFETY')
@@ -536,6 +581,16 @@ export class TrainingController {
   }
 
   private questions(dto: QuizDto) {
-    return dto.questions.map((q, i) => ({ seq: i + 1, text: q.text, choices: q.choices.map((c) => c.trim()), correctIndex: q.correctIndex }));
+    return dto.questions.map((q, i) => {
+      const pics = q.choices.map((_, k) => imageName(q.choiceImages?.[k]) ?? '');
+      return {
+        seq: i + 1,
+        text: q.text,
+        choices: q.choices.map((c) => c.trim()),
+        correctIndex: q.correctIndex,
+        image: imageName(q.image),
+        choiceImages: pics.some(Boolean) ? pics : [],
+      };
+    });
   }
 }

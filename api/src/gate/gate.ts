@@ -88,6 +88,7 @@ export class GateService {
     if (['APPROVED', 'IN_PROGRESS', 'EXPIRED', 'COMPLETED'].includes(req.status) && today > dateOnly(req.visitDateTo)) {
       return `เลยกำหนดวันที่ขออนุญาตเข้าแล้ว (สิ้นสุด ${thaiDate(req.visitDateTo)})`;
     }
+    if (req.status === 'COMPLETED') return 'ทุกคนออกจากพื้นที่ครบแล้ว — คำขอนี้ปิดแล้ว';
     if (!['APPROVED', 'IN_PROGRESS'].includes(req.status)) return 'คำขอนี้ยังไม่ได้รับอนุญาต หรือถูกยกเลิก/ปิดไปแล้ว';
     if (today < dateOnly(req.visitDateFrom)) return `ยังไม่ถึงวันที่อนุญาต (เริ่ม ${thaiDate(req.visitDateFrom)})`;
     return null;
@@ -150,6 +151,13 @@ export class GateService {
     }
     const { request, ...v } = visitor;
     return { visitorId: v.id as number | null, group: false, request: this.present(request) };
+  }
+
+  /** One request as the gate sees it, whatever its status — used to refresh the open dialog after a check-in/out. */
+  async one(id: number) {
+    const r = await this.prisma.request.findUnique({ where: { id }, include: gateRequestInclude });
+    if (!r) throw new NotFoundException('ไม่พบคำขอ');
+    return this.present(r);
   }
 
   /** Requests allowed in today, optionally filtered by name / plate / number. */
@@ -422,6 +430,11 @@ export class GateController {
   @Get('today')
   today(@Query('q') q?: string) {
     return this.gate.today(q);
+  }
+
+  @Get('requests/:id')
+  one(@Param('id', ParseIntPipe) id: number) {
+    return this.gate.one(id);
   }
 
   @Get('inside')

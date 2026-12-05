@@ -135,9 +135,9 @@ export function GuardConsole() {
     void inside.reload();
     void logs.reload();
     if (selected) {
-      const list = await api<GateRequest[]>(`/gate/today?q=${encodeURIComponent(selected.request.requestNo)}`);
-      const fresh = list.find((r) => r.id === selected.request.id);
-      if (fresh) setSelected({ ...selected, request: fresh });
+      // by id, not via /gate/today: after the last person leaves the request is COMPLETED and drops out of that list
+      const fresh = await api<GateRequest>(`/gate/requests/${selected.request.id}`).catch(() => null);
+      if (fresh) setSelected((cur) => (cur && cur.request.id === fresh.id ? { ...cur, request: fresh } : cur));
     }
   }
 
@@ -161,11 +161,11 @@ export function GuardConsole() {
         <div className="absolute -bottom-16 right-32 h-36 w-36 rounded-full bg-white/10" />
         <div className="relative flex flex-wrap items-center gap-4">
           <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/30"><ShieldCheck className="h-8 w-8" /></span>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[13rem] flex-1">
             <h1 className="text-xl font-bold sm:text-2xl">ตรวจสอบการเข้าพื้นที่</h1>
             <p className="text-sm text-blue-100">สำหรับเจ้าหน้าที่รักษาความปลอดภัย (รปภ.)</p>
           </div>
-          <div className="hidden max-w-xs rounded-xl bg-white/15 px-4 py-2 text-sm italic ring-1 ring-white/20 lg:block">
+          <div className="hidden max-w-xs rounded-xl bg-white/15 px-4 py-2 text-sm italic ring-1 ring-white/20 2xl:block">
             “ตรวจสอบทุกครั้ง เพื่อความปลอดภัยของทุกคนในโรงงาน”
           </div>
           <div className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-sm lg:w-auto lg:flex-col lg:items-end lg:justify-start">

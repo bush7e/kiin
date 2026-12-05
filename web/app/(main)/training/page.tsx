@@ -9,15 +9,18 @@ import {
   Eye,
   FileQuestion,
   GraduationCap,
+  ImagePlus,
+  Loader2,
   Pencil,
   PlayCircle,
   Plus,
   ShieldAlert,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { LETTERS, TrainingVideo, youtubeId } from '@/components/training';
+import { LETTERS, trainingImage, TrainingVideo, youtubeId } from '@/components/training';
 import { Alert, Button, Card, cx, Field, Modal, PageHeader, Spinner } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -29,6 +32,8 @@ interface Question {
   text: string;
   choices: string[];
   correctIndex: number;
+  image?: string | null;
+  choiceImages?: string[];
 }
 interface Quiz {
   id: number;
@@ -258,7 +263,7 @@ function QuizDialog({ quiz, onClose, onSaved }: { quiz: Quiz | null; onClose: ()
   const [name, setName] = useState(quiz?.name ?? '');
   const [passScore, setPassScore] = useState(quiz?.passScore ?? 1);
   const [confirmed, setConfirmed] = useState(quiz?.answersConfirmed ?? false);
-  const [qs, setQs] = useState<Question[]>(quiz?.questions.map((q) => ({ ...q, choices: [...q.choices] })) ?? [{ text: '', choices: ['', '', '', ''], correctIndex: 0 }]);
+  const [qs, setQs] = useState<Question[]>(quiz?.questions.map((q) => ({ ...q, choices: [...q.choices], choiceImages: [...(q.choiceImages ?? [])] })) ?? [{ text: '', choices: ['', '', '', ''], correctIndex: 0 }]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -274,7 +279,7 @@ function QuizDialog({ quiz, onClose, onSaved }: { quiz: Quiz | null; onClose: ()
     setSaving(true);
     setError(null);
     try {
-      const body = { name, passScore: Number(passScore), answersConfirmed: confirmed, questions: qs.map(({ text, choices, correctIndex }) => ({ text, choices, correctIndex })) };
+      const body = { name, passScore: Number(passScore), answersConfirmed: confirmed, questions: qs.map(({ text, choices, correctIndex, image, choiceImages }) => ({ text, choices, correctIndex, image: image || null, choiceImages: choices.map((_, k) => choiceImages?.[k] ?? '') })) };
       await (quiz ? api(`/training/admin/quizzes/${quiz.id}`, { method: 'PUT', body }) : api('/training/admin/quizzes', { body }));
       onSaved();
     } catch (err) {
@@ -303,15 +308,20 @@ function QuizDialog({ quiz, onClose, onSaved }: { quiz: Quiz | null; onClose: ()
                   <button type="button" disabled={i === qs.length - 1} onClick={() => move(i, 1)} className="rounded p-1 text-slate-400 hover:bg-white disabled:opacity-30" aria-label="เลื่อนลง"><ArrowDown className="h-4 w-4" /></button>
                 </div>
               </div>
+              <div className="mt-2 pl-9">
+                <ImagePicker value={q.image ?? null} onChange={(v) => setQ(i, { image: v })} label="รูปประกอบคำถาม" onError={setError} />
+              </div>
               <div className="mt-3 grid gap-2 pl-9 sm:grid-cols-2">
                 {q.choices.map((c, ci) => (
                   <div key={ci} className={cx('flex items-center gap-2 rounded-xl border bg-white px-2 py-1.5', q.correctIndex === ci ? 'border-leaf-500 ring-1 ring-leaf-500' : 'border-slate-200')}>
                     <input type="radio" name={`correct-${i}`} className="h-4 w-4 accent-green-600" checked={q.correctIndex === ci} onChange={() => setQ(i, { correctIndex: ci })} title="ข้อที่ถูก" />
                     <b className="text-sm text-brand-700">{LETTERS[ci]}.</b>
                     <input className="min-w-0 flex-1 bg-transparent py-1 text-sm outline-none" value={c} placeholder={`ตัวเลือก ${LETTERS[ci]}`} onChange={(e) => setQ(i, { choices: q.choices.map((x, j) => (j === ci ? e.target.value : x)) })} required />
+                    <ImagePicker compact value={q.choiceImages?.[ci] || null} onError={setError}
+                      onChange={(v) => setQ(i, { choiceImages: q.choices.map((_, k) => (k === ci ? v ?? '' : q.choiceImages?.[k] ?? '')) })} />
                     {q.choices.length > 2 && (
                       <button type="button" className="rounded p-1 text-slate-300 hover:text-red-500" aria-label="ลบตัวเลือก"
-                        onClick={() => setQ(i, { choices: q.choices.filter((_, j) => j !== ci), correctIndex: q.correctIndex === ci ? 0 : q.correctIndex > ci ? q.correctIndex - 1 : q.correctIndex })}>
+                        onClick={() => setQ(i, { choices: q.choices.filter((_, j) => j !== ci), choiceImages: (q.choiceImages ?? []).filter((_, j) => j !== ci), correctIndex: q.correctIndex === ci ? 0 : q.correctIndex > ci ? q.correctIndex - 1 : q.correctIndex })}>
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     )}
@@ -319,7 +329,7 @@ function QuizDialog({ quiz, onClose, onSaved }: { quiz: Quiz | null; onClose: ()
                 ))}
               </div>
               <div className="mt-2 flex flex-wrap justify-between gap-2 pl-9 text-xs">
-                <span className="text-slate-500">วงกลมสีเขียว = ข้อที่ถูก</span>
+                <span className="text-slate-500">วงกลมสีเขียว = ข้อที่ถูก · ใส่รูปให้ตัวเลือกได้ (เช่น ป้ายสัญลักษณ์) — ถ้ามีรูป ผู้ทำจะเห็นเป็นการ์ดรูป 2 คอลัมน์</span>
                 <span className="flex gap-3">
                   {q.choices.length < 6 && <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => setQ(i, { choices: [...q.choices, ''] })}>+ ตัวเลือก</button>}
                   {qs.length > 1 && <button type="button" className="font-medium text-red-600 hover:underline" onClick={() => setQs((all) => all.filter((_, j) => j !== i))}>ลบข้อนี้</button>}
@@ -341,6 +351,46 @@ function QuizDialog({ quiz, onClose, onSaved }: { quiz: Quiz | null; onClose: ()
         </div>
       </form>
     </Modal>
+  );
+}
+
+// ---------- picture for a question / choice ----------
+
+function ImagePicker({ value, onChange, onError, label, compact }: { value: string | null; onChange: (v: string | null) => void; onError: (m: string | null) => void; label?: string; compact?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  async function upload(file?: File) {
+    if (!file) return;
+    setBusy(true);
+    onError(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const r = await api<{ file: string }>('/training/admin/images', { body: fd });
+      onChange(r.file);
+    } catch (e) {
+      onError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (value) {
+    return (
+      <span className={cx('relative inline-flex shrink-0 rounded-lg bg-white ring-1 ring-slate-200', compact ? 'h-9 w-9' : 'h-24 p-1')}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={trainingImage(value)} alt="" className={cx('rounded-md object-contain', compact ? 'h-full w-full' : 'h-full w-auto')} />
+        <button type="button" onClick={() => onChange(null)} aria-label="ลบรูป" title="ลบรูป"
+          className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-white shadow hover:bg-red-600">
+          <X className="h-3 w-3" />
+        </button>
+      </span>
+    );
+  }
+  return (
+    <label title={label ?? 'ใส่รูป'} className={cx('inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-slate-300 text-slate-500 hover:border-brand-400 hover:bg-brand-50 hover:text-brand-700', compact ? 'h-9 w-9 justify-center' : 'px-3 py-1.5 text-xs font-medium')}>
+      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
+      {!compact && (label ?? 'ใส่รูป')}
+      <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" disabled={busy} onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
+    </label>
   );
 }
 
@@ -372,8 +422,20 @@ function PreviewDialog({ set, quiz, onClose }: { set: TSet; quiz: Quiz | null; o
               {quiz.questions.map((q, i) => (
                 <li key={i} className="rounded-2xl border border-slate-200 p-3 text-sm">
                   <div className="font-medium text-slate-800">{i + 1}. {q.text}</div>
+                  {q.image && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={trainingImage(q.image)} alt="" className="mt-2 max-h-40 rounded-lg ring-1 ring-slate-200" />
+                  )}
                   <ul className="mt-2 grid gap-1 sm:grid-cols-2">
-                    {q.choices.map((c, ci) => <li key={ci} className={cx('rounded-lg px-2 py-1', ci === q.correctIndex ? 'bg-green-50 font-semibold text-green-800' : 'text-slate-600')}>{LETTERS[ci]}. {c}</li>)}
+                    {q.choices.map((c, ci) => (
+                      <li key={ci} className={cx('flex items-center gap-2 rounded-lg px-2 py-1', ci === q.correctIndex ? 'bg-green-50 font-semibold text-green-800' : 'text-slate-600')}>
+                        {q.choiceImages?.[ci] && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={trainingImage(q.choiceImages[ci])} alt="" className="h-10 w-10 rounded object-contain ring-1 ring-slate-200" />
+                        )}
+                        {LETTERS[ci]}. {c}
+                      </li>
+                    ))}
                   </ul>
                 </li>
               ))}
