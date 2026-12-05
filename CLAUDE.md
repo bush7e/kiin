@@ -83,7 +83,7 @@ The request detail API returns `pendingApprovers` and `canApprove` for the viewe
 
 ## Status (as of 30 ต.ค. 2569)
 
-News (`/news`, home card, settings tab with delete): titles open a dialog with the full text. The 3 seeded news items are samples — delete before go-live.
+News (`/news`, home card, settings tab with delete): titles open a dialog with the full text. On the home page the latest 5 rotate in a card inside the banner (slogan shown when there is none). As of 5 ธ.ค. 2569 the news table is empty (all items deleted from settings).
 
 Done and committed: full workflow, risk assessment page (mockup-style), editable risk criteria, QR passes,
 gate page, reports + CSV export, printable FM form, notifications, attachments dropzone, HR login.
@@ -201,6 +201,9 @@ Plan and the customer's 5 Google Forms: see memory `safety-training-plan.md`. On
   น้ำตาล-ไม้สับ / น้ำมัน are loaded but off. **Answer keys are drafts** (`answersConfirmed = false`, flagged "รอ จป. ยืนยัน") until จป. checks them
   (the user will get the keys from จป. and enter them on `/training`).
   Quizzes (re-checked against the forms 5 ธ.ค. 2569, typos fixed): "พัสดุ / น้ำมัน-สารเคมี (6 ข้อ)" → sets พัสดุ + น้ำมัน; "น้ำตาล / โมลาส / ไม้สับ (6 ข้อ)"
-  → its set (same as the first except Q6 "เหตุการณ์ไฟไหม้" vs "เหตุการณ์ผิดปกติ"); "VISITOR (2 ข้อ)" — the form's free-text question is left out
-  (the runner has no free-text type; awaiting จป.'s decision). พัสดุ clip: youtube uAQsn181oDo.
+  → its set (same as the first except Q6 "เหตุการณ์ไฟไหม้" vs "เหตุการณ์ผิดปกติ"); "VISITOR (3 ข้อ)", pass 2. The form's Q3 is free text
+  ("เมื่อมีสัญญาณแจ้งเหตุฉุกเฉินฯ"); the runner has no free-text type, so on 5 ธ.ค. 2569 it was turned into multiple choice with 4 choices **we drafted**
+  (key = stop and walk to the nearest assembly point) — จป. must confirm it with the other keys. All 5 forms were re-compared item by item
+  (5 ธ.ค. 2569): every question, choice and clip is in; the 41 contractor rules are all there (wording lightly tidied, same meaning).
+  The VISITOR set is switched on (it was off in the seed). พัสดุ clip: youtube uAQsn181oDo.
 - Test requests 2569/0015 (draft) and 2569/0016 were created by the submit-gate API test — delete before go-live, with the mockups in `web/public/mockups/` (training.html and the 3 home-page samples home.html, home-classic.html, home-news.html).

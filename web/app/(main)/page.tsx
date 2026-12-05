@@ -99,6 +99,8 @@ export default function HomePage() {
   // The steps this person takes part in (ADMIN is left out: it would light up every step).
   const mySteps = STEPS.filter((st) => user.roles.includes(st.role)).map((st) => st.role);
   const showToday = hasRole('SAFETY', 'HR', 'APPROVER', 'SECURITY');
+  // Same rule as the API (dashboard summary): reviewers see every request, everyone else only their own.
+  const ownOnly = !hasRole('SAFETY', 'APPROVER', 'HR');
 
   if (guardOnly) return <Spinner />;
 
@@ -163,7 +165,7 @@ export default function HomePage() {
           <Spinner />
         ) : (
           <div className={cx('grid grid-cols-2 gap-3 sm:gap-4', waiting.length === 0 && 'lg:grid-cols-4')}>
-            <Stat icon={FileText} tone="blue" label="คำขอทั้งหมด" value={s.total} unit="รายการ" bar={s.total ? 100 : 0}
+            <Stat icon={FileText} tone="blue" label={ownOnly ? 'คำขอของฉัน' : 'คำขอทั้งหมด'} value={s.total} unit="รายการ" bar={s.total ? 100 : 0}
               sub={`เดือนนี้ ${s.thisMonth} · เดือนก่อน ${s.lastMonth}`} />
             <Stat icon={CheckCircle2} tone="green" label="อนุมัติแล้ว" value={s.approved} total={s.total} sub="รวมที่กำลังเข้า-ออกและเสร็จสิ้น" />
             <Stat icon={Clock} tone="amber" label="อยู่ระหว่างดำเนินการ" value={s.pending} total={s.total} sub="รอ จป. / HR / หัวหน้าฝ่าย / แก้ไข" />
@@ -275,43 +277,47 @@ interface Waiting {
   query: string;
 }
 
-/** Orange "work waiting" card: one row per kind of work, then the oldest requests of the first kind. */
+/** "Work waiting" card: orange header band, one row per kind of work, then the requests that have waited longest. */
 function TasksCard({ waiting }: { waiting: Waiting[] }) {
   const first = waiting[0];
   const list = useApi<Paged<RequestSummary>>(`/requests?${first.query}`);
   const now = Date.now();
   const peek = [...(list.data?.items ?? [])]
     .sort((a, b) => (a.submittedAt ?? a.createdAt).localeCompare(b.submittedAt ?? b.createdAt))
-    .slice(0, 3);
+    .slice(0, 4);
   const daysOf = (r: RequestSummary) => Math.floor((now - new Date(r.submittedAt ?? r.createdAt).getTime()) / DAY);
+  const total = waiting.reduce((n, t) => n + t.n, 0);
 
   return (
-    <section className="rounded-[1.6rem] bg-gradient-to-br from-orange-500 via-amber-500 to-yellow-400 p-[3px] shadow-lg shadow-orange-200/70">
-      <div className="flex h-full flex-col rounded-[1.45rem] bg-gradient-to-b from-white to-orange-50/40 p-4 sm:p-5">
-        <div className="flex items-center gap-3.5">
-          <span className="flex h-[3.25rem] w-[3.25rem] shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-300/60">
-            <Bell className="h-6 w-6 origin-top animate-[bellRing_3.5s_ease-in-out_infinite]" />
+    <section className="flex flex-col overflow-hidden rounded-3xl border border-orange-200 bg-white shadow-lg shadow-orange-100">
+      <header className="relative flex items-center gap-3.5 overflow-hidden bg-gradient-to-r from-orange-500 via-orange-500 to-amber-400 px-4 py-4 text-white sm:px-5">
+        <span className="pointer-events-none absolute -right-8 -top-12 h-32 w-32 rounded-full bg-white/15" />
+        <span className="relative h-12 w-12 shrink-0">
+          <span className="absolute inset-0 animate-ping rounded-2xl bg-white/25 [animation-duration:2.4s] motion-reduce:hidden" />
+          <span className="bell-hop relative flex h-12 w-12 items-center justify-center rounded-2xl bg-white/20 shadow-md shadow-orange-700/20 ring-1 ring-white/40 animate-[bellHop_2.4s_ease-in-out_infinite]">
+            <Bell className="bell-ring h-6 w-6 origin-top animate-[bellRing_2.4s_ease-in-out_infinite]" />
           </span>
-          <div className="min-w-0">
-            <h2 className="text-xl font-bold leading-tight text-orange-700 sm:text-[1.35rem]">มีงานรอคุณดำเนินการ</h2>
-            <p className="text-sm text-slate-600">กรุณาตรวจสอบและดำเนินการโดยเร็ว เพื่อไม่ให้ผู้ขออนุญาตรอนาน</p>
-          </div>
+        </span>
+        <div className="relative min-w-0 flex-1">
+          <h2 className="text-lg font-bold leading-tight sm:text-xl">มีงานรอคุณดำเนินการ</h2>
+          <p className="text-[13px] text-orange-50">กรุณาตรวจสอบและดำเนินการโดยเร็ว เพื่อไม่ให้ผู้ขออนุญาตรอนาน</p>
         </div>
+        <span className="relative hidden shrink-0 flex-col items-center rounded-2xl bg-white px-3.5 py-1.5 text-orange-600 shadow-sm sm:flex">
+          <b className="text-2xl leading-none">{total}</b>
+          <span className="text-[11px] font-medium">รายการ</span>
+        </span>
+      </header>
 
-        <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-2.5">
+      <div className="flex flex-1 flex-col p-4 sm:p-5">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
           {waiting.map((t) => (
-            <Link key={t.key} href={t.href} className="group flex items-center gap-3 rounded-2xl bg-orange-50 px-4 py-3 ring-1 ring-orange-200 transition hover:bg-orange-100 hover:shadow-md hover:shadow-orange-200/60">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-orange-600 ring-1 ring-orange-200">
-                <t.icon className="h-5 w-5" />
+            <Link key={t.key} href={t.href} className="group flex items-center gap-3 rounded-2xl bg-orange-50/70 px-3.5 py-2.5 ring-1 ring-orange-100 transition hover:bg-orange-50 hover:ring-orange-200">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-orange-600 ring-1 ring-orange-200">
+                <t.icon className="h-[18px] w-[18px]" />
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-semibold text-slate-800">{t.label}</span>
-                {t.key === first.key && peek[0] && (
-                  <span className="block truncate text-xs text-slate-500">เก่าสุด {peek[0].requestNo} · {waitLabel(daysOf(peek[0]))}</span>
-                )}
-              </span>
-              <span className="flex h-9 min-w-9 items-center justify-center rounded-full bg-red-500 px-2 text-base font-bold text-white shadow shadow-red-300">{t.n}</span>
-              <span className="hidden items-center gap-1 rounded-xl bg-orange-500 px-3 py-2 text-sm font-semibold text-white transition group-hover:bg-orange-600 sm:flex">
+              <span className="min-w-0 flex-1 font-semibold text-slate-800">{t.label}</span>
+              <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-red-500 px-2 text-sm font-bold text-white">{t.n}</span>
+              <span className="hidden items-center gap-0.5 rounded-xl bg-orange-500 px-3 py-1.5 text-sm font-semibold text-white transition group-hover:bg-orange-600 sm:flex">
                 ตรวจสอบ <ChevronRight className="h-4 w-4" />
               </span>
               <ChevronRight className="h-5 w-5 shrink-0 text-orange-500 sm:hidden" />
@@ -320,34 +326,52 @@ function TasksCard({ waiting }: { waiting: Waiting[] }) {
         </div>
 
         {peek.length > 0 && (
-          <ul className="mt-3 border-t border-dashed border-orange-200 pt-2">
-            {peek.map((r) => {
-              const d = daysOf(r);
-              return (
-                <li key={r.id}>
-                  <Link
-                    href={first.key === 'assess' ? `/requests/${r.id}/assess` : `/requests/${r.id}`}
-                    className="grid grid-cols-[5.75rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-2 py-2 text-sm transition hover:bg-orange-50"
-                  >
-                    <span className="font-semibold text-brand-700">{r.requestNo}</span>
-                    <span className="truncate text-slate-600">{r.applicantOrg} · {r.visitorCount} คน · เข้า {fmtVisitDate(r)}</span>
-                    {first.key !== 'returned' && (
-                      <span className={cx('whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs', d >= 2 ? 'bg-orange-100 font-semibold text-orange-700' : 'bg-slate-100 text-slate-600')}>
-                        {d === 0 ? 'วันนี้' : `รอ ${d} วัน`}
+          <>
+            <div className="mb-1 mt-4 flex items-center gap-2 text-xs font-semibold text-slate-500">
+              <Clock className="h-3.5 w-3.5" /> {first.key === 'returned' ? 'คำขอที่ต้องแก้ไข' : 'รอนานที่สุด'}
+              <span className="h-px flex-1 bg-slate-100" />
+            </div>
+            <ul className="divide-y divide-slate-100">
+              {peek.map((r) => {
+                const d = daysOf(r);
+                return (
+                  <li key={r.id}>
+                    <Link
+                      href={first.key === 'assess' ? `/requests/${r.id}/assess` : `/requests/${r.id}`}
+                      className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-2 py-2.5 transition hover:bg-slate-50"
+                    >
+                      <span className="min-w-0">
+                        <span className="flex items-baseline gap-2">
+                          <b className="shrink-0 text-brand-700">{r.requestNo}</b>
+                          <span className="truncate text-sm font-medium text-slate-800">{r.applicantOrg}</span>
+                        </span>
+                        <span className="block truncate text-xs text-slate-500">
+                          {r.visitorType.name} · {r.visitorCount} คน · เข้า {fmtVisitDate(r)} · ผู้พาเข้า {r.requester.fullName}
+                        </span>
                       </span>
-                    )}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+                      <span className="flex items-center gap-2">
+                        {first.key !== 'returned' && (
+                          <span className={cx('whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', d >= 2 ? 'bg-orange-100 text-orange-700' : 'bg-green-50 text-green-700')}>
+                            {d === 0 ? 'ส่งมาวันนี้' : `รอ ${d} วัน`}
+                          </span>
+                        )}
+                        <ChevronRight className="h-4 w-4 text-slate-300 transition group-hover:text-orange-500" />
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )}
+
+        <Link href={first.href} className="mt-auto flex items-center justify-end gap-0.5 pt-3 text-sm font-semibold text-orange-600 hover:underline">
+          ดูทั้งหมด ({first.n}) <ChevronRight className="h-4 w-4" />
+        </Link>
       </div>
     </section>
   );
 }
-
-const waitLabel = (d: number) => (d === 0 ? 'ส่งมาวันนี้' : `ส่งมา ${d} วันแล้ว`);
 
 /** The latest announcements as a card inside the banner; turns every 7 seconds, stops while the pointer is on it. */
 function NewsSlides({ items, onOpen }: { items: NewsItem[]; onOpen: (n: NewsItem) => void }) {
