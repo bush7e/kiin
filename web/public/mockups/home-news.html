@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ตัวอย่างหน้าหลัก — ข่าวสารเด่นขึ้น (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --b50:#f0f9ff; --b100:#e0f2fe; --b200:#bae6fd; --b500:#0ea5e9; --b600:#0284c7; --b700:#0369a1;
+    --n800:#0e3a5f; --n900:#0c2d48; --leaf:#15803d;
+    --s50:#f8fafc; --s100:#f1f5f9; --s200:#e2e8f0; --s300:#cbd5e1; --s400:#94a3b8; --s500:#64748b; --s600:#475569; --s700:#334155; --s800:#1e293b;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Noto Sans Thai', system-ui, sans-serif; background:#eef6fb; color:#0f172a; -webkit-font-smoothing:antialiased; }
+  a { color:inherit; text-decoration:none; }
+  svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
+
+  /* app shell — same as the real app */
+  .top { position:sticky; top:0; z-index:5; height:64px; display:flex; align-items:center; gap:16px; padding:0 20px;
+         background:linear-gradient(90deg,var(--n900),var(--n800) 50%,var(--b700)); color:#fff; box-shadow:0 2px 10px rgba(0,0,0,.15); }
+  .logo { display:flex; align-items:center; gap:10px; font-weight:700; }
+  .logo .mark { width:40px; height:40px; border-radius:10px; background:#fff; color:#c8102e; display:grid; place-items:center; font-weight:800; }
+  .top .title { flex:1; text-align:center; line-height:1.25; }
+  .top .title b { display:block; font-size:16px; }
+  .top .title small { font-size:11.5px; color:#bae6fd; }
+  .who { display:flex; align-items:center; gap:10px; background:rgba(255,255,255,.12); border-radius:999px; padding:5px 14px 5px 5px; font-size:13px; line-height:1.2; }
+  .who .av { width:34px; height:34px; border-radius:999px; background:#fff; color:var(--b700); display:grid; place-items:center; font-weight:700; }
+  .who small { color:#bae6fd; }
+  .layout { display:grid; grid-template-columns:260px 1fr; min-height:calc(100vh - 64px); }
+  .side { background:linear-gradient(180deg,var(--n900),var(--n800)); color:#dbeafe; padding:14px 12px; display:flex; flex-direction:column; gap:4px; }
+  .side a { display:flex; align-items:center; gap:12px; padding:10px 14px; border-radius:12px; font-size:14.5px; }
+  .side a.on { background:var(--b600); color:#fff; font-weight:600; box-shadow:0 4px 12px rgba(2,132,199,.35); }
+  .side a .badge { margin-left:auto; background:#ef4444; color:#fff; font-size:12px; font-weight:700; border-radius:999px; min-width:22px; height:22px; display:grid; place-items:center; }
+  .side .foot { margin-top:auto; padding:14px; font-size:13px; font-style:italic; color:#93c5fd; border-top:1px solid rgba(255,255,255,.1); }
+
+  main { padding:28px 32px 56px; }
+  .page { max-width:1320px; margin:0 auto; display:flex; flex-direction:column; gap:22px; }
+
+  /* 1. hero — same gradient and feel as before, tidier */
+  .hero { position:relative; overflow:hidden; border-radius:28px; padding:28px 32px; color:#fff;
+          background:linear-gradient(120deg,var(--n900) 0%,var(--n800) 45%,var(--b600) 100%); box-shadow:0 18px 40px -12px rgba(2,132,199,.35);
+          display:grid; grid-template-columns:minmax(0,1fr) auto; gap:28px; align-items:center; }
+  .hero::before, .hero::after { content:''; position:absolute; border-radius:999px; pointer-events:none; }
+  .hero::before { width:340px; height:340px; right:-90px; top:-150px; background:radial-gradient(circle,rgba(255,255,255,.16),rgba(255,255,255,0) 70%); }
+  .hero::after { width:260px; height:260px; left:38%; bottom:-170px; background:radial-gradient(circle,rgba(125,211,252,.18),rgba(125,211,252,0) 70%); }
+  .hero > * { position:relative; z-index:1; }
+  .hello { display:flex; gap:18px; align-items:center; }
+  .hello .ico { width:60px; height:60px; border-radius:18px; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.28); display:grid; place-items:center; }
+  .hello .ico svg { width:30px; height:30px; }
+  .hello small { color:#bae6fd; font-size:14px; }
+  .hello h1 { margin:2px 0 4px; font-size:30px; font-weight:800; line-height:1.2; }
+  .hello p { margin:0; color:#dbeafe; font-size:14px; }
+  .acts { margin-top:18px; display:flex; flex-wrap:wrap; gap:10px; }
+  .btn { display:inline-flex; align-items:center; gap:8px; border-radius:12px; padding:10px 18px; font-weight:600; font-size:14.5px; }
+  .btn.white { background:#fff; color:var(--b700); box-shadow:0 4px 14px rgba(0,0,0,.12); }
+  .btn.glass { background:rgba(255,255,255,.14); color:#fff; border:1px solid rgba(255,255,255,.3); }
+  .heroSide { display:flex; flex-direction:column; align-items:flex-end; gap:14px; }
+  .now { display:inline-flex; align-items:center; gap:8px; border-radius:999px; padding:8px 16px; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.25); font-size:14px; }
+  .now svg { width:17px; height:17px; color:#bae6fd; }
+  .live { display:flex; gap:10px; }
+  .live div { min-width:132px; border-radius:18px; padding:12px 16px; background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.22); backdrop-filter:blur(6px); }
+  .live b { display:block; font-size:30px; line-height:1.1; font-weight:800; }
+  .live span { font-size:12.5px; color:#dbeafe; display:flex; align-items:center; gap:6px; }
+  .live i { width:8px; height:8px; border-radius:999px; background:#4ade80; box-shadow:0 0 0 3px rgba(74,222,128,.25); }
+  .quote { font-style:italic; font-weight:600; color:rgba(255,255,255,.75); font-size:15px; }
+
+  /* 2. tasks + news side by side */
+  .duo { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(0,1fr); gap:22px; align-items:stretch; }
+  .card { background:#fff; border:1px solid rgba(226,232,240,.9); border-radius:24px; box-shadow:0 1px 3px rgba(15,23,42,.05); }
+  .card-h { display:flex; align-items:center; gap:10px; padding:18px 22px; border-bottom:1px solid var(--s100); }
+  .card-h h2 { margin:0; font-size:17px; color:var(--n800); }
+  .card-h .hic { width:36px; height:36px; border-radius:12px; display:grid; place-items:center; background:var(--b50); color:var(--b600); }
+  .card-h .more { margin-left:auto; font-size:13.5px; color:var(--b600); font-weight:500; display:flex; align-items:center; gap:2px; }
+  .card-h .more svg { width:16px; height:16px; }
+
+  .todo { padding:3px; border-radius:24px; background:linear-gradient(120deg,#f97316,#f59e0b 55%,#facc15); box-shadow:0 10px 26px -10px rgba(249,115,22,.45); }
+  .todo-in { height:100%; border-radius:21px; background:linear-gradient(180deg,#fff,#fffaf2); padding:20px 22px; }
+  .todo-h { display:flex; align-items:center; gap:14px; }
+  .bell { width:52px; height:52px; border-radius:16px; display:grid; place-items:center; color:#fff; background:linear-gradient(135deg,#f97316,#f59e0b); box-shadow:0 6px 16px -4px rgba(249,115,22,.5); }
+  .bell svg { width:26px; height:26px; transform-origin:50% 10%; animation:wig 3.5s ease-in-out infinite; }
+  @keyframes wig { 0%,86%,100% { transform:rotate(0) } 89% { transform:rotate(14deg) } 93% { transform:rotate(-11deg) } 97% { transform:rotate(6deg) } }
+  .todo-h h2 { margin:0; font-size:21px; color:#c2410c; }
+  .todo-h p { margin:2px 0 0; font-size:13.5px; color:var(--s600); }
+  .todo-list { margin-top:16px; display:grid; gap:10px; }
+  .todo-item { display:flex; align-items:center; gap:14px; padding:13px 16px; border-radius:16px; background:#fff7ed; border:1px solid #fed7aa; transition:.15s; }
+  .todo-item:hover { background:#ffedd5; box-shadow:0 4px 12px -4px rgba(249,115,22,.35); }
+  .todo-item .ti { width:40px; height:40px; border-radius:12px; background:#fff; color:#ea580c; display:grid; place-items:center; border:1px solid #fed7aa; }
+  .todo-item .tt { flex:1; min-width:0; }
+  .todo-item .tt b { display:block; font-size:15px; color:var(--s800); }
+  .todo-item .tt span { font-size:12.5px; color:var(--s500); }
+  .num { min-width:34px; height:34px; border-radius:999px; background:#ef4444; color:#fff; font-weight:800; display:grid; place-items:center; font-size:16px; box-shadow:0 3px 8px -2px rgba(239,68,68,.5); }
+  .go { display:inline-flex; align-items:center; gap:4px; background:#f97316; color:#fff; border-radius:10px; padding:7px 12px; font-weight:600; font-size:13.5px; }
+  .go svg { width:16px; height:16px; }
+
+  .todo-in { display:flex; flex-direction:column; }
+  .peek { margin-top:12px; border-top:1px dashed #fed7aa; padding-top:8px; }
+  .peek a { display:grid; grid-template-columns:96px minmax(0,1fr) auto; gap:12px; align-items:center; padding:8px 6px; border-radius:10px; font-size:13.5px; }
+  .peek a:hover { background:#fff7ed; }
+  .peek b { color:var(--b700); }
+  .peek span { color:var(--s600); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .peek em { font-style:normal; font-size:12px; border-radius:999px; padding:1px 9px; background:var(--s100); color:var(--s600); }
+  .peek em.late { background:#ffedd5; color:#c2410c; font-weight:600; }
+
+  .news { list-style:none; margin:0; padding:10px 12px 14px; }
+  .news li { display:flex; gap:12px; padding:11px 10px; border-radius:14px; cursor:pointer; }
+  .news li:hover { background:var(--s50); }
+  .news .ni { width:36px; height:36px; border-radius:11px; display:grid; place-items:center; flex-shrink:0; }
+  .news .t { font-size:14.5px; font-weight:600; color:var(--s800); }
+  .news .d { font-size:12px; color:var(--s400); margin-top:1px; }
+
+  /* 3. numbers — same four cards, the status bar folded into them */
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; }
+  .stat { position:relative; overflow:hidden; background:#fff; border:1px solid rgba(226,232,240,.9); border-radius:22px; padding:18px 20px 20px; box-shadow:0 1px 3px rgba(15,23,42,.05); }
+  .stat .top2 { display:flex; justify-content:space-between; align-items:flex-start; }
+  .stat .l { font-size:14px; font-weight:500; color:var(--s600); }
+  .stat .ic { width:42px; height:42px; border-radius:13px; display:grid; place-items:center; }
+  .stat .v { font-size:38px; font-weight:800; color:var(--n800); line-height:1.1; margin-top:2px; }
+  .stat .v small { font-size:14px; font-weight:600; color:var(--s400); margin-left:6px; }
+  .stat .sub { font-size:12.5px; color:var(--s500); margin-top:2px; }
+  .stat .bar { margin-top:12px; height:6px; border-radius:999px; background:var(--s100); overflow:hidden; }
+  .stat .bar span { display:block; height:100%; border-radius:999px; }
+  .blue .ic { background:var(--b50); color:var(--b700); } .blue .bar span { background:var(--b600); }
+  .green .ic { background:#f0fdf4; color:var(--leaf); } .green .bar span { background:#16a34a; }
+  .amber .ic { background:#fffbeb; color:#d97706; } .amber .bar span { background:#f59e0b; }
+  .red .ic { background:#fef2f2; color:#dc2626; } .red .bar span { background:#94a3b8; }
+
+  /* 4. process */
+  .steps { list-style:none; margin:0; padding:24px 22px 26px; display:grid; grid-template-columns:repeat(5,1fr); }
+  .steps li { position:relative; text-align:center; padding:0 8px; }
+  .steps li:not(:last-child)::after { content:''; position:absolute; top:30px; left:calc(50% + 40px); right:calc(-50% + 40px); height:2px; background:repeating-linear-gradient(90deg,var(--b200) 0 8px,transparent 8px 14px); }
+  .steps .si { position:relative; width:60px; height:60px; margin:0 auto 10px; border-radius:18px; background:var(--b50); color:var(--b700); border:1px solid var(--b200); display:grid; place-items:center; }
+  .steps .si svg { width:28px; height:28px; }
+  .steps .si em { position:absolute; top:-7px; right:-7px; width:24px; height:24px; border-radius:999px; background:var(--b600); color:#fff; font-style:normal; font-weight:700; font-size:12px; display:grid; place-items:center; border:2px solid #fff; }
+  .steps li.me .si { background:var(--b600); color:#fff; border-color:var(--b600); box-shadow:0 8px 18px -6px rgba(2,132,199,.55); }
+  .steps li.me .si em { background:#f97316; }
+  .steps b { display:block; font-size:14px; color:var(--n800); }
+  .steps span { font-size:12.5px; color:var(--s500); }
+  .steps .you { display:inline-block; margin-top:6px; font-size:11.5px; font-weight:700; color:#c2410c; background:#ffedd5; border-radius:999px; padding:1px 9px; }
+
+  /* 5. recent */
+  .row { display:grid; grid-template-columns:150px minmax(0,1fr) 170px 18px; gap:18px; align-items:center; padding:13px 22px; border-bottom:1px solid var(--s100); }
+  .row:last-child { border-bottom:0; }
+  .row:hover { background:var(--s50); }
+  .rno { font-weight:700; color:var(--b700); }
+  .st { display:inline-block; margin-top:4px; font-size:11.5px; font-weight:600; border-radius:999px; padding:1px 9px; }
+  .st.w { background:#fef3c7; color:#b45309; } .st.ok { background:#dcfce7; color:var(--leaf); } .st.in { background:var(--b100); color:var(--b700); } .st.done { background:var(--s100); color:var(--s600); }
+  .org { font-weight:600; color:var(--s800); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sub2 { font-size:13px; color:var(--s500); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .when { font-size:13.5px; color:var(--s700); }
+  .when small { display:block; font-size:12px; color:var(--s400); }
+  .chev { color:var(--s300); }
+
+  /* stats 2×2 beside the tasks */
+  .stats.two { grid-template-columns:repeat(2,1fr); gap:14px; }
+  .stats.two .stat { padding:15px 18px 16px; }
+  .stats.two .v { font-size:32px; }
+
+  /* shared pills */
+  .pill { display:inline-block; font-size:11.5px; font-weight:700; border-radius:999px; padding:1px 9px; background:var(--b100); color:var(--b700); }
+  .pill.new { background:#ef4444; color:#fff; }
+  .pill.amber { background:#fef3c7; color:#b45309; }
+  .hn-top { display:flex; align-items:center; gap:6px; }
+  .hn-date { font-size:12.5px; color:var(--s500); margin-left:4px; }
+
+  /* A: news band */
+  .newsband { position:relative; border-radius:24px; padding:18px 20px 20px; background:linear-gradient(135deg,#fff 0%,#fff 55%,#fff7ed 100%);
+              border:1px solid #fde68a; box-shadow:0 10px 28px -14px rgba(217,119,6,.35); }
+  .newsband::before { content:''; position:absolute; left:0; top:22px; bottom:22px; width:5px; border-radius:0 6px 6px 0; background:linear-gradient(180deg,#f59e0b,#ef4444); }
+  .nb-h { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+  .nb-h h2 { margin:0; font-size:19px; color:var(--n800); }
+  .nb-ic { width:40px; height:40px; border-radius:13px; display:grid; place-items:center; color:#fff; background:linear-gradient(135deg,#f59e0b,#ef4444); box-shadow:0 6px 14px -5px rgba(239,68,68,.55); }
+  .nb-h .more { margin-left:auto; font-size:13.5px; color:var(--b600); font-weight:500; display:flex; align-items:center; gap:2px; }
+  .nb-h .more svg { width:16px; height:16px; }
+  .nb-grid { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:14px; }
+  .feat { display:flex; gap:18px; padding:16px; border-radius:18px; background:#fff; border:1px solid var(--s200); transition:.15s; }
+  .feat:hover { box-shadow:0 8px 20px -10px rgba(15,23,42,.25); border-color:#fcd34d; }
+  .feat-art { width:120px; flex-shrink:0; border-radius:14px; display:grid; place-items:center; color:#fff; background:linear-gradient(140deg,var(--n800),var(--b600)); }
+  .feat-art svg { width:46px; height:46px; opacity:.9; }
+  .feat-body { display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .feat-body b { font-size:18px; line-height:1.35; color:var(--s800); }
+  .feat-ex { font-size:13.5px; color:var(--s600); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .feat-go { margin-top:auto; font-size:13.5px; font-weight:600; color:var(--b600); display:inline-flex; align-items:center; gap:2px; }
+  .feat-go svg { width:16px; height:16px; }
+  .nb-side { display:grid; gap:10px; }
+  .mini { display:flex; gap:12px; align-items:center; padding:12px 14px; border-radius:16px; background:#fff; border:1px solid var(--s200); }
+  .mini:hover { border-color:var(--b200); background:var(--b50); }
+  .mini .ni { width:38px; height:38px; border-radius:12px; display:grid; place-items:center; flex-shrink:0; }
+  .mini b { display:block; font-size:14.5px; color:var(--s800); }
+  .mini small { font-size:12px; color:var(--s400); }
+
+  /* B: news inside the banner */
+  .heroNews { width:420px; display:flex; flex-direction:column; gap:7px; padding:16px 18px; border-radius:20px; background:#fff; color:var(--s800);
+              box-shadow:0 14px 30px -12px rgba(0,0,0,.4); border-top:4px solid #f59e0b; }
+  .heroNews b { font-size:16.5px; line-height:1.35; color:var(--n800); }
+  .hn-ex { font-size:13px; color:var(--s600); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .hn-foot { display:flex; justify-content:space-between; align-items:center; font-size:13px; font-weight:600; color:var(--b600); }
+  .hn-foot > span:first-child { display:inline-flex; align-items:center; gap:2px; } .hn-foot svg { width:15px; height:15px; }
+  .dots { display:flex; gap:5px; } .dots i { width:7px; height:7px; border-radius:999px; background:var(--s300); } .dots i.on { width:18px; background:#f59e0b; }
+  .liveInline { margin-top:14px; display:flex; gap:18px; flex-wrap:wrap; font-size:13.5px; color:#dbeafe; }
+  .liveInline span { display:inline-flex; align-items:center; gap:7px; }
+  .liveInline b { color:#fff; font-size:17px; }
+  .liveInline i { width:8px; height:8px; border-radius:999px; background:#4ade80; box-shadow:0 0 0 3px rgba(74,222,128,.25); }
+
+  body.va [data-v="b"], body.vb [data-v="a"] { display:none !important; }
+  .note button { font-family:inherit; font-size:12.5px; border:0; border-radius:8px; padding:4px 10px; margin-left:4px; cursor:pointer; background:#1e293b; color:#cbd5e1; }
+  .note button.on { background:var(--b500); color:#fff; font-weight:600; }
+  @media (max-width:1100px) { .nb-grid { grid-template-columns:1fr; } .heroNews { width:100%; } }
+  @media (max-width:640px) { .feat { flex-direction:column; } .feat-art { width:100%; height:90px; } }
+
+  .note { position:fixed; right:18px; bottom:18px; z-index:10; background:#0f172a; color:#cbd5e1; border-radius:14px; padding:9px 14px; font-size:12.5px; box-shadow:0 10px 30px rgba(0,0,0,.25); }
+
+  @media (max-width:1280px) { .hero { grid-template-columns:1fr; } .heroSide { align-items:flex-start; } .quote { display:none; } }
+  @media (max-width:1100px) { .duo { grid-template-columns:1fr; } .stats { grid-template-columns:repeat(2,1fr); } }
+  @media (max-width:900px) {
+    .layout { grid-template-columns:1fr; } .side, .top .title { display:none; } main { padding:16px 12px 80px; }
+    .hero { padding:22px 20px; } .hello .ico { display:none; } .hello h1 { font-size:23px; } .live div { min-width:0; flex:1; }
+    .steps { grid-template-columns:1fr; gap:14px; text-align:left; } .steps li { display:flex; gap:14px; align-items:center; text-align:left; } .steps li::after { display:none; } .steps .si { margin:0; flex-shrink:0; }
+    .row { grid-template-columns:1fr auto; } .row > :nth-child(3), .row .chev { display:none; }
+    .todo-item .go { display:none; }
+  }
+</style>
+</head>
+<body class="va">
+
+<svg style="display:none">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="10" cy="8" r="4"/><path d="M3 21a7 7 0 0 1 11-5.7"/><circle cx="17" cy="17" r="3"/><path d="m21.5 21.5-2.3-2.3"/></symbol>
+  <symbol id="i-cap" viewBox="0 0 24 24"><path d="M22 10 12 5 2 10l10 5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></symbol>
+  <symbol id="i-mega" viewBox="0 0 24 24"><path d="M3 11v2a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1zM17 9a4 4 0 0 1 0 6"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></symbol>
+  <symbol id="i-badge" viewBox="0 0 24 24"><path d="M12 3l2.4 1.8 3-.2.9 2.9 2.5 1.7-1 2.8 1 2.8-2.5 1.7-.9 2.9-3-.2L12 21l-2.4-1.8-3 .2-.9-2.9L3.2 14.8l1-2.8-1-2.8 2.5-1.7.9-2.9 3 .2z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 22V4M4 4h12l-2 4 2 4H4"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="logo"><span class="mark">KI</span> บริษัท น้ำตาลสุรินทร์ จำกัด</div>
+  <div class="title"><b>ระบบขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ในเขตโรงงาน</b><small>ปลอดภัย เป็นระบบ สนับสนุนการทำงาน ร่วมสร้างสภาพแวดล้อมที่ดี</small></div>
+  <svg><use href="#i-bell"/></svg>
+  <div class="who"><span class="av">อ</span><div><b>นายอนุวัตร กระจายศิลป์</b><br/><small>จป. (ผู้ประเมินความเสี่ยง)</small></div></div>
+</header>
+
+<div class="layout">
+  <nav class="side">
+    <a class="on" href="#"><svg><use href="#i-home"/></svg> หน้าหลัก</a>
+    <a href="#"><svg><use href="#i-list"/></svg> รายการคำขอ</a>
+    <a href="#"><svg><use href="#i-shield"/></svg> ประเมินความเสี่ยง <span class="badge">2</span></a>
+    <a href="#"><svg><use href="#i-doc"/></svg> เอกสาร/แบบฟอร์ม</a>
+    <a href="#"><svg><use href="#i-user"/></svg> ค้นหาบุคคล</a>
+    <a href="#"><svg><use href="#i-cap"/></svg> ชุดอบรมความปลอดภัย</a>
+    <div class="foot">“ความปลอดภัย เริ่มต้นจากเรา”</div>
+  </nav>
+
+  <main>
+    <div class="page">
+
+      <!-- 1. hero: greeting + main button on the left, today's numbers on the right (fills the old empty corner) -->
+      <section class="hero">
+        <div>
+          <div class="hello">
+            <span class="ico"><svg><use href="#i-users"/></svg></span>
+            <div>
+              <small>สวัสดี นายอนุวัตร กระจายศิลป์</small>
+              <h1>ยินดีต้อนรับสู่ระบบขออนุญาตเข้าพื้นที่</h1>
+              <p>ร่วมกันดูแลความปลอดภัย เพื่อการทำงานที่ยั่งยืน</p>
+            </div>
+          </div>
+          <div class="acts">
+            <a class="btn white" href="#"><svg><use href="#i-shield"/></svg> ประเมินความเสี่ยง</a>
+            <a class="btn glass" href="#"><svg><use href="#i-user"/></svg> ค้นหาบุคคล</a>
+          </div>
+          <div class="liveInline" data-v="b"><span><i></i> อยู่ในพื้นที่ตอนนี้ <b>2</b> คน</span><span>ได้รับอนุญาตวันนี้ <b>3</b> คน</span></div>
+        </div>
+        <div class="heroSide">
+          <span class="now"><svg><use href="#i-cal"/></svg> วันเสาร์ที่ 5 ธันวาคม 2569 · 14:25 น.</span>
+          <div class="live" data-v="a">
+            <div><b>2</b><span><i></i> อยู่ในพื้นที่ตอนนี้</span></div>
+            <div><b>3</b><span>ได้รับอนุญาตวันนี้</span></div>
+          </div>
+          <span class="quote" data-v="a">“ปลอดภัย ร่วมสร้างอนาคตที่ยั่งยืน”</span>
+
+          <!-- variant B: the latest news sits inside the banner -->
+          <a class="heroNews" href="#" data-v="b">
+            <span class="hn-top"><span class="pill new">ใหม่</span><span class="pill">ประกาศ</span><span class="hn-date">28 พ.ย. 2569</span></span>
+            <b>ฤดูหีบอ้อย: งดนำรถบรรทุกผ่านป้อม 2 ช่วง 07:00–09:00</b>
+            <span class="hn-ex">เพื่อความปลอดภัยช่วงรถอ้อยเข้าลานเท ผู้รับเหมาที่ต้องขนวัสดุเข้าโซนโรงงานให้นัดเวลาหลัง 09:00 น.</span>
+            <span class="hn-foot"><span>อ่านต่อ <svg><use href="#i-chev"/></svg></span><span class="dots"><i class="on"></i><i></i><i></i></span></span>
+          </a>
+        </div>
+      </section>
+
+      <!-- 2A. news band: full width right under the banner -->
+      <section class="newsband" data-v="a">
+        <div class="nb-h">
+          <span class="nb-ic"><svg><use href="#i-mega"/></svg></span>
+          <h2>ข่าวสาร / ประกาศ</h2>
+          <span class="pill new">ใหม่ 1</span>
+          <a class="more" href="#">ดูทั้งหมด <svg><use href="#i-chev"/></svg></a>
+        </div>
+        <div class="nb-grid">
+          <a class="feat" href="#">
+            <span class="feat-art"><svg><use href="#i-mega"/></svg></span>
+            <span class="feat-body">
+              <span class="hn-top"><span class="pill new">ใหม่</span><span class="pill amber">ประกาศ</span><span class="hn-date">28 พ.ย. 2569</span></span>
+              <b>ฤดูหีบอ้อย: งดนำรถบรรทุกผ่านป้อม 2 ช่วง 07:00–09:00</b>
+              <span class="feat-ex">เพื่อความปลอดภัยช่วงรถอ้อยเข้าลานเท ผู้รับเหมาที่ต้องขนวัสดุเข้าโซนโรงงานให้นัดเวลาหลัง 09:00 น. และแจ้งผู้เข้าพื้นที่ล่วงหน้า</span>
+              <span class="feat-go">อ่านต่อ <svg><use href="#i-chev"/></svg></span>
+            </span>
+          </a>
+          <div class="nb-side">
+            <a class="mini" href="#"><span class="ni" style="background:#fef2f2;color:#dc2626"><svg><use href="#i-heart"/></svg></span><span><b>อย่าลืมไปตรวจสุขภาพ ได้ฟรี</b><small>สุขภาพ · 4 ธ.ค. 2569</small></span></a>
+            <a class="mini" href="#"><span class="ni" style="background:var(--b50);color:var(--b600)"><svg><use href="#i-cap"/></svg></span><span><b>เปิดใช้ระบบอบรมความปลอดภัยออนไลน์</b><small>ระบบ · 1 ธ.ค. 2569</small></span></a>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. tasks (same orange card) next to the four numbers -->
+      <div class="duo">
+        <section class="todo">
+          <div class="todo-in">
+            <div class="todo-h">
+              <span class="bell"><svg><use href="#i-bell"/></svg></span>
+              <div>
+                <h2>มีงานรอคุณดำเนินการ</h2>
+                <p>กรุณาตรวจสอบและดำเนินการโดยเร็ว เพื่อไม่ให้ผู้ขออนุญาตรอนาน</p>
+              </div>
+            </div>
+            <div class="todo-list">
+              <a class="todo-item" href="#">
+                <span class="ti"><svg><use href="#i-shield"/></svg></span>
+                <span class="tt"><b>คำขอรอประเมินความเสี่ยง</b><span>เก่าสุด 2569/0012 · ส่งมา 3 วันแล้ว</span></span>
+                <span class="num">2</span>
+                <span class="go">ตรวจสอบ <svg><use href="#i-chev"/></svg></span>
+              </a>
+            </div>
+            <div class="peek">
+              <a href="#"><b>2569/0012</b><span>บริษัท ทดสอบ เอ็นจิเนียริ่ง จำกัด · 4 คน</span><em class="late">รอ 3 วัน</em></a>
+              <a href="#"><b>2569/0016</b><span>หจก. ช่างดี การโยธา · 2 คน</span><em>วันนี้</em></a>
+            </div>
+          </div>
+        </section>
+
+      <!-- 3. the same four numbers, now 2×2 beside the tasks -->
+      <div class="stats two">
+        <div class="stat blue"><div class="top2"><span class="l">คำขอทั้งหมด</span><span class="ic"><svg><use href="#i-doc"/></svg></span></div>
+          <div class="v">16<small>รายการ</small></div><div class="sub">เดือนนี้ 5 · เดือนก่อน 15</div><div class="bar"><span style="width:100%"></span></div></div>
+        <div class="stat green"><div class="top2"><span class="l">อนุมัติแล้ว</span><span class="ic"><svg><use href="#i-check"/></svg></span></div>
+          <div class="v">4<small>25%</small></div><div class="sub">รวมที่กำลังเข้า-ออกและเสร็จสิ้น</div><div class="bar"><span style="width:25%"></span></div></div>
+        <div class="stat amber"><div class="top2"><span class="l">อยู่ระหว่างดำเนินการ</span><span class="ic"><svg><use href="#i-clock"/></svg></span></div>
+          <div class="v">6<small>38%</small></div><div class="sub">รอ จป. / HR / หัวหน้าฝ่าย / แก้ไข</div><div class="bar"><span style="width:38%"></span></div></div>
+        <div class="stat red"><div class="top2"><span class="l">ยกเลิก / หมดอายุ</span><span class="ic"><svg><use href="#i-x"/></svg></span></div>
+          <div class="v">6<small>38%</small></div><div class="sub">ไม่อนุมัติ 0 รายการ</div><div class="bar"><span style="width:38%"></span></div></div>
+      </div>
+      </div>
+
+      <!-- 4. process, with "your step" marked -->
+      <section class="card">
+        <div class="card-h"><span class="hic"><svg><use href="#i-flag"/></svg></span><h2>ขั้นตอนการขออนุญาตเข้าพื้นที่</h2></div>
+        <ol class="steps">
+          <li><span class="si"><svg><use href="#i-doc"/></svg><em>1</em></span><div><b>พนักงานยื่นคำขอ</b><span>กรอกข้อมูลบุคคลภายนอกที่จะพาเข้า</span></div></li>
+          <li class="me"><span class="si"><svg><use href="#i-shield"/></svg><em>2</em></span><div><b>จป. ประเมินความเสี่ยง</b><span>รับข้อมูลจากพนักงาน กำหนดมาตรการ</span><br/><span class="you">ขั้นตอนของคุณ</span></div></li>
+          <li><span class="si"><svg><use href="#i-badge"/></svg><em>3</em></span><div><b>ผู้จัดการฝ่าย HR</b><span>ตรวจสอบ อนุมัติ / ไม่อนุมัติ</span></div></li>
+          <li><span class="si"><svg><use href="#i-check"/></svg><em>4</em></span><div><b>ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่</b><span>อนุมัติเข้าพื้นที่ (ออก QR)</span></div></li>
+          <li><span class="si"><svg><use href="#i-scan"/></svg><em>5</em></span><div><b>รปภ.</b><span>ควบคุมการเข้า-ออก</span></div></li>
+        </ol>
+      </section>
+
+      <!-- 5. recent requests -->
+      <section class="card">
+        <div class="card-h"><span class="hic"><svg><use href="#i-doc"/></svg></span><h2>รายการคำขอล่าสุด</h2><a class="more" href="#">ดูทั้งหมด <svg><use href="#i-chev"/></svg></a></div>
+        <a class="row" href="#"><div><div class="rno">2569/0017</div><span class="st done">เสร็จสิ้น</span></div><div style="min-width:0"><div class="org">บริษัท ตัวอย่าง ซัพพลาย จำกัด</div><div class="sub2">ติดตั้งเครื่องจักรสายพานลำเลียง</div></div><div class="when">5 ธ.ค. 2569<small>นายสมชาย ตัวอย่าง</small></div><svg class="chev"><use href="#i-chev"/></svg></a>
+        <a class="row" href="#"><div><div class="rno">2569/0016</div><span class="st w">รอ จป. ประเมิน</span></div><div style="min-width:0"><div class="org">หจก. ช่างดี การโยธา</div><div class="sub2">เทพื้นคอนกรีตลานจอดรถ</div></div><div class="when">9 ธ.ค. 2569<small>นายช่าง ดีมาก</small></div><svg class="chev"><use href="#i-chev"/></svg></a>
+        <a class="row" href="#"><div><div class="rno">2569/0014</div><span class="st in">อยู่ในพื้นที่</span></div><div style="min-width:0"><div class="org">บริษัท ออดิท พาร์ทเนอร์ จำกัด</div><div class="sub2">ตรวจสอบบัญชีประจำปี</div></div><div class="when">1–2 ธ.ค. 2569<small>นางสาวประเมิน ตรวจสอบ</small></div><svg class="chev"><use href="#i-chev"/></svg></a>
+        <a class="row" href="#"><div><div class="rno">2569/0012</div><span class="st w">รอ จป. ประเมิน</span></div><div style="min-width:0"><div class="org">บริษัท ทดสอบ เอ็นจิเนียริ่ง จำกัด</div><div class="sub2">ซ่อมบำรุงระบบไฟฟ้าโรงงาน</div></div><div class="when">8 ธ.ค. 2569<small>นายสมศักดิ์ ใจดี</small></div><svg class="chev"><use href="#i-chev"/></svg></a>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<div class="note">ตัวอย่างเท่านั้น — ตำแหน่งข่าวสาร: <button data-v="va" class="on">แบบ A แถบใต้กล่องต้อนรับ</button><button data-v="vb">แบบ B อยู่ในกล่องต้อนรับ</button></div>
+<script>document.querySelectorAll(".note button").forEach(b=>b.onclick=()=>{document.body.className=b.dataset.v;document.querySelectorAll(".note button").forEach(x=>x.classList.toggle("on",x===b));});</script>
+</body>
+</html>

@@ -350,7 +350,7 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
 
       {message && <Alert kind={message.kind}>{message.text}</Alert>}
 
-      <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
+      <div className="sticky bottom-0 z-10 -mx-3 flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-white/95 px-3 py-3 backdrop-blur sm:-mx-6 sm:px-6">
         <Button variant="outline" onClick={() => router.push(`/requests/${id}`)}><ArrowLeft className="h-4 w-4" /> ย้อนกลับ</Button>
         <Button variant="ghost" className="text-orange-600" loading={busy === 'return'} disabled={!!busy} onClick={() => send('return')}>
           <RotateCcw className="h-4 w-4" /> ส่งกลับให้ผู้ยื่นแก้ไข

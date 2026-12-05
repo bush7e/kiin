@@ -152,3 +152,21 @@ select.input option {
     font-size: 90%;
   }
 }
+
+/* Home "work waiting" bell: a short ring every 3.5 seconds instead of shaking all the time. */
+@keyframes bellRing {
+  0%,
+  86%,
+  100% {
+    transform: rotate(0);
+  }
+  89% {
+    transform: rotate(14deg);
+  }
+  93% {
+    transform: rotate(-11deg);
+  }
+  97% {
+    transform: rotate(6deg);
+  }
+}

@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ตัวอย่างหน้าหลักแบบใหม่ (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --b50:#f0f9ff; --b100:#e0f2fe; --b200:#bae6fd; --b500:#0ea5e9; --b600:#0284c7; --b700:#0369a1;
+    --n800:#0e3a5f; --n900:#0c2d48; --leaf:#15803d;
+    --s50:#f8fafc; --s100:#f1f5f9; --s200:#e2e8f0; --s300:#cbd5e1; --s400:#94a3b8; --s500:#64748b; --s600:#475569; --s700:#334155; --s800:#1e293b;
+    --amber50:#fffbeb; --amber200:#fde68a; --amber600:#d97706; --amber700:#b45309;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:'Noto Sans Thai', system-ui, sans-serif; background:#eef6fb; color:#0f172a; -webkit-font-smoothing:antialiased; }
+  a { color:inherit; text-decoration:none; }
+  svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
+
+  /* --- app shell (unchanged from the real app) --- */
+  .top { position:sticky; top:0; z-index:5; height:64px; display:flex; align-items:center; gap:16px; padding:0 20px;
+         background:linear-gradient(90deg,var(--n900),var(--n800) 50%,var(--b700)); color:#fff; box-shadow:0 2px 10px rgba(0,0,0,.15); }
+  .logo { display:flex; align-items:center; gap:10px; font-weight:700; }
+  .logo span.mark { width:40px; height:40px; border-radius:10px; background:#fff; color:#c8102e; display:grid; place-items:center; font-weight:800; }
+  .top .title { flex:1; text-align:center; line-height:1.25; }
+  .top .title b { display:block; font-size:16px; }
+  .top .title small { font-size:11.5px; color:#bae6fd; }
+  .who { display:flex; align-items:center; gap:10px; background:rgba(255,255,255,.12); border-radius:999px; padding:5px 14px 5px 5px; font-size:13px; line-height:1.2; }
+  .who .av { width:34px; height:34px; border-radius:999px; background:#fff; color:var(--b700); display:grid; place-items:center; font-weight:700; }
+  .who small { color:#bae6fd; }
+  .layout { display:grid; grid-template-columns:260px 1fr; min-height:calc(100vh - 64px); }
+  .side { background:linear-gradient(180deg,var(--n900),var(--n800)); color:#dbeafe; padding:14px 12px; display:flex; flex-direction:column; gap:4px; }
+  .side a { display:flex; align-items:center; gap:12px; padding:10px 14px; border-radius:12px; font-size:14.5px; }
+  .side a.on { background:var(--b600); color:#fff; font-weight:600; }
+  .side a .badge { margin-left:auto; background:#ef4444; color:#fff; font-size:12px; font-weight:700; border-radius:999px; min-width:22px; height:22px; display:grid; place-items:center; }
+  .side .foot { margin-top:auto; padding:14px; font-size:13px; font-style:italic; color:#93c5fd; border-top:1px solid rgba(255,255,255,.1); }
+
+  /* --- new home page --- */
+  main { padding:28px 32px 48px; }
+  .page { max-width:1240px; margin:0 auto; display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:24px; align-items:start; }
+  .col { display:flex; flex-direction:column; gap:20px; min-width:0; }
+
+  .greet { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+  .greet h1 { margin:0; font-size:26px; color:var(--n800); }
+  .greet p { margin:4px 0 0; color:var(--s500); font-size:14px; }
+  .greet p b { color:var(--s700); font-weight:600; }
+  .btn { display:inline-flex; align-items:center; gap:8px; border-radius:12px; padding:10px 18px; font-weight:600; font-size:14.5px; border:0; cursor:pointer; font-family:inherit; }
+  .btn.primary { background:var(--b600); color:#fff; box-shadow:0 4px 14px rgba(2,132,199,.25); }
+  .btn.primary:hover { background:var(--b700); }
+  .btn.ghost { background:#fff; color:var(--b700); border:1px solid var(--s200); }
+  .btn.sm { padding:7px 14px; font-size:13.5px; border-radius:10px; }
+
+  .card { background:#fff; border:1px solid rgba(226,232,240,.9); border-radius:20px; box-shadow:0 1px 3px rgba(15,23,42,.04); }
+  .card-h { display:flex; align-items:center; gap:10px; padding:16px 20px; border-bottom:1px solid var(--s100); }
+  .card-h h2 { margin:0; font-size:16px; color:var(--n800); }
+  .card-h .more { margin-left:auto; font-size:13.5px; color:var(--b600); font-weight:500; display:flex; align-items:center; gap:2px; }
+  .card-h .more svg { width:16px; height:16px; }
+  .count { background:var(--amber50); color:var(--amber700); border:1px solid var(--amber200); font-size:12.5px; font-weight:700; border-radius:999px; padding:1px 10px; }
+
+  /* tasks */
+  .tasks { border-left:4px solid #f59e0b; }
+  .task { display:grid; grid-template-columns:118px minmax(0,1fr) 150px auto; align-items:center; gap:16px; padding:14px 20px; border-bottom:1px solid var(--s100); }
+  .task:last-child { border-bottom:0; }
+  .task:hover { background:var(--s50); }
+  .rno { font-weight:700; color:var(--b700); }
+  .kind { font-size:12px; color:var(--s500); }
+  .org { font-weight:600; color:var(--s800); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sub { font-size:13px; color:var(--s500); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .when { font-size:13px; color:var(--s700); }
+  .wait { display:inline-block; margin-top:3px; font-size:12px; border-radius:999px; padding:0 8px; background:var(--s100); color:var(--s600); }
+  .wait.late { background:#fef3c7; color:var(--amber700); font-weight:600; }
+  .empty-ok { display:flex; align-items:center; gap:12px; padding:18px 20px; color:var(--leaf); font-weight:600; }
+
+  /* numbers */
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+  .stat { background:#fff; border:1px solid rgba(226,232,240,.9); border-radius:16px; padding:14px 16px; display:flex; gap:12px; align-items:center; }
+  .stat .ic { width:40px; height:40px; border-radius:12px; display:grid; place-items:center; }
+  .stat .v { font-size:26px; font-weight:700; color:var(--n800); line-height:1.1; }
+  .stat .l { font-size:13px; color:var(--s500); }
+  .t-blue .ic { background:var(--b50); color:var(--b700); }
+  .t-green .ic { background:#f0fdf4; color:var(--leaf); }
+  .t-amber .ic { background:var(--amber50); color:var(--amber600); }
+  .t-violet .ic { background:#f5f3ff; color:#6d28d9; }
+
+  /* recent */
+  .row { display:grid; grid-template-columns:118px minmax(0,1fr) 150px 18px; gap:16px; align-items:center; padding:12px 20px; border-bottom:1px solid var(--s100); }
+  .row:last-child { border-bottom:0; }
+  .row:hover { background:var(--s50); }
+  .st { display:inline-block; margin-top:3px; font-size:11.5px; font-weight:600; border-radius:999px; padding:0 8px; }
+  .st.wait-s { background:#fef3c7; color:var(--amber700); }
+  .st.ok { background:#dcfce7; color:var(--leaf); }
+  .st.in { background:var(--b100); color:var(--b700); }
+  .st.done { background:var(--s100); color:var(--s600); }
+  .chev { color:var(--s300); }
+
+  /* steps (compact) */
+  .steps { display:flex; gap:6px; padding:14px 20px 18px; flex-wrap:wrap; }
+  .step { flex:1; min-width:130px; display:flex; align-items:center; gap:10px; font-size:13px; color:var(--s700); }
+  .step .n { width:26px; height:26px; border-radius:999px; background:var(--b50); color:var(--b700); border:1px solid var(--b200); display:grid; place-items:center; font-weight:700; font-size:12.5px; flex-shrink:0; }
+  .step.me .n { background:var(--b600); color:#fff; border-color:var(--b600); }
+  .step.me { font-weight:600; color:var(--n800); }
+  .step .arr { margin-left:auto; color:var(--s300); }
+
+  /* aside */
+  .today { padding:16px 20px 20px; display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .today div { border-radius:14px; padding:12px; text-align:center; }
+  .today b { display:block; font-size:30px; line-height:1.1; }
+  .today span { font-size:12.5px; color:var(--s600); }
+  .news { list-style:none; margin:0; padding:8px 10px 12px; }
+  .news li { display:flex; gap:10px; padding:10px; border-radius:12px; cursor:pointer; }
+  .news li:hover { background:var(--s50); }
+  .news li svg { color:#dc2626; margin-top:2px; }
+  .news .t { font-size:14px; font-weight:500; color:var(--s800); }
+  .news .d { font-size:12px; color:var(--s400); }
+  .links { padding:8px 10px 12px; }
+  .links a { display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:10px; font-size:14px; color:var(--s700); }
+  .links a:hover { background:var(--s50); }
+  .links a svg { color:var(--b600); width:18px; height:18px; }
+
+  /* mockup switcher (not part of the design) */
+  .demo { position:fixed; right:18px; bottom:18px; z-index:10; background:#0f172a; color:#fff; border-radius:16px; padding:10px 12px; box-shadow:0 10px 30px rgba(0,0,0,.25); font-size:13px; }
+  .demo b { display:block; margin:0 2px 6px; font-size:12px; color:#94a3b8; font-weight:500; }
+  .demo button { font-family:inherit; font-size:13px; border:0; border-radius:9px; padding:5px 11px; margin:0 2px; cursor:pointer; background:#1e293b; color:#cbd5e1; }
+  .demo button.on { background:var(--b500); color:#fff; font-weight:600; }
+
+  body.r-safety [data-role]:not([data-role~="safety"]), body.r-hr [data-role]:not([data-role~="hr"]), body.r-req [data-role]:not([data-role~="req"]) { display:none !important; }
+
+  @media (max-width: 1180px) { .page { grid-template-columns:1fr; } .stats { grid-template-columns:repeat(2,1fr); } }
+  @media (max-width: 900px) { .layout { grid-template-columns:1fr; } .side, .top .title { display:none; } main { padding:18px 14px 90px; }
+    .task, .row { grid-template-columns:1fr auto; } .task > :nth-child(3), .row > :nth-child(3) { display:none; } .chev { display:none; } }
+</style>
+</head>
+<body class="r-safety">
+
+<svg style="display:none">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="10" cy="8" r="4"/><path d="M3 21a7 7 0 0 1 11-5.7M17 17m-3 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0M21.5 21.5l-2.3-2.3"/></symbol>
+  <symbol id="i-cap" viewBox="0 0 24 24"><path d="M22 10 12 5 2 10l10 5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></symbol>
+  <symbol id="i-mega" viewBox="0 0 24 24"><path d="M3 11v2a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1zM17 9a4 4 0 0 1 0 6"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="logo"><span class="mark">KI</span> บริษัท น้ำตาลสุรินทร์ จำกัด</div>
+  <div class="title"><b>ระบบขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ในเขตโรงงาน</b><small>ปลอดภัย เป็นระบบ สนับสนุนการทำงาน ร่วมสร้างสภาพแวดล้อมที่ดี</small></div>
+  <svg><use href="#i-bell"/></svg>
+  <div class="who"><span class="av" id="av">อ</span><div><b id="whoName">นายอนุวัตร กระจายศิลป์</b><br/><small id="whoRole">จป. (ผู้ประเมินความเสี่ยง)</small></div></div>
+</header>
+
+<div class="layout">
+  <nav class="side">
+    <a class="on" href="#"><svg><use href="#i-home"/></svg> หน้าหลัก</a>
+    <a href="#"><svg><use href="#i-list"/></svg> รายการคำขอ</a>
+    <a href="#" data-role="safety"><svg><use href="#i-shield"/></svg> ประเมินความเสี่ยง <span class="badge">2</span></a>
+    <a href="#" data-role="req"><svg><use href="#i-plus"/></svg> ขออนุญาตเข้าพื้นที่</a>
+    <a href="#" data-role="hr"><svg><use href="#i-check"/></svg> อนุมัติ (HR) <span class="badge">1</span></a>
+    <a href="#"><svg><use href="#i-doc"/></svg> เอกสาร/แบบฟอร์ม</a>
+    <a href="#" data-role="safety hr"><svg><use href="#i-user"/></svg> ค้นหาบุคคล</a>
+    <a href="#" data-role="safety"><svg><use href="#i-cap"/></svg> ชุดอบรมความปลอดภัย</a>
+    <div class="foot">“ความปลอดภัย เริ่มต้นจากเรา”</div>
+  </nav>
+
+  <main>
+    <div class="page">
+      <div class="col">
+
+        <!-- 1. greeting: one line, one button -->
+        <div class="greet">
+          <div>
+            <h1>สวัสดีตอนบ่าย, <span id="first">นายอนุวัตร</span></h1>
+            <p>วันเสาร์ที่ 5 ธันวาคม 2569 · <b id="roleLine">มีคำขอรอคุณประเมิน 2 รายการ</b></p>
+          </div>
+          <a class="btn primary" href="#" data-role="safety"><svg><use href="#i-shield"/></svg> ประเมินความเสี่ยง</a>
+          <a class="btn primary" href="#" data-role="req"><svg><use href="#i-plus"/></svg> ขออนุญาตเข้าพื้นที่</a>
+          <a class="btn primary" href="#" data-role="hr"><svg><use href="#i-check"/></svg> พิจารณาคำขอ</a>
+        </div>
+
+        <!-- 2. what is waiting for me: the real requests, not a count -->
+        <section class="card tasks">
+          <div class="card-h">
+            <svg style="color:#d97706"><use href="#i-inbox"/></svg>
+            <h2 data-role="safety">รอคุณประเมินความเสี่ยง</h2>
+            <h2 data-role="hr">รอ HR พิจารณา</h2>
+            <h2 data-role="req">คำขอของฉันที่ต้องทำต่อ</h2>
+            <span class="count" data-role="safety">2</span><span class="count" data-role="hr">1</span><span class="count" data-role="req">1</span>
+            <a class="more" href="#">ดูทั้งหมด <svg><use href="#i-chev"/></svg></a>
+          </div>
+          <div data-role="safety">
+            <a class="task" href="#">
+              <div><div class="rno">2569/0012</div><div class="kind">ผู้รับเหมา · 4 คน</div></div>
+              <div style="min-width:0"><div class="org">บริษัท ทดสอบ เอ็นจิเนียริ่ง จำกัด</div><div class="sub">ซ่อมบำรุงระบบไฟฟ้าโรงงาน · ผู้พาเข้า: นายสมศักดิ์ ใจดี</div></div>
+              <div><div class="when">เข้า 8 ธ.ค. 2569</div><span class="wait late">ส่งมา 3 วันแล้ว</span></div>
+              <span class="btn ghost sm">ประเมิน <svg style="width:16px;height:16px"><use href="#i-chev"/></svg></span>
+            </a>
+            <a class="task" href="#">
+              <div><div class="rno">2569/0016</div><div class="kind">ผู้รับเหมา · 2 คน</div></div>
+              <div style="min-width:0"><div class="org">หจก. ช่างดี การโยธา</div><div class="sub">เทพื้นคอนกรีตลานจอดรถ · ผู้พาเข้า: นางสาวพิมพ์ใจ รักงาน</div></div>
+              <div><div class="when">เข้า 9 ธ.ค. 2569</div><span class="wait">ส่งมาวันนี้</span></div>
+              <span class="btn ghost sm">ประเมิน <svg style="width:16px;height:16px"><use href="#i-chev"/></svg></span>
+            </a>
+          </div>
+          <div data-role="hr">
+            <a class="task" href="#">
+              <div><div class="rno">2569/0011</div><div class="kind">ผู้ตรวจสอบ · 2 คน</div></div>
+              <div style="min-width:0"><div class="org">บริษัท ออดิท พาร์ทเนอร์ จำกัด</div><div class="sub">ตรวจสอบบัญชีประจำปี · จป. ประเมิน: ผ่าน (ความเสี่ยงต่ำ)</div></div>
+              <div><div class="when">เข้า 10 ธ.ค. 2569</div><span class="wait">รอ 1 วัน</span></div>
+              <span class="btn ghost sm">พิจารณา <svg style="width:16px;height:16px"><use href="#i-chev"/></svg></span>
+            </a>
+          </div>
+          <div data-role="req">
+            <a class="task" href="#">
+              <div><div class="rno">2569/0015</div><div class="kind">ร่าง</div></div>
+              <div style="min-width:0"><div class="org">บริษัท ซ่อมเร็ว จำกัด</div><div class="sub">ยังไม่ได้ส่ง · ผู้เข้าพื้นที่ 2 คน ยังไม่ผ่านอบรม 1 คน</div></div>
+              <div><div class="when">เข้า 12 ธ.ค. 2569</div><span class="wait">บันทึกไว้ 2 วัน</span></div>
+              <span class="btn ghost sm">ทำต่อ <svg style="width:16px;height:16px"><use href="#i-chev"/></svg></span>
+            </a>
+          </div>
+        </section>
+
+        <!-- 3. numbers that matter to this role -->
+        <div class="stats" data-role="safety">
+          <div class="stat t-amber"><span class="ic"><svg><use href="#i-clock"/></svg></span><div><div class="v">2</div><div class="l">รอประเมิน</div></div></div>
+          <div class="stat t-green"><span class="ic"><svg><use href="#i-check"/></svg></span><div><div class="v">5</div><div class="l">ประเมินแล้วเดือนนี้</div></div></div>
+          <div class="stat t-blue"><span class="ic"><svg><use href="#i-users"/></svg></span><div><div class="v">3</div><div class="l">เข้าพื้นที่วันนี้</div></div></div>
+          <div class="stat t-violet"><span class="ic"><svg><use href="#i-cap"/></svg></span><div><div class="v">6</div><div class="l">อบรมผ่านเดือนนี้</div></div></div>
+        </div>
+        <div class="stats" data-role="hr">
+          <div class="stat t-amber"><span class="ic"><svg><use href="#i-clock"/></svg></span><div><div class="v">1</div><div class="l">รอ HR พิจารณา</div></div></div>
+          <div class="stat t-blue"><span class="ic"><svg><use href="#i-list"/></svg></span><div><div class="v">6</div><div class="l">กำลังดำเนินการทั้งหมด</div></div></div>
+          <div class="stat t-green"><span class="ic"><svg><use href="#i-check"/></svg></span><div><div class="v">4</div><div class="l">อนุมัติเดือนนี้</div></div></div>
+          <div class="stat t-violet"><span class="ic"><svg><use href="#i-users"/></svg></span><div><div class="v">2</div><div class="l">อยู่ในพื้นที่ตอนนี้</div></div></div>
+        </div>
+        <div class="stats" data-role="req">
+          <div class="stat t-blue"><span class="ic"><svg><use href="#i-doc"/></svg></span><div><div class="v">3</div><div class="l">คำขอของฉันเดือนนี้</div></div></div>
+          <div class="stat t-amber"><span class="ic"><svg><use href="#i-clock"/></svg></span><div><div class="v">1</div><div class="l">รออนุมัติ</div></div></div>
+          <div class="stat t-green"><span class="ic"><svg><use href="#i-check"/></svg></span><div><div class="v">1</div><div class="l">อนุมัติแล้ว รอเข้า</div></div></div>
+          <div class="stat t-violet"><span class="ic"><svg><use href="#i-users"/></svg></span><div><div class="v">0</div><div class="l">แขกของฉันในพื้นที่</div></div></div>
+        </div>
+
+        <!-- 4. recent requests -->
+        <section class="card">
+          <div class="card-h"><svg style="color:var(--b600)"><use href="#i-doc"/></svg><h2>คำขอล่าสุด</h2><a class="more" href="#">ดูทั้งหมด <svg><use href="#i-chev"/></svg></a></div>
+          <a class="row" href="#"><div><div class="rno">2569/0017</div><span class="st done">เสร็จสิ้น</span></div><div style="min-width:0"><div class="org">บริษัท ตัวอย่าง ซัพพลาย จำกัด</div><div class="sub">ติดตั้งเครื่องจักรสายพานลำเลียง</div></div><div class="when">5 ธ.ค. 2569</div><svg class="chev"><use href="#i-chev"/></svg></a>
+          <a class="row" href="#"><div><div class="rno">2569/0016</div><span class="st wait-s">รอ จป. ประเมิน</span></div><div style="min-width:0"><div class="org">หจก. ช่างดี การโยธา</div><div class="sub">เทพื้นคอนกรีตลานจอดรถ</div></div><div class="when">9 ธ.ค. 2569</div><svg class="chev"><use href="#i-chev"/></svg></a>
+          <a class="row" href="#"><div><div class="rno">2569/0014</div><span class="st in">อยู่ในพื้นที่</span></div><div style="min-width:0"><div class="org">บริษัท ออดิท พาร์ทเนอร์ จำกัด</div><div class="sub">ตรวจสอบบัญชีประจำปี</div></div><div class="when">1–2 ธ.ค. 2569</div><svg class="chev"><use href="#i-chev"/></svg></a>
+          <a class="row" href="#"><div><div class="rno">2569/0012</div><span class="st wait-s">รอ จป. ประเมิน</span></div><div style="min-width:0"><div class="org">บริษัท ทดสอบ เอ็นจิเนียริ่ง จำกัด</div><div class="sub">ซ่อมบำรุงระบบไฟฟ้าโรงงาน</div></div><div class="when">8 ธ.ค. 2569</div><svg class="chev"><use href="#i-chev"/></svg></a>
+        </section>
+
+        <!-- 5. process: one compact line, the viewer's own step highlighted -->
+        <section class="card">
+          <div class="card-h"><h2 style="font-size:14.5px">ขั้นตอนการขออนุญาต (SD-50000-100)</h2></div>
+          <div class="steps">
+            <div class="step" id="s1"><span class="n">1</span> พนักงานยื่นคำขอ <svg class="arr"><use href="#i-chev"/></svg></div>
+            <div class="step" id="s2"><span class="n">2</span> จป. ประเมินความเสี่ยง <svg class="arr"><use href="#i-chev"/></svg></div>
+            <div class="step" id="s3"><span class="n">3</span> ผู้จัดการฝ่าย HR <svg class="arr"><use href="#i-chev"/></svg></div>
+            <div class="step"><span class="n">4</span> ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่ <svg class="arr"><use href="#i-chev"/></svg></div>
+            <div class="step"><span class="n">5</span> รปภ. ตรวจเข้า-ออก</div>
+          </div>
+        </section>
+      </div>
+
+      <!-- aside: things to glance at -->
+      <aside class="col">
+        <section class="card">
+          <div class="card-h"><svg style="color:var(--b600)"><use href="#i-users"/></svg><h2>วันนี้ในโรงงาน</h2></div>
+          <div class="today">
+            <div style="background:var(--b50)"><b style="color:var(--b700)">2</b><span>อยู่ในพื้นที่ตอนนี้</span></div>
+            <div style="background:#f0fdf4"><b style="color:var(--leaf)">3</b><span>ได้รับอนุญาตวันนี้</span></div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-h"><svg style="color:var(--b600)"><use href="#i-mega"/></svg><h2>ข่าวสาร / ประกาศ</h2><a class="more" href="#">ทั้งหมด <svg><use href="#i-chev"/></svg></a></div>
+          <ul class="news">
+            <li><svg><use href="#i-mega"/></svg><div><div class="t">อย่าลืมไปตรวจสุขภาพ ได้ฟรี</div><div class="d">4 ธ.ค. 2569</div></div></li>
+          </ul>
+        </section>
+        <section class="card">
+          <div class="card-h"><h2 style="font-size:14.5px">ลิงก์ที่ใช้บ่อย</h2></div>
+          <div class="links">
+            <a href="#"><svg><use href="#i-doc"/></svg> แบบฟอร์ม FM-51110-60</a>
+            <a href="#"><svg><use href="#i-doc"/></svg> ระเบียบ SD-50000-100</a>
+            <a href="#" data-role="safety"><svg><use href="#i-cap"/></svg> ชุดอบรมความปลอดภัย</a>
+            <a href="#" data-role="safety hr"><svg><use href="#i-user"/></svg> ค้นหาบุคคล</a>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </main>
+</div>
+
+<div class="demo">
+  <b>ตัวอย่างเท่านั้น — ดูหน้าในมุมของ</b>
+  <button data-r="safety" class="on">จป.</button><button data-r="hr">HR</button><button data-r="req">พนักงาน</button>
+</div>
+
+<script>
+  const ROLES = {
+    safety: { cls: 'r-safety', name: 'นายอนุวัตร กระจายศิลป์', first: 'นายอนุวัตร', role: 'จป. (ผู้ประเมินความเสี่ยง)', line: 'มีคำขอรอคุณประเมิน 2 รายการ', step: 's2' },
+    hr: { cls: 'r-hr', name: 'นางสาวมาลัย ดูแลคน', first: 'นางสาวมาลัย', role: 'ผู้จัดการฝ่าย HR', line: 'มีคำขอรอคุณพิจารณา 1 รายการ', step: 's3' },
+    req: { cls: 'r-req', name: 'นายสมศักดิ์ ใจดี', first: 'นายสมศักดิ์', role: 'พนักงาน', line: 'มีร่างคำขอที่ยังไม่ได้ส่ง 1 รายการ', step: 's1' },
+  };
+  function show(k) {
+    const r = ROLES[k];
+    document.body.className = r.cls;
+    whoName.textContent = r.name; whoRole.textContent = r.role; first.textContent = r.first; roleLine.textContent = r.line; av.textContent = r.first.replace(/^(นาย|นางสาว|นาง)/, '')[0];
+    document.querySelectorAll('.step').forEach((s) => s.classList.toggle('me', s.id === r.step));
+    document.querySelectorAll('.demo button').forEach((b) => b.classList.toggle('on', b.dataset.r === k));
+  }
+  document.querySelectorAll('.demo button').forEach((b) => b.onclick = () => show(b.dataset.r));
+  show('safety');
+</script>
+</body>
+</html>

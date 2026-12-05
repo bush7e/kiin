@@ -203,4 +203,4 @@ Plan and the customer's 5 Google Forms: see memory `safety-training-plan.md`. On
   Quizzes (re-checked against the forms 5 ธ.ค. 2569, typos fixed): "พัสดุ / น้ำมัน-สารเคมี (6 ข้อ)" → sets พัสดุ + น้ำมัน; "น้ำตาล / โมลาส / ไม้สับ (6 ข้อ)"
   → its set (same as the first except Q6 "เหตุการณ์ไฟไหม้" vs "เหตุการณ์ผิดปกติ"); "VISITOR (2 ข้อ)" — the form's free-text question is left out
   (the runner has no free-text type; awaiting จป.'s decision). พัสดุ clip: youtube uAQsn181oDo.
-- Test requests 2569/0015 (draft) and 2569/0016 were created by the submit-gate API test — delete before go-live, with the mockup `web/public/mockups/training.html`.
+- Test requests 2569/0015 (draft) and 2569/0016 were created by the submit-gate API test — delete before go-live, with the mockups in `web/public/mockups/` (training.html and the 3 home-page samples home.html, home-classic.html, home-news.html).
