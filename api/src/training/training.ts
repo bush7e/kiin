@@ -19,6 +19,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request as ExpressRequest, Response } from 'express';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { diskStorage } from 'multer';
 import { Prisma, TrainingAttempt, TrainingSet, TrainingView } from '@prisma/client';
@@ -54,6 +55,22 @@ const LINK_MAX_WRONG_PER_LINK = 10;
 const LINK_LOCK_MS = 15 * 60 * 1000;
 /** The link works only before the request is sent (and again while it is returned for editing). */
 const LINK_OPEN_STATUSES = ['DRAFT', 'RETURNED'];
+
+/**
+ * Public address for links and QR codes: PUBLIC_URL (set by IT for the real site), else the temporary Cloudflare tunnel's
+ * address written to api/.public-url by web/scripts/public-tunnel.mjs, else null (= the employee's browser address).
+ */
+function publicUrl() {
+  let url = process.env.PUBLIC_URL?.trim();
+  if (!url) {
+    try {
+      url = readFileSync(path.resolve(process.cwd(), '.public-url'), 'utf8').trim();
+    } catch {
+      /* no tunnel running */
+    }
+  }
+  return url && /^https?:\/\/[\w.-]+(:\d+)?\/?$/.test(url) ? url.replace(/\/+$/, '') : null;
+}
 
 /** Quiz pictures: stored as <uuid>.<ext> in UPLOAD_DIR; only names of this shape are ever served. */
 const IMAGE_NAME = /^[0-9a-f-]{36}.(png|jpe?g|webp|gif)$/;
@@ -304,7 +321,7 @@ export class TrainingService {
       open: !closed,
       closedReason: closed,
       /** Address the visitors use (set PUBLIC_URL in api/.env when IT puts the site online); null = the browser's own address. */
-      baseUrl: process.env.PUBLIC_URL?.replace(/\/+$/, '') || null,
+      baseUrl: publicUrl(),
     };
   }
 
@@ -753,8 +770,11 @@ export class TrainingLinkController {
 
   /** The visitor's address: requests come through the web server's proxy, which appends the real one last to X-Forwarded-For. */
   private ip(r: ExpressRequest) {
-    const fwd = String(r.headers['x-forwarded-for'] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
-    return (fwd.at(-1) ?? r.ip ?? r.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+    // From outside the chain is Cloudflare → local filter → web proxy, each appending to X-Forwarded-For:
+    // the right-most entry that is not this machine is the visitor's real address (they cannot fake what is appended after them).
+    const hops = String(r.headers['x-forwarded-for'] ?? '').split(',').map((x) => x.trim().replace(/^::ffff:/, '')).filter(Boolean);
+    const outside = [...hops].reverse().find((h) => !/^(127\.|::1$)/.test(h));
+    return outside ?? (r.ip ?? r.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
   }
 
   private log(requestId: number, action: string, data: Prisma.InputJsonValue, ip: string) {

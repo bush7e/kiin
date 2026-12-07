@@ -195,6 +195,15 @@ Plan and the customer's 5 Google Forms: see memory `safety-training-plan.md`. On
   never which channel (link / employee's device)**; the request page hides "บนเครื่องของ…" for link sittings. Section 4 re-checks every 10 s while a link is out.
   **Go-live: IT publishes the site with HTTPS and sets `PUBLIC_URL` in `api/.env`** (the link/QR use it; otherwise the browser's own address, which on the LAN
   only works on the factory Wi-Fi — the dialog says so). Minimum to expose: `/t/*`, `/api/training/link/*`, `/api/training/images/*` and the Next.js assets (`/_next/*`, `/logo.png`).
+  **Stop-gap until IT does that (user's go-ahead 7 ธ.ค. 2569): Cloudflare quick tunnel** — free, no account. Run `node scripts/public-tunnel.mjs` in `web/`
+  (or preview_start "tunnel"; db + api + web must be running). It starts a filter on 127.0.0.1:3100 that forwards ONLY the paths above to :3000
+  (everything else — login, requests, settings, rest of the API — answers a Thai 404; encoded `%2e/%2f/%5c` and backslashes are refused), then
+  `cloudflared tunnel --url http://localhost:3100` (exe at `C:\Users\ASUS\cloudflared\cloudflared.exe`, or `CLOUDFLARED=<path>`). The
+  `https://<random>.trycloudflare.com` address is written to `api/.public-url` (gitignored), which `publicUrl()` in training.ts reads on every call
+  when `PUBLIC_URL` is not set — so links/QR switch to it without an API restart; Ctrl+C deletes the file. **The address changes on every start →
+  links sent earlier die; employees must reopen the dialog and resend.** This PC must stay on. Staff keep using :3000 as before. `allowedDevOrigins`
+  includes `*.trycloudflare.com`. Behind the tunnel the client IP for the wrong-ID lock is the right-most non-loopback `X-Forwarded-For` hop (`ip()`).
+  When IT goes live: set `PUBLIC_URL` and stop using the tunnel (the script is not needed in production).
 - API `api/src/training/training.ts` (controller `training`); UI `web/components/training.tsx`, จป. page `web/app/(main)/training/page.tsx` (menu for SAFETY).
 - Tables: `training_quizzes/questions` (quizzes are shared between sets), `training_sets` (`isActive`, `validDays` 365), `training_views` (rules read /
   clip ended, valid 12 h, required before an attempt), `training_attempts` (`expiresAt`; a pass also writes a `PersonRecord` TRAINING → shows in ค้นหาบุคคล).

@@ -3,3 +3,6 @@ node_modules
 
 # local HTTPS test certificate
 web/.certs/
+
+# address of the temporary public tunnel (web/scripts/public-tunnel.mjs)
+api/.public-url

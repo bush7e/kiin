@@ -4,20 +4,43 @@
     {
       "name": "db",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "db", "--prefix", "api"],
+      "runtimeArgs": [
+        "run",
+        "db",
+        "--prefix",
+        "api"
+      ],
       "port": 5433
     },
     {
       "name": "api",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "--prefix", "api"],
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--prefix",
+        "api"
+      ],
       "port": 4000
     },
     {
       "name": "web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "--prefix", "web"],
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--prefix",
+        "web"
+      ],
       "port": 3000
+    },
+    {
+      "name": "tunnel",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "web/scripts/public-tunnel.mjs"
+      ],
+      "port": 3100
     }
   ]
 }
