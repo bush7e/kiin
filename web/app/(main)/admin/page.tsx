@@ -1,53 +1,145 @@
 'use client';
 
-import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import {
+  AlertTriangle, BadgeCheck, Building2, Check, ChevronRight, FileText, Gauge, HardHat, ListChecks, MapPin, Megaphone,
+  Network, Plus, Search, Settings, Shield, Tag, Trash2, UserPlus, Users, X,
+} from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Button, Card, cx, Empty, Field, Modal, PageHeader, Spinner, Table } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtDate, fmtDateTime, RISK_LABEL, ROLE_LABEL } from '@/lib/format';
 import type { Division, RiskLevel, RoleCode } from '@/lib/types';
 
+// ---------- tabs ----------
+
 const TABS = [
-  ['users', 'ผู้ใช้งานและสิทธิ์'],
-  ['departments', 'หน่วยงาน'],
-  ['visitor-types', 'ประเภทบุคคลภายนอก'],
-  ['areas', 'พื้นที่'],
-  ['measures', 'มาตรการควบคุม'],
-  ['risk-criteria', 'หัวข้อประเมินความเสี่ยง'],
-  ['rules', 'หัวหน้าฝ่าย (สายอนุมัติ)'],
-  ['news', 'ข่าวสาร'],
+  { key: 'users', label: 'ผู้ใช้งานและสิทธิ์', icon: Users, group: 'ผู้ใช้และการอนุมัติ' },
+  { key: 'rules', label: 'หัวหน้าฝ่าย (สายอนุมัติ)', icon: Network, group: 'ผู้ใช้และการอนุมัติ' },
+  { key: 'departments', label: 'หน่วยงาน', icon: Building2, group: 'ตัวเลือกในแบบฟอร์ม' },
+  { key: 'visitor-types', label: 'ประเภทบุคคลภายนอก', icon: Tag, group: 'ตัวเลือกในแบบฟอร์ม' },
+  { key: 'areas', label: 'พื้นที่', icon: MapPin, group: 'ตัวเลือกในแบบฟอร์ม' },
+  { key: 'measures', label: 'มาตรการควบคุม', icon: ListChecks, group: 'ตัวเลือกในแบบฟอร์ม' },
+  { key: 'risk-criteria', label: 'หัวข้อประเมินความเสี่ยง', icon: Gauge, group: 'ตัวเลือกในแบบฟอร์ม' },
+  { key: 'news', label: 'ข่าวสาร', icon: Megaphone, group: 'ประกาศ' },
 ] as const;
-type Tab = (typeof TABS)[number][0];
+type Tab = (typeof TABS)[number]['key'];
+const isTab = (k: string): k is Tab => TABS.some((t) => t.key === k);
 
 export default function AdminPage() {
-  const [tab, setTab] = useState<Tab>('users');
+  const [tab, setTabState] = useState<Tab>('users');
+  // Remember the open tab in the address (#areas) so a reload or the back button keeps it.
+  useEffect(() => {
+    const h = window.location.hash.slice(1);
+    if (isTab(h)) setTabState(h);
+  }, []);
+  const setTab = (k: Tab) => {
+    setTabState(k);
+    window.history.replaceState(null, '', `#${k}`);
+  };
+  const groups = [...new Set(TABS.map((t) => t.group))];
+
   return (
     <>
       <PageHeader title="ตั้งค่าระบบ" subtitle="จัดการผู้ใช้งาน สิทธิ์ ข้อมูลพื้นฐาน สายการอนุมัติ และข่าวสาร" />
-      <div className="mb-4 flex flex-wrap gap-1 rounded-lg bg-white p-1 text-sm shadow-sm ring-1 ring-slate-200">
-        {TABS.map(([k, label]) => (
-          <button key={k} onClick={() => setTab(k)}
-            className={cx('rounded-md px-3 py-1.5 font-medium', tab === k ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-100')}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <nav className="mb-4 overflow-x-auto rounded-2xl bg-white p-2 shadow-sm ring-1 ring-slate-200">
+        <div className="flex min-w-max items-stretch gap-3">
+          {groups.map((g, gi) => (
+            <div key={g} className={cx('flex flex-col gap-1', gi > 0 && 'border-l border-slate-200 pl-3')}>
+              <span className="px-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{g}</span>
+              <div className="flex gap-1">
+                {TABS.filter((t) => t.group === g).map(({ key, label, icon: Icon }) => (
+                  <button key={key} onClick={() => setTab(key)}
+                    className={cx('flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium transition',
+                      tab === key ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100')}>
+                    <Icon className="h-4 w-4" /> {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </nav>
       {tab === 'users' && <UsersTab />}
-      {tab === 'departments' && <MasterTab entity="departments" extra={['code']} />}
-      {tab === 'visitor-types' && <MasterTab entity="visitor-types" extra={['sortOrder', 'requiresOtherText']} />}
-      {tab === 'areas' && <MasterTab entity="areas" extra={['defaultRiskLevel']} />}
-      {tab === 'measures' && <MasterTab entity="measures" extra={[]} />}
-      {tab === 'risk-criteria' && (
-        <MasterTab
-          entity="risk-criteria"
-          extra={['sortOrder']}
-          note="หัวข้อที่ จป. ต้องให้ระดับความเสี่ยงในหน้าประเมินความเสี่ยง เรียงตามลำดับ — ใช้ “ปิดใช้งาน” แทนการลบ คำขอที่ประเมินไปแล้วจะยังแสดงชื่อหัวข้อเดิม"
-        />
+      {tab === 'rules' && <><HeadsTab /><WorkflowSwitch /></>}
+      {tab === 'departments' && (
+        <MasterTab entity="departments" extra={['code']} noun="หน่วยงาน"
+          intro="รายชื่อหน่วยงานในระบบ — ฝ่ายที่มีรหัสขึ้นต้นด้วย HRM- มาจาก CyberHRM อัตโนมัติ (ใช้เป็นตัวเลือก “ฝ่ายที่บุคคลภายนอกจะไปทำงาน”)" />
       )}
-      {tab === 'rules' && <><WorkflowSwitch /><RulesTab /></>}
+      {tab === 'visitor-types' && (
+        <MasterTab entity="visitor-types" extra={['sortOrder', 'requiresOtherText']} noun="ประเภท"
+          intro="ตัวเลือก “ประเภทบุคคลภายนอก” ในแบบฟอร์มคำขอ เรียงตามลำดับ" />
+      )}
+      {tab === 'areas' && (
+        <MasterTab entity="areas" extra={['defaultRiskLevel']} noun="พื้นที่"
+          intro="พื้นที่ที่ผู้ขอเลือกได้ในแบบฟอร์ม และแสดงให้ รปภ. เห็นตอนสแกน — ระดับความเสี่ยงตั้งต้นใช้แนะนำระดับในการประเมิน" />
+      )}
+      {tab === 'measures' && (
+        <MasterTab entity="measures" extra={[]} noun="มาตรการ"
+          intro="มาตรการควบคุมที่เลือกได้ตอนประเมินความเสี่ยง และแสดงให้ รปภ. แจ้งผู้เข้าพื้นที่" />
+      )}
+      {tab === 'risk-criteria' && (
+        <MasterTab entity="risk-criteria" extra={['sortOrder']} noun="หัวข้อ"
+          intro="หัวข้อที่ จป. ต้องให้ระดับความเสี่ยงในหน้าประเมินความเสี่ยง เรียงตามลำดับ — ใช้ “ปิดใช้งาน” แทนการลบ คำขอที่ประเมินไปแล้วจะยังแสดงชื่อหัวข้อเดิม" />
+      )}
       {tab === 'news' && <NewsTab />}
     </>
+  );
+}
+
+// ---------- small shared pieces ----------
+
+function Intro({ children }: { children: ReactNode }) {
+  return <p className="mb-4 rounded-xl bg-slate-50 px-4 py-2.5 text-sm text-slate-600 ring-1 ring-slate-200/70">{children}</p>;
+}
+
+function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <div className="relative min-w-0 flex-1 sm:max-w-xs">
+      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+      <input className="input pl-9" placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+      {value && (
+        <button type="button" onClick={() => onChange('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:bg-slate-100" aria-label="ล้าง">
+          <X className="h-3.5 w-3.5" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Big on/off switch with a sentence explaining each state. */
+function Toggle({ on, onChange, label, onText, offText }: { on: boolean; onChange: (v: boolean) => void; label: string; onText: string; offText: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)}
+      className={cx('flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition', on ? 'border-green-200 bg-green-50/60' : 'border-slate-200 bg-slate-50')}>
+      <span className={cx('relative h-6 w-11 shrink-0 rounded-full transition', on ? 'bg-leaf-600' : 'bg-slate-300')}>
+        <span className={cx('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all', on ? 'left-[22px]' : 'left-0.5')} />
+      </span>
+      <span>
+        <span className="block text-sm font-semibold text-slate-800">{label}: {on ? 'เปิด' : 'ปิด'}</span>
+        <span className="block text-xs text-slate-500">{on ? onText : offText}</span>
+      </span>
+    </button>
+  );
+}
+
+function ActivePill({ on, onText = 'ใช้งาน', offText = 'ปิดใช้งาน' }: { on: boolean; onText?: string; offText?: string }) {
+  return (
+    <span className={cx('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset',
+      on ? 'bg-green-50 text-green-700 ring-green-200' : 'bg-slate-100 text-slate-500 ring-slate-200')}>
+      <span className={cx('h-1.5 w-1.5 rounded-full', on ? 'bg-green-500' : 'bg-slate-400')} />
+      {on ? onText : offText}
+    </span>
+  );
+}
+
+function FormFooter({ onCancel, left }: { onCancel: () => void; left?: ReactNode }) {
+  return (
+    <div className="sticky bottom-0 -mx-4 -mb-4 flex items-center justify-end gap-2 border-t border-slate-100 bg-white px-4 py-3 sm:-mx-5 sm:-mb-5 sm:px-5">
+      {left && <div className="mr-auto">{left}</div>}
+      <Button type="button" variant="outline" onClick={onCancel}>ยกเลิก</Button>
+      <Button type="submit"><Check className="h-4 w-4" /> บันทึก</Button>
+    </div>
   );
 }
 
@@ -64,11 +156,23 @@ interface MasterRow {
   defaultRiskLevel?: RiskLevel;
 }
 const EXTRA_LABEL: Record<Extra, string> = { code: 'รหัส', sortOrder: 'ลำดับ', requiresOtherText: 'ต้องระบุเพิ่ม', defaultRiskLevel: 'ความเสี่ยงตั้งต้น' };
+const RISK_PILL: Record<RiskLevel, string> = {
+  LOW: 'bg-green-50 text-green-700 ring-green-200',
+  MEDIUM: 'bg-amber-50 text-amber-700 ring-amber-200',
+  HIGH: 'bg-red-50 text-red-700 ring-red-200',
+};
 
-function MasterTab({ entity, extra, note }: { entity: string; extra: Extra[]; note?: string }) {
+function MasterTab({ entity, extra, intro, noun }: { entity: string; extra: Extra[]; intro: string; noun: string }) {
   const { data, reload } = useApi<MasterRow[]>(`/admin/master/${entity}`);
   const [editing, setEditing] = useState<Partial<MasterRow> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+
+  const rows = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return (data ?? []).filter((r) => !s || r.name.toLowerCase().includes(s) || (r.code ?? '').toLowerCase().includes(s));
+  }, [data, q]);
+  const activeCount = data?.filter((r) => r.isActive).length ?? 0;
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -91,45 +195,68 @@ function MasterTab({ entity, extra, note }: { entity: string; extra: Extra[]; no
     }
   }
 
-  const show = (row: MasterRow, k: Extra) =>
-    k === 'requiresOtherText' ? (row[k] ? 'ใช่' : '-') : k === 'defaultRiskLevel' ? RISK_LABEL[row[k] ?? 'LOW'] : String(row[k] ?? '-');
+  const show = (row: MasterRow, k: Extra): ReactNode => {
+    if (k === 'requiresOtherText') return row[k] ? <span className="text-brand-700">ต้องพิมพ์รายละเอียด</span> : <span className="text-slate-400">-</span>;
+    if (k === 'defaultRiskLevel') {
+      const r = row[k] ?? 'LOW';
+      return <span className={cx('rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset', RISK_PILL[r])}>{RISK_LABEL[r]}</span>;
+    }
+    return String(row[k] ?? '-');
+  };
+  const open = (row: Partial<MasterRow>) => { setError(null); setEditing(row); };
 
   return (
-    <Card actions={<Button size="sm" onClick={() => { setError(null); setEditing({ isActive: true }); }}><Plus className="h-4 w-4" /> เพิ่ม</Button>}>
-      {note && <div className="mb-3"><Alert kind="info">{note}</Alert></div>}
-      {!data ? <Spinner /> : (
+    <Card>
+      <Intro>{intro}</Intro>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <SearchBox value={q} onChange={setQ} placeholder={`ค้นหา${noun}`} />
+        {data && <span className="text-sm text-slate-500">ใช้งาน {activeCount} จาก {data.length} รายการ</span>}
+        <Button size="sm" className="ml-auto" onClick={() => open({ isActive: true })}><Plus className="h-4 w-4" /> เพิ่ม{noun}</Button>
+      </div>
+      {!data ? <Spinner /> : !rows.length ? <Empty>{q ? `ไม่พบ${noun}ที่ค้นหา` : `ยังไม่มี${noun}`}</Empty> : (
         <Table head={['ชื่อ', ...extra.map((k) => EXTRA_LABEL[k]), 'สถานะ', '']}>
-          {data.map((row) => (
-            <tr key={row.id} className={cx(!row.isActive && 'text-slate-400')}>
-              <td className="px-3 py-2.5">{row.name}</td>
-              {extra.map((k) => <td key={k} className="px-3 py-2.5">{show(row, k)}</td>)}
-              <td className="px-3 py-2.5">{row.isActive ? 'ใช้งาน' : 'ปิดใช้งาน'}</td>
-              <td className="px-3 py-2.5 text-right">
-                <button onClick={() => { setError(null); setEditing(row); }} className="rounded p-1.5 text-brand-600 hover:bg-brand-50"><Pencil className="h-4 w-4" /></button>
-              </td>
+          {rows.map((row) => (
+            <tr key={row.id} onClick={() => open(row)} className={cx('cursor-pointer hover:bg-brand-50/50', !row.isActive && 'text-slate-400')}>
+              <td className="px-3 py-3 font-medium">{row.name}</td>
+              {extra.map((k) => <td key={k} className="px-3 py-3">{show(row, k)}</td>)}
+              <td className="px-3 py-3"><ActivePill on={row.isActive} /></td>
+              <td className="px-3 py-3 text-right"><ChevronRight className="ml-auto h-4 w-4 text-slate-300" /></td>
             </tr>
           ))}
         </Table>
       )}
-      <Modal open={!!editing} title={editing?.id ? 'แก้ไข' : 'เพิ่มข้อมูล'} onClose={() => setEditing(null)}>
+      <Modal open={!!editing} title={editing?.id ? `แก้ไข${noun}` : `เพิ่ม${noun}`} onClose={() => setEditing(null)}>
         {editing && (
-          <form onSubmit={save} className="space-y-3">
-            <Field label="ชื่อ" required><input className="input" value={editing.name ?? ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} required /></Field>
+          <form onSubmit={save} className="space-y-4">
+            <Field label="ชื่อ" required><input className="input" value={editing.name ?? ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} required autoFocus /></Field>
             {extra.includes('code') && <Field label="รหัส" required><input className="input" value={editing.code ?? ''} onChange={(e) => setEditing({ ...editing, code: e.target.value })} required /></Field>}
-            {extra.includes('sortOrder') && <Field label="ลำดับการแสดง"><input type="number" className="input" value={editing.sortOrder ?? 0} onChange={(e) => setEditing({ ...editing, sortOrder: Number(e.target.value) })} /></Field>}
+            {extra.includes('sortOrder') && <Field label="ลำดับการแสดง" hint="เลขน้อยแสดงก่อน"><input type="number" className="input" value={editing.sortOrder ?? 0} onChange={(e) => setEditing({ ...editing, sortOrder: Number(e.target.value) })} /></Field>}
             {extra.includes('defaultRiskLevel') && (
-              <Field label="ระดับความเสี่ยงตั้งต้น">
-                <select className="input" value={editing.defaultRiskLevel ?? 'LOW'} onChange={(e) => setEditing({ ...editing, defaultRiskLevel: e.target.value as RiskLevel })}>
-                  {(['LOW', 'MEDIUM', 'HIGH'] as const).map((r) => <option key={r} value={r}>{RISK_LABEL[r]}</option>)}
-                </select>
-              </Field>
+              <div>
+                <span className="mb-1.5 block text-sm font-medium text-slate-700">ระดับความเสี่ยงตั้งต้น</span>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['LOW', 'MEDIUM', 'HIGH'] as const).map((r) => {
+                    const on = (editing.defaultRiskLevel ?? 'LOW') === r;
+                    return (
+                      <button key={r} type="button" onClick={() => setEditing({ ...editing, defaultRiskLevel: r })}
+                        className={cx('rounded-xl px-3 py-2.5 text-sm font-semibold ring-1 ring-inset transition', on ? cx(RISK_PILL[r], 'ring-2') : 'bg-white text-slate-500 ring-slate-200 hover:bg-slate-50')}>
+                        {RISK_LABEL[r]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
             {extra.includes('requiresOtherText') && (
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!editing.requiresOtherText} onChange={(e) => setEditing({ ...editing, requiresOtherText: e.target.checked })} /> ต้องให้ผู้ขอระบุรายละเอียดเพิ่ม (เช่น "อื่นๆ")</label>
+              <label className="flex items-start gap-2 rounded-xl border border-slate-200 p-3 text-sm">
+                <input type="checkbox" className="mt-0.5" checked={!!editing.requiresOtherText} onChange={(e) => setEditing({ ...editing, requiresOtherText: e.target.checked })} />
+                <span>ต้องให้ผู้ขอพิมพ์รายละเอียดเพิ่ม<span className="block text-xs text-slate-500">เช่น ตัวเลือก “อื่นๆ” ที่ต้องระบุว่าเป็นอะไร</span></span>
+              </label>
             )}
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editing.isActive ?? true} onChange={(e) => setEditing({ ...editing, isActive: e.target.checked })} /> เปิดใช้งาน</label>
+            <Toggle on={editing.isActive ?? true} onChange={(isActive) => setEditing({ ...editing, isActive })} label="สถานะ"
+              onText="แสดงเป็นตัวเลือกในระบบ" offText="ซ่อนจากตัวเลือก — ข้อมูลเดิมที่ใช้ไปแล้วยังอยู่" />
             {error && <Alert>{error}</Alert>}
-            <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setEditing(null)}>ยกเลิก</Button><Button type="submit">บันทึก</Button></div>
+            <FormFooter onCancel={() => setEditing(null)} />
           </form>
         )}
       </Modal>
@@ -163,34 +290,198 @@ const GATE_NAME: Record<GateKind, string> = { ENTRANCE: 'ป้อม 1 (โซ�
 
 /** Which gate a security guard works at; the guard's gate page is then fixed to it. */
 function GatePicker({ value, onChange }: { value: GateKind | null; onChange: (g: GateKind | null) => void }) {
+  const opts: [GateKind | null, string, string][] = [
+    ['ENTRANCE', GATE_NAME.ENTRANCE, 'ทางเข้าหลัก ทุกคนต้องผ่าน'],
+    ['FACTORY', GATE_NAME.FACTORY, 'เข้า-ออกโซนโรงงาน'],
+    [null, 'ไม่กำหนด', 'เลือกเองที่หน้าป้อม'],
+  ];
   return (
-    <label className="block rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
-      <span className="mb-1 block font-medium text-slate-700">ป้อมที่ รปภ. คนนี้ประจำ</span>
-      <select className="input bg-white" value={value ?? ''} onChange={(e) => onChange((e.target.value || null) as GateKind | null)}>
-        <option value="">ไม่กำหนด (เลือกเองหน้างาน)</option>
-        <option value="ENTRANCE">{GATE_NAME.ENTRANCE} — ทุกคนต้องผ่านก่อน</option>
-        <option value="FACTORY">{GATE_NAME.FACTORY}</option>
-      </select>
-    </label>
+    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
+      <div className="mb-2 text-sm font-medium text-slate-700">ป้อมที่ รปภ. คนนี้ประจำ</div>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {opts.map(([g, name, sub]) => (
+          <button key={name} type="button" onClick={() => onChange(g)}
+            className={cx('rounded-xl border bg-white px-3 py-2 text-left text-sm transition', value === g ? 'border-brand-500 ring-2 ring-brand-500/30' : 'border-slate-200 hover:border-slate-300')}>
+            <span className="block font-semibold text-slate-800">{name}</span>
+            <span className="block text-xs text-slate-500">{sub}</span>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
-const ALL_ROLES: RoleCode[] = ['REQUESTER', 'SAFETY', 'APPROVER', 'HR', 'SECURITY', 'ADMIN'];
+/** Roles in workflow order, with a plain description of what each one can do. */
+const ROLE_META: Record<RoleCode, { short: string; desc: string; icon: typeof Users; chip: string }> = {
+  REQUESTER: { short: 'ผู้ขออนุญาต', desc: 'ยื่นคำขอพาบุคคลภายนอกเข้าพื้นที่', icon: FileText, chip: 'bg-sky-50 text-sky-700 ring-sky-200' },
+  APPROVER: { short: 'หัวหน้าฝ่าย', desc: 'อนุมัติคำขอของฝ่ายที่ตนเป็นหัวหน้า', icon: BadgeCheck, chip: 'bg-violet-50 text-violet-700 ring-violet-200' },
+  HR: { short: 'HR', desc: 'อนุมัติขั้น HR และดูแลปัญหาขาออก', icon: Users, chip: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+  SAFETY: { short: 'จป.', desc: 'ประเมินความเสี่ยง อบรมความปลอดภัย', icon: HardHat, chip: 'bg-amber-50 text-amber-700 ring-amber-200' },
+  SECURITY: { short: 'รปภ.', desc: 'สแกน QR บันทึกเข้า-ออกที่ป้อม', icon: Shield, chip: 'bg-slate-100 text-slate-700 ring-slate-300' },
+  ADMIN: { short: 'ผู้ดูแลระบบ', desc: 'ตั้งค่าระบบและกำหนดสิทธิ์ทุกอย่าง', icon: Settings, chip: 'bg-rose-50 text-rose-700 ring-rose-200' },
+};
+const ALL_ROLES = Object.keys(ROLE_META) as RoleCode[];
+
+function RoleChip({ role }: { role: RoleCode }) {
+  const m = ROLE_META[role];
+  return <span className={cx('inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', m.chip)}>{m.short}</span>;
+}
+
+/** Things an admin still has to fill in for this user before the role works. */
+function missingSetup(u: UserRow): string[] {
+  const out: string[] = [];
+  if (!u.isActive) return out;
+  if (u.roles.some((r) => r.role === 'SECURITY') && !u.gate) out.push('ยังไม่กำหนดป้อมที่ประจำ');
+  if (u.roles.some((r) => r.role === 'APPROVER') && !u.headOf.length) out.push('ยังไม่กำหนดว่าเป็นหัวหน้าฝ่ายไหน');
+  return out;
+}
+
+function Avatar({ name, muted }: { name: string; muted?: boolean }) {
+  const ch = name.replace(/^(นาย|นางสาว|นาง|น\.ส\.)\s*/, '').trim().charAt(0) || '?';
+  return (
+    <span className={cx('flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold', muted ? 'bg-slate-100 text-slate-400' : 'bg-brand-50 text-brand-700')}>
+      {ch}
+    </span>
+  );
+}
+
+type RoleFilter = 'ALL' | RoleCode | 'SETUP';
+type Editing = Partial<UserRow> & { password?: string; roleCodes: RoleCode[]; headOfIds: number[] };
 
 function UsersTab() {
   // HR can view users, but only ADMIN may change accounts and roles (matches the API).
   const isAdmin = useAuth().user.roles.includes('ADMIN');
   const { data, reload } = useApi<UserRow[]>('/admin/users');
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [q, setQ] = useState('');
+  const [filter, setFilter] = useState<RoleFilter>('ALL');
+  const [showInactive, setShowInactive] = useState(false);
+
+  const visible = useMemo(() => (data ?? []).filter((u) => showInactive || u.isActive), [data, showInactive]);
+  const count = (f: RoleFilter) =>
+    f === 'ALL' ? visible.length : f === 'SETUP' ? visible.filter((u) => missingSetup(u).length).length : visible.filter((u) => u.roles.some((r) => r.role === f)).length;
+  const rows = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return visible.filter((u) => {
+      if (filter === 'SETUP' && !missingSetup(u).length) return false;
+      if (filter !== 'ALL' && filter !== 'SETUP' && !u.roles.some((r) => r.role === filter)) return false;
+      if (!s) return true;
+      return [u.fullName, u.employeeCode, u.username, u.position ?? '', u.department?.name ?? ''].some((x) => x.toLowerCase().includes(s));
+    });
+  }, [visible, q, filter]);
+  const inactiveCount = data?.filter((u) => !u.isActive).length ?? 0;
+  const setupCount = count('SETUP');
+
+  const edit = (u: UserRow) => isAdmin && setEditing({ ...u, roleCodes: u.roles.map((r) => r.role), headOfIds: u.headOf.map((d) => d.id) });
+
+  return (
+    <Card>
+      <Intro>
+        {isAdmin ? (
+          <>พนักงานเข้าระบบด้วย<b>รหัสพนักงานและรหัสผ่าน CyberHRM</b>ได้เลย (ได้สิทธิ์ผู้ขออนุญาตอัตโนมัติ) · ให้สิทธิ์อื่นล่วงหน้าด้วยปุ่ม <b>“เพิ่มพนักงานจาก HR”</b> ·
+            <b> “บัญชีภายใน”</b> สำหรับคนที่ไม่มีใน HR เช่น รปภ. บริษัทภายนอก · <b>กดที่แถวเพื่อแก้ไข</b></>
+        ) : 'ดูได้อย่างเดียว — การเพิ่ม/แก้ไขผู้ใช้และสิทธิ์ทำได้เฉพาะผู้ดูแลระบบ'}
+      </Intro>
+
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <SearchBox value={q} onChange={setQ} placeholder="ค้นหาชื่อ รหัส ชื่อผู้ใช้ หน่วยงาน" />
+        {isAdmin && (
+          <div className="ml-auto flex gap-2">
+            <Button size="sm" onClick={() => setImporting(true)}><UserPlus className="h-4 w-4" /> เพิ่มพนักงานจาก HR</Button>
+            <Button size="sm" variant="outline" onClick={() => setEditing({ isActive: true, roleCodes: ['REQUESTER'], headOfIds: [], source: 'LOCAL' })}>
+              <Plus className="h-4 w-4" /> บัญชีภายใน
+            </Button>
+          </div>
+        )}
+      </div>
+
+      <div className="mb-4 flex flex-wrap items-center gap-1.5">
+        {(['ALL', ...ALL_ROLES] as RoleFilter[]).map((f) => (
+          <button key={f} onClick={() => setFilter(f)}
+            className={cx('rounded-full px-3 py-1 text-sm font-medium ring-1 ring-inset transition',
+              filter === f ? 'bg-navy-800 text-white ring-navy-800' : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-50')}>
+            {f === 'ALL' ? 'ทั้งหมด' : ROLE_META[f as RoleCode].short} <span className="opacity-70">{count(f)}</span>
+          </button>
+        ))}
+        {setupCount > 0 && (
+          <button onClick={() => setFilter('SETUP')}
+            className={cx('flex items-center gap-1 rounded-full px-3 py-1 text-sm font-medium ring-1 ring-inset',
+              filter === 'SETUP' ? 'bg-amber-500 text-white ring-amber-500' : 'bg-amber-50 text-amber-800 ring-amber-200 hover:bg-amber-100')}>
+            <AlertTriangle className="h-3.5 w-3.5" /> ต้องตั้งค่าเพิ่ม {setupCount}
+          </button>
+        )}
+        {inactiveCount > 0 && (
+          <label className="ml-auto flex items-center gap-1.5 text-sm text-slate-600">
+            <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> แสดงบัญชีที่ปิดแล้ว ({inactiveCount})
+          </label>
+        )}
+      </div>
+
+      {!data ? <Spinner /> : !rows.length ? <Empty>ไม่พบผู้ใช้ที่ตรงกับการค้นหา</Empty> : (
+        <Table head={['ผู้ใช้', 'หน่วยงาน', 'สิทธิ์', 'เข้าใช้ล่าสุด', '']}>
+          {rows.map((u) => {
+            const todo = missingSetup(u);
+            return (
+              <tr key={u.id} onClick={() => edit(u)} className={cx(isAdmin && 'cursor-pointer hover:bg-brand-50/50', !u.isActive && 'text-slate-400')}>
+                <td className="px-3 py-3">
+                  <div className="flex items-center gap-3">
+                    <Avatar name={u.fullName} muted={!u.isActive} />
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-800">
+                        {u.fullName}
+                        {!u.isActive && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">ปิดบัญชี</span>}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {u.employeeCode} · เข้าระบบด้วย <b className="font-medium text-slate-700">{u.username}</b>
+                        <span className={cx('ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-semibold', u.source === 'HRM' ? 'bg-green-50 text-green-700' : 'bg-slate-100 text-slate-600')}>
+                          {u.source === 'HRM' ? 'จาก HR' : 'บัญชีภายใน'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </td>
+                <td className="px-3 py-3">
+                  <div>{u.department?.name ?? '-'}</div>
+                  {u.position && <div className="text-xs text-slate-500">{u.position}</div>}
+                </td>
+                <td className="px-3 py-3">
+                  <div className="flex flex-wrap gap-1">{u.roles.map((r) => <RoleChip key={r.role} role={r.role} />)}</div>
+                  {u.gate && <div className="mt-1 text-xs text-slate-600">ประจำ {GATE_NAME[u.gate]}</div>}
+                  {u.headOf.length > 0 && <div className="mt-1 text-xs text-slate-600">หัวหน้า: {u.headOf.map((d) => d.name).join(', ')}</div>}
+                  {todo.map((t) => <div key={t} className="mt-1 flex items-center gap-1 text-xs font-medium text-amber-700"><AlertTriangle className="h-3 w-3" /> {t}</div>)}
+                </td>
+                <td className="whitespace-nowrap px-3 py-3 text-xs">{u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : <span className="text-slate-400">ยังไม่เคยเข้า</span>}</td>
+                <td className="px-3 py-3 text-right">{isAdmin && <ChevronRight className="ml-auto h-4 w-4 text-slate-300" />}</td>
+              </tr>
+            );
+          })}
+        </Table>
+      )}
+      {editing && <UserDialog initial={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void reload(); }} />}
+      <HrmImportModal open={importing} onClose={() => setImporting(false)} onDone={reload} />
+    </Card>
+  );
+}
+
+function UserDialog({ initial, onClose, onSaved }: { initial: Editing; onClose: () => void; onSaved: () => void }) {
+  const [editing, setEditing] = useState<Editing>(initial);
+  const [error, setError] = useState<string | null>(null);
   const depts = useApi<{ id: number; name: string }[]>('/admin/master/departments');
   const divisions = useApi<Division[]>('/master/divisions');
-  const [editing, setEditing] = useState<(Partial<UserRow> & { password?: string; roleCodes: RoleCode[]; headOfIds: number[] }) | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [importing, setImporting] = useState(false);
-  const fromHrm = editing?.source === 'HRM';
+  const fromHrm = editing.source === 'HRM';
+  const isNew = !editing.id;
+  const set = (patch: Partial<Editing>) => setEditing({ ...editing, ...patch });
+
+  function toggleRole(r: RoleCode) {
+    const on = !editing.roleCodes.includes(r);
+    set({ roleCodes: on ? [...editing.roleCodes, r] : editing.roleCodes.filter((x) => x !== r) });
+  }
 
   async function save(e: FormEvent) {
     e.preventDefault();
-    if (!editing) return;
+    if (!editing.roleCodes.length) return setError('เลือกสิทธิ์อย่างน้อย 1 อย่าง');
+    if (editing.roleCodes.includes('APPROVER') && !editing.headOfIds.length) return setError('เลือกฝ่ายที่คนนี้เป็นหัวหน้าอย่างน้อย 1 ฝ่าย');
     const body = {
       employeeCode: editing.employeeCode ?? '',
       username: editing.username ?? '',
@@ -208,119 +499,119 @@ function UsersTab() {
     try {
       if (editing.id) await api(`/admin/users/${editing.id}`, { method: 'PUT', body });
       else await api('/admin/users', { body });
-      setEditing(null);
-      void reload();
+      onSaved();
     } catch (err) {
       setError((err as Error).message);
     }
   }
 
+  const sectionTitle = (n: number, t: string, sub?: string) => (
+    <div className="mb-3 flex items-baseline gap-2">
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white">{n}</span>
+      <span className="font-semibold text-navy-800">{t}</span>
+      {sub && <span className="text-xs text-slate-500">{sub}</span>}
+    </div>
+  );
+
   return (
-    <Card
-      actions={isAdmin && (
-        <div className="flex gap-2">
-          <Button size="sm" onClick={() => setImporting(true)}><Search className="h-4 w-4" /> เพิ่มพนักงานจาก HR</Button>
-          <Button size="sm" variant="outline" onClick={() => { setError(null); setEditing({ isActive: true, roleCodes: ['REQUESTER'], headOfIds: [], source: 'LOCAL' }); }}>
-            <Plus className="h-4 w-4" /> บัญชีภายใน
-          </Button>
-        </div>
-      )}
-    >
-      {isAdmin && (
-        <div className="mb-3">
-          <Alert kind="info">
-            พนักงาน login ด้วยรหัสพนักงานและรหัสผ่านของ CyberHRM ได้เลย (ได้สิทธิ์ผู้ขออนุญาตอัตโนมัติ) — ใช้ “เพิ่มพนักงานจาก HR” เพื่อกำหนดสิทธิ์ จป. / HR / หัวหน้าฝ่าย / รปภ. ล่วงหน้า
-            ส่วน “บัญชีภายใน” สำหรับคนที่ไม่มีในระบบ HR เช่น รปภ. บริษัทภายนอก
-          </Alert>
-        </div>
-      )}
-      {!isAdmin && <div className="mb-3"><Alert kind="info">ดูได้อย่างเดียว — การเพิ่ม/แก้ไขผู้ใช้และสิทธิ์ทำได้เฉพาะผู้ดูแลระบบ</Alert></div>}
-      {!data ? <Spinner /> : (
-        <Table head={['รหัส', 'ชื่อ - สกุล', 'ชื่อผู้ใช้', 'หน่วยงาน', 'สิทธิ์', 'เข้าใช้ล่าสุด', '']}>
-          {data.map((u) => (
-            <tr key={u.id} className={cx(!u.isActive && 'text-slate-400')}>
-              <td className="px-3 py-2.5">{u.employeeCode}</td>
-              <td className="px-3 py-2.5">{u.fullName}<div className="text-xs text-slate-500">{u.position}</div></td>
-              <td className="px-3 py-2.5">
-                {u.username}
-                <span className={cx('ml-2 rounded px-1.5 py-0.5 text-[10px] font-semibold', u.source === 'HRM' ? 'bg-green-50 text-green-700' : 'bg-slate-100 text-slate-600')}>
-                  {u.source === 'HRM' ? 'HR' : 'ภายใน'}
-                </span>
-              </td>
-              <td className="px-3 py-2.5">{u.department?.name ?? '-'}</td>
-              <td className="px-3 py-2.5">
-                <div className="flex flex-wrap gap-1">{u.roles.map((r) => <span key={r.role} className="rounded bg-brand-50 px-1.5 py-0.5 text-xs text-brand-700">{ROLE_LABEL[r.role]}</span>)}</div>
-                {u.gate && <div className="mt-1 text-xs text-slate-600">ประจำ {GATE_NAME[u.gate]}</div>}
-                {u.roles.some((r) => r.role === 'SECURITY') && !u.gate && <div className="mt-1 text-xs text-amber-700">ยังไม่ได้กำหนดป้อมที่ประจำ</div>}
-                {u.headOf.length > 0 && <div className="mt-1 text-xs text-slate-600">หัวหน้า: {u.headOf.map((d) => d.name).join(', ')}</div>}
-                {u.roles.some((r) => r.role === 'APPROVER') && u.headOf.length === 0 && <div className="mt-1 text-xs text-amber-700">ยังไม่ได้กำหนดว่าเป็นหัวหน้าฝ่ายไหน</div>}
-              </td>
-              <td className="whitespace-nowrap px-3 py-2.5 text-xs">{fmtDateTime(u.lastLoginAt)}</td>
-              <td className="px-3 py-2.5 text-right">
-                {isAdmin && <button onClick={() => { setError(null); setEditing({ ...u, roleCodes: u.roles.map((r) => r.role), headOfIds: u.headOf.map((d) => d.id) }); }} className="rounded p-1.5 text-brand-600 hover:bg-brand-50"><Pencil className="h-4 w-4" /></button>}
-              </td>
-            </tr>
-          ))}
-        </Table>
-      )}
-      <Modal open={!!editing} title={editing?.id ? 'แก้ไขผู้ใช้' : 'เพิ่มผู้ใช้'} onClose={() => setEditing(null)} wide>
-        {editing && (
-          <form onSubmit={save} className="grid gap-3 sm:grid-cols-2">
-            {fromHrm && <div className="sm:col-span-2"><Alert kind="info">ข้อมูลพนักงานและรหัสผ่านมาจาก CyberHRM (อัปเดตทุกครั้งที่ login) — แก้ไขได้เฉพาะสิทธิ์และการเปิด/ปิดบัญชี</Alert></div>}
-            <Field label="รหัสพนักงาน" required><input className="input" disabled={fromHrm} value={editing.employeeCode ?? ''} onChange={(e) => setEditing({ ...editing, employeeCode: e.target.value })} required /></Field>
-            <Field label="ชื่อผู้ใช้ (สำหรับเข้าระบบ)" required><input className="input" disabled={fromHrm} value={editing.username ?? ''} onChange={(e) => setEditing({ ...editing, username: e.target.value })} required /></Field>
-            <Field label="ชื่อ - สกุล" required><input className="input" disabled={fromHrm} value={editing.fullName ?? ''} onChange={(e) => setEditing({ ...editing, fullName: e.target.value })} required /></Field>
-            <Field label="ตำแหน่ง"><input className="input" disabled={fromHrm} value={editing.position ?? ''} onChange={(e) => setEditing({ ...editing, position: e.target.value })} /></Field>
-            <Field label="หน่วยงาน">
-              <select className="input" disabled={fromHrm} value={editing.departmentId ?? ''} onChange={(e) => setEditing({ ...editing, departmentId: e.target.value ? Number(e.target.value) : null })}>
-                <option value="">-</option>
-                {depts.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-            </Field>
-            <Field label="อีเมล"><input type="email" className="input" disabled={fromHrm} value={editing.email ?? ''} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /></Field>
-            <Field label="เบอร์โทร"><input className="input" disabled={fromHrm} value={editing.phone ?? ''} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></Field>
-            {!fromHrm && (
-              <Field label={editing.id ? 'รหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน)' : 'รหัสผ่าน'} required={!editing.id} hint="อย่างน้อย 8 ตัวอักษร">
-                <input type="password" className="input" value={editing.password ?? ''} onChange={(e) => setEditing({ ...editing, password: e.target.value })} required={!editing.id} minLength={8} autoComplete="new-password" />
-              </Field>
-            )}
-            <div className="sm:col-span-2">
-              <span className="mb-1.5 block text-sm font-medium text-slate-700">สิทธิ์การใช้งาน</span>
-              <div className="grid gap-2 sm:grid-cols-3">
-                {ALL_ROLES.map((r) => (
-                  <label key={r} className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={editing.roleCodes.includes(r)}
-                      onChange={(e) => setEditing({ ...editing, roleCodes: e.target.checked ? [...editing.roleCodes, r] : editing.roleCodes.filter((x) => x !== r) })} />
-                    {ROLE_LABEL[r]}
-                  </label>
-                ))}
+    <Modal open title={isNew ? 'เพิ่มบัญชีภายใน' : 'แก้ไขผู้ใช้'} onClose={onClose} wide>
+      <form onSubmit={save} className="space-y-6">
+        {/* 1. who */}
+        {fromHrm ? (
+          <section className="rounded-2xl bg-gradient-to-br from-brand-50 to-white p-4 ring-1 ring-brand-100">
+            <div className="flex items-center gap-3">
+              <Avatar name={editing.fullName ?? ''} />
+              <div className="min-w-0">
+                <div className="text-lg font-bold text-navy-800">{editing.fullName}</div>
+                <div className="text-sm text-slate-600">{editing.position ?? '-'} · {editing.department?.name ?? '-'}</div>
               </div>
+              <span className="ml-auto rounded-full bg-green-50 px-2.5 py-0.5 text-xs font-semibold text-green-700 ring-1 ring-green-200">ข้อมูลจาก HR</span>
             </div>
-            {editing.roleCodes.includes('SECURITY') && (
-              <div className="sm:col-span-2"><GatePicker value={editing.gate ?? null} onChange={(gate) => setEditing({ ...editing, gate })} /></div>
-            )}
-            {editing.roleCodes.includes('APPROVER') && (
-              <div className="sm:col-span-2">
-                <HeadOfPicker divisions={divisions.data} selected={editing.headOfIds} userId={editing.id} onChange={(headOfIds) => setEditing({ ...editing, headOfIds })} />
-              </div>
-            )}
-            <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={editing.isActive ?? true} onChange={(e) => setEditing({ ...editing, isActive: e.target.checked })} /> เปิดใช้งานบัญชี</label>
-            {error && <div className="sm:col-span-2"><Alert>{error}</Alert></div>}
-            <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="outline" onClick={() => setEditing(null)}>ยกเลิก</Button><Button type="submit">บันทึก</Button></div>
-          </form>
+            <dl className="mt-3 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
+              <div><dt className="text-xs text-slate-500">รหัสพนักงาน / ชื่อเข้าระบบ</dt><dd className="font-medium">{editing.employeeCode}</dd></div>
+              <div><dt className="text-xs text-slate-500">เบอร์โทร</dt><dd className="font-medium">{editing.phone || '-'}</dd></div>
+              <div><dt className="text-xs text-slate-500">อีเมล</dt><dd className="truncate font-medium">{editing.email || '-'}</dd></div>
+            </dl>
+            <p className="mt-2 text-xs text-slate-500">ชื่อ ตำแหน่ง ฝ่าย และรหัสผ่านมาจาก CyberHRM (อัปเดตทุกครั้งที่ login) — ที่นี่แก้ได้เฉพาะสิทธิ์และการเปิด/ปิดบัญชี</p>
+          </section>
+        ) : (
+          <section>
+            {sectionTitle(1, 'ข้อมูลบัญชี', 'บัญชีภายใน — ไม่ได้มาจากระบบ HR')}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="ชื่อ - สกุล" required><input className="input" value={editing.fullName ?? ''} onChange={(e) => set({ fullName: e.target.value })} required /></Field>
+              <Field label="ตำแหน่ง"><input className="input" value={editing.position ?? ''} onChange={(e) => set({ position: e.target.value })} /></Field>
+              <Field label="รหัสพนักงาน" required><input className="input" value={editing.employeeCode ?? ''} onChange={(e) => set({ employeeCode: e.target.value })} required /></Field>
+              <Field label="หน่วยงาน">
+                <select className="input" value={editing.departmentId ?? ''} onChange={(e) => set({ departmentId: e.target.value ? Number(e.target.value) : null })}>
+                  <option value="">-</option>
+                  {depts.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              </Field>
+              <Field label="เบอร์โทร"><input className="input" value={editing.phone ?? ''} onChange={(e) => set({ phone: e.target.value })} /></Field>
+              <Field label="อีเมล"><input type="email" className="input" value={editing.email ?? ''} onChange={(e) => set({ email: e.target.value })} /></Field>
+            </div>
+            <div className="mt-3 grid gap-3 rounded-2xl bg-slate-50 p-3 ring-1 ring-slate-200 sm:grid-cols-2">
+              <Field label="ชื่อผู้ใช้ (ใช้เข้าระบบ)" required><input className="input bg-white" value={editing.username ?? ''} onChange={(e) => set({ username: e.target.value })} required autoComplete="off" /></Field>
+              <Field label={isNew ? 'รหัสผ่าน' : 'ตั้งรหัสผ่านใหม่'} required={isNew} hint={isNew ? 'อย่างน้อย 8 ตัวอักษร' : 'เว้นว่างไว้ถ้าไม่เปลี่ยน · อย่างน้อย 8 ตัวอักษร'}>
+                <input type="password" className="input bg-white" value={editing.password ?? ''} onChange={(e) => set({ password: e.target.value })} required={isNew} minLength={8} autoComplete="new-password" />
+              </Field>
+            </div>
+          </section>
         )}
-      </Modal>
-      <HrmImportModal open={importing} onClose={() => setImporting(false)} onDone={reload} />
-    </Card>
+
+        {/* 2. roles */}
+        <section>
+          {sectionTitle(fromHrm ? 1 : 2, 'สิทธิ์การใช้งาน', 'แตะเพื่อเลือก · เลือกได้หลายอย่าง')}
+          <div className="grid gap-2 sm:grid-cols-2">
+            {ALL_ROLES.map((r) => {
+              const m = ROLE_META[r];
+              const on = editing.roleCodes.includes(r);
+              const Icon = m.icon;
+              return (
+                <button key={r} type="button" onClick={() => toggleRole(r)} aria-pressed={on}
+                  className={cx('flex items-center gap-3 rounded-2xl border p-3 text-left transition',
+                    on ? 'border-brand-500 bg-brand-50/60 ring-2 ring-brand-500/20' : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50')}>
+                  <span className={cx('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset', on ? m.chip : 'bg-slate-50 text-slate-400 ring-slate-200')}>
+                    <Icon className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className={cx('block text-sm font-semibold', on ? 'text-navy-800' : 'text-slate-700')}>{ROLE_LABEL[r]}</span>
+                    <span className="block text-xs text-slate-500">{m.desc}</span>
+                  </span>
+                  <span className={cx('flex h-5 w-5 shrink-0 items-center justify-center rounded-md border', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white')}>
+                    {on && <Check className="h-3.5 w-3.5" />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {editing.roleCodes.includes('SECURITY') && <div className="mt-3"><GatePicker value={editing.gate ?? null} onChange={(gate) => set({ gate })} /></div>}
+          {editing.roleCodes.includes('APPROVER') && (
+            <div className="mt-3"><HeadOfPicker divisions={divisions.data} selected={editing.headOfIds} userId={editing.id} onChange={(headOfIds) => set({ headOfIds })} /></div>
+          )}
+        </section>
+
+        {/* 3. account */}
+        <section>
+          {sectionTitle(fromHrm ? 2 : 3, 'สถานะบัญชี')}
+          <Toggle on={editing.isActive ?? true} onChange={(isActive) => set({ isActive })} label="บัญชี"
+            onText="เข้าระบบได้ตามสิทธิ์ที่เลือก" offText="เข้าระบบไม่ได้ — ประวัติและคำขอเดิมยังอยู่ครบ" />
+        </section>
+
+        {error && <Alert>{error}</Alert>}
+        <FormFooter onCancel={onClose} />
+      </form>
+    </Modal>
   );
 }
 
-// ---------- approval routing ----------
+// ---------- approval routing: who heads each ฝ่าย ----------
 
 interface Rule {
   id: number;
   departmentId: number | null;
   riskLevel: RiskLevel | null;
+  approverUserId: number;
   priority: number;
   department: { name: string } | null;
   approver: { fullName: string };
@@ -354,7 +645,7 @@ function WorkflowSwitch() {
   }
 
   return (
-    <Card className="mb-4">
+    <Card className="mt-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="font-semibold text-navy-800">ขั้นตอน จป. ประเมินความเสี่ยง</div>
@@ -378,69 +669,144 @@ function WorkflowSwitch() {
   );
 }
 
-function RulesTab() {
-  const { data, reload } = useApi<Rule[]>('/admin/approval-rules');
+/**
+ * One row per ฝ่าย with its heads. Adding/removing a head here writes the same approval_rules rows
+ * (department, no risk level) as the "เป็นหัวหน้าของฝ่าย" picker in the user dialog.
+ */
+function HeadsTab() {
+  const isAdmin = useAuth().user.roles.includes('ADMIN');
+  const divisions = useApi<Division[]>('/master/divisions');
+  const rules = useApi<Rule[]>('/admin/approval-rules');
   const users = useApi<UserRow[]>('/admin/users');
-  const depts = useApi<{ id: number; name: string }[]>('/admin/master/departments');
-  const [form, setForm] = useState({ departmentId: '', riskLevel: '', approverUserId: '' });
+  const [q, setQ] = useState('');
+  const [onlyMissing, setOnlyMissing] = useState(false);
+  const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const approvers = users.data?.filter((u) => u.isActive && u.roles.some((r) => r.role === 'APPROVER')) ?? [];
 
-  async function add(e: FormEvent) {
-    e.preventDefault();
+  // /master/divisions asks CyberHRM and can take seconds: wait for all three so a row never shows half-updated data.
+  const reloadAll = () => Promise.all([divisions.reload(), rules.reload(), users.reload()]);
+  const plainRule = (deptId: number, userId: number) => rules.data?.find((r) => r.departmentId === deptId && r.riskLevel === null && r.approverUserId === userId);
+  const missing = divisions.data?.filter((d) => !d.approvers.length) ?? [];
+  const shown = (divisions.data ?? []).filter((d) => (!onlyMissing || !d.approvers.length) && (!q.trim() || d.name.includes(q.trim())));
+  // Rules the simple list can't show: risk-level rules or "any ฝ่าย" rules (kept from the old setup).
+  const advanced = rules.data?.filter((r) => r.riskLevel !== null || r.departmentId === null) ?? [];
+
+  async function run(deptId: number, fn: () => Promise<unknown>) {
+    setBusy(deptId);
     setError(null);
     try {
-      await api('/admin/approval-rules', {
-        body: {
-          departmentId: form.departmentId ? Number(form.departmentId) : null,
-          riskLevel: form.riskLevel || null,
-          approverUserId: Number(form.approverUserId),
-        },
-      });
-      setForm({ departmentId: '', riskLevel: '', approverUserId: '' });
-      void reload();
+      await fn();
+      await reloadAll();
     } catch (err) {
       setError((err as Error).message);
+    } finally {
+      setBusy(null);
     }
   }
+  const addHead = (d: Division, userId: number) => run(d.id, () => api('/admin/approval-rules', { body: { departmentId: d.id, riskLevel: null, approverUserId: userId } }));
+  const removeHead = (d: Division, a: { id: number; fullName: string }) => {
+    const rule = plainRule(d.id, a.id);
+    if (!rule || !confirm(`เอา ${a.fullName} ออกจากหัวหน้า${d.name}?`)) return;
+    void run(d.id, () => api(`/admin/approval-rules/${rule.id}`, { method: 'DELETE' }));
+  };
 
   return (
     <Card>
-      <Alert kind="info">
-        กำหนดผู้จัดการของแต่ละฝ่าย — เมื่อผู้จัดการฝ่าย HR อนุมัติ ระบบจะส่งคำขอให้ผู้จัดการของ "ฝ่ายที่บุคคลภายนอกจะไปทำงาน" (ที่ผู้ยื่นเลือกในฟอร์ม) ตามกฎที่ตรงที่สุด
-        (หน่วยงาน + ระดับความเสี่ยง → หน่วยงาน → ระดับความเสี่ยง → ทุกกรณี) ถ้าไม่มีกฎ ระบบใช้ผู้อนุมัติที่อยู่หน่วยงานเดียวกับผู้ยื่น
-        ถ้ายังไม่พบ ผู้ที่มีสิทธิ์ผู้อนุมัติทุกคนจะเห็นคำขอ
-      </Alert>
-      <form onSubmit={add} className="my-4 grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
-        <select className="input" value={form.departmentId} onChange={(e) => setForm({ ...form, departmentId: e.target.value })}>
-          <option value="">ทุกหน่วยงาน</option>
-          {depts.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </select>
-        <select className="input" value={form.riskLevel} onChange={(e) => setForm({ ...form, riskLevel: e.target.value })}>
-          <option value="">ทุกระดับความเสี่ยง</option>
-          {(['LOW', 'MEDIUM', 'HIGH'] as const).map((r) => <option key={r} value={r}>ความเสี่ยง{RISK_LABEL[r]}</option>)}
-        </select>
-        <select className="input" value={form.approverUserId} onChange={(e) => setForm({ ...form, approverUserId: e.target.value })} required>
-          <option value="">เลือกผู้อนุมัติ</option>
-          {approvers.map((u) => <option key={u.id} value={u.id}>{u.fullName}</option>)}
-        </select>
-        <Button type="submit"><Plus className="h-4 w-4" /> เพิ่มกฎ</Button>
-      </form>
-      {error && <Alert>{error}</Alert>}
-      {!data ? <Spinner /> : !data.length ? <Empty>ยังไม่มีกฎ</Empty> : (
-        <Table head={['หน่วยงานผู้ขอ', 'ระดับความเสี่ยง', 'ผู้อนุมัติ', '']}>
-          {data.map((r) => (
-            <tr key={r.id}>
-              <td className="px-3 py-2.5">{r.department?.name ?? 'ทุกหน่วยงาน'}</td>
-              <td className="px-3 py-2.5">{r.riskLevel ? RISK_LABEL[r.riskLevel] : 'ทุกระดับ'}</td>
-              <td className="px-3 py-2.5">{r.approver.fullName}</td>
-              <td className="px-3 py-2.5 text-right">
-                <button onClick={async () => { if (confirm('ลบกฎนี้?')) { await api(`/admin/approval-rules/${r.id}`, { method: 'DELETE' }); void reload(); } }}
-                  className="rounded p-1.5 text-red-500 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button>
-              </td>
-            </tr>
-          ))}
-        </Table>
+      <Intro>
+        คำขอจะส่งไปให้<b>หัวหน้าของ “ฝ่ายที่บุคคลภายนอกจะไปทำงาน”</b> (ผู้ยื่นเลือกในฟอร์ม) — ฝ่ายหนึ่งมีหัวหน้าได้หลายคน ทุกคนได้รับแจ้ง และคนใดคนหนึ่งอนุมัติก็ผ่าน
+        · คนที่จะเพิ่มเป็นหัวหน้าต้องมีสิทธิ์ <b>“หัวหน้าฝ่าย”</b> ก่อน (แท็บผู้ใช้งานและสิทธิ์)
+      </Intro>
+      {divisions.data && (
+        <div className="mb-4 grid gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl bg-green-50 p-3 ring-1 ring-green-200">
+            <div className="text-2xl font-extrabold text-green-700">{divisions.data.length - missing.length}</div>
+            <div className="text-sm text-green-800">ฝ่ายที่มีหัวหน้าแล้ว</div>
+          </div>
+          <button type="button" onClick={() => setOnlyMissing((v) => !v)} disabled={!missing.length}
+            className={cx('rounded-2xl p-3 text-left ring-1 transition', missing.length ? 'bg-amber-50 ring-amber-200 hover:bg-amber-100' : 'bg-slate-50 ring-slate-200',
+              onlyMissing && 'ring-2 ring-amber-500')}>
+            <div className={cx('text-2xl font-extrabold', missing.length ? 'text-amber-700' : 'text-slate-400')}>{missing.length}</div>
+            <div className={cx('text-sm', missing.length ? 'text-amber-800' : 'text-slate-500')}>
+              ฝ่ายที่ยังไม่มีหัวหน้า {missing.length > 0 && <span className="text-xs">({onlyMissing ? 'แสดงทั้งหมด' : 'กดเพื่อดู'})</span>}
+            </div>
+          </button>
+          <div className="rounded-2xl bg-slate-50 p-3 ring-1 ring-slate-200">
+            <div className="text-2xl font-extrabold text-navy-800">{approvers.length}</div>
+            <div className="text-sm text-slate-600">คนที่มีสิทธิ์หัวหน้าฝ่าย</div>
+          </div>
+        </div>
+      )}
+      {missing.length > 0 && (
+        <div className="mb-3"><Alert kind="warning">ฝ่ายที่ยังไม่มีหัวหน้า: คำขอที่เลือกฝ่ายนั้น<b>หัวหน้าฝ่ายทุกคนในบริษัท</b>จะเห็นและอนุมัติได้ — ควรกำหนดหัวหน้าให้ครบ</Alert></div>
+      )}
+      <div className="mb-3"><SearchBox value={q} onChange={setQ} placeholder="ค้นหาฝ่าย" /></div>
+      {error && <div className="mb-3"><Alert>{error}</Alert></div>}
+      {!divisions.data || !rules.data ? <Spinner /> : !shown.length ? <Empty>ไม่พบฝ่าย</Empty> : (
+        <ul className="divide-y divide-slate-100 rounded-2xl ring-1 ring-slate-200">
+          {shown.map((d) => {
+            const options = approvers.filter((u) => !d.approvers.some((a) => a.id === u.id));
+            return (
+              <li key={d.id} className={cx('flex flex-col gap-2 p-3 transition sm:flex-row sm:items-center', !d.approvers.length && 'bg-amber-50/40', busy === d.id && 'opacity-50')}>
+                <div className="flex min-w-0 items-center gap-2 sm:w-72 sm:shrink-0">
+                  <Building2 className={cx('h-4 w-4 shrink-0', d.approvers.length ? 'text-brand-600' : 'text-amber-600')} />
+                  <span className="font-medium text-slate-800">{d.name}</span>
+                  {(divisions.data?.filter((x) => x.name === d.name).length ?? 0) > 1 && <span className="text-xs text-slate-400">({d.code})</span>}
+                </div>
+                <div className="flex flex-1 flex-wrap items-center gap-1.5">
+                  {!d.approvers.length && <span className="text-sm font-medium text-amber-700">ยังไม่มีหัวหน้า</span>}
+                  {d.approvers.map((a) => {
+                    const removable = isAdmin && !!plainRule(d.id, a.id);
+                    return (
+                      <span key={a.id} className="inline-flex items-center gap-1 rounded-full bg-violet-50 py-1 pl-3 pr-1.5 text-sm font-medium text-violet-800 ring-1 ring-inset ring-violet-200">
+                        {a.fullName}
+                        {!plainRule(d.id, a.id) && <span className="text-[11px] font-normal text-violet-500">(ตามสังกัด)</span>}
+                        {removable && (
+                          <button type="button" onClick={() => removeHead(d, a)} disabled={busy === d.id}
+                            className="rounded-full p-0.5 text-violet-400 hover:bg-violet-100 hover:text-red-600" aria-label={`เอา ${a.fullName} ออก`}>
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </span>
+                    );
+                  })}
+                </div>
+                {isAdmin && (
+                  <select className="input sm:w-56" value="" disabled={busy === d.id || !options.length}
+                    onChange={(e) => e.target.value && void addHead(d, Number(e.target.value))}>
+                    <option value="">{busy === d.id ? 'กำลังบันทึก…' : options.length ? '+ เพิ่มหัวหน้า…' : 'ไม่มีผู้อนุมัติให้เลือก'}</option>
+                    {options.map((u) => <option key={u.id} value={u.id}>{u.fullName}{u.department ? ` (${u.department.name})` : ''}</option>)}
+                  </select>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="mt-2 text-xs text-slate-500">“(ตามสังกัด)” = ยังไม่ได้กำหนดหัวหน้าของฝ่ายนี้ ระบบจึงใช้ผู้มีสิทธิ์หัวหน้าฝ่ายที่สังกัดฝ่ายนี้ใน HR แทน — กด “เพิ่มหัวหน้า” เพื่อกำหนดให้ชัดเจน</p>
+
+      {advanced.length > 0 && (
+        <details className="mt-4 rounded-2xl border border-slate-200 p-3">
+          <summary className="cursor-pointer text-sm font-medium text-slate-600">กฎแบบเก่า ({advanced.length}) — แยกตามระดับความเสี่ยง หรือใช้กับทุกฝ่าย</summary>
+          <p className="mt-2 text-xs text-slate-500">ตั้งแต่ จป. ประเมินเป็นขั้นสุดท้าย กฎที่ระบุระดับความเสี่ยงจะไม่ถูกใช้แล้ว ลบทิ้งได้</p>
+          <div className="mt-2">
+            <Table head={['ฝ่าย', 'ระดับความเสี่ยง', 'ผู้อนุมัติ', '']}>
+              {advanced.map((r) => (
+                <tr key={r.id}>
+                  <td className="px-3 py-2.5">{r.department?.name ?? 'ทุกฝ่าย'}</td>
+                  <td className="px-3 py-2.5">{r.riskLevel ? RISK_LABEL[r.riskLevel] : 'ทุกระดับ'}</td>
+                  <td className="px-3 py-2.5">{r.approver.fullName}</td>
+                  <td className="px-3 py-2.5 text-right">
+                    {isAdmin && (
+                      <button onClick={async () => { if (confirm('ลบกฎนี้?')) { await api(`/admin/approval-rules/${r.id}`, { method: 'DELETE' }); reloadAll(); } }}
+                        className="rounded p-1.5 text-red-500 hover:bg-red-50" aria-label="ลบ"><Trash2 className="h-4 w-4" /></button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+        </details>
       )}
     </Card>
   );
@@ -457,6 +823,11 @@ interface NewsRow {
   isActive: boolean;
 }
 const NEWS_CAT = { ANNOUNCE: 'ประกาศ', GUIDELINE: 'แนวทางปฏิบัติ', WARNING: 'ข้อควรระวัง' };
+const NEWS_CAT_STYLE = {
+  ANNOUNCE: 'bg-sky-50 text-sky-700 ring-sky-200',
+  GUIDELINE: 'bg-green-50 text-green-700 ring-green-200',
+  WARNING: 'bg-amber-50 text-amber-700 ring-amber-200',
+};
 
 function NewsTab() {
   const { data, reload } = useApi<NewsRow[]>('/news/all');
@@ -483,50 +854,59 @@ function NewsTab() {
     }
   }
 
+  async function remove(n: NewsRow) {
+    if (!confirm(`ลบข่าว "${n.title}" ถาวร?\n(ถ้าแค่ไม่อยากให้แสดง ให้ปิด "แสดงบนหน้าหลัก" แทน)`)) return;
+    await api(`/news/${n.id}`, { method: 'DELETE' });
+    setEditing(null);
+    void reload();
+  }
+
   return (
-    <Card actions={<Button size="sm" onClick={() => { setError(null); setEditing({ category: 'ANNOUNCE', isActive: true }); }}><Plus className="h-4 w-4" /> เพิ่มข่าว</Button>}>
-      {!data ? <Spinner /> : (
+    <Card>
+      <Intro>ข่าวที่ “แสดง” จะขึ้นบนหน้าหลักของทุกคน (5 ข่าวล่าสุดหมุนในแบนเนอร์) และหน้าข่าวสาร · กดที่แถวเพื่อแก้ไขหรือลบ</Intro>
+      <div className="mb-3 flex">
+        <Button size="sm" className="ml-auto" onClick={() => { setError(null); setEditing({ category: 'ANNOUNCE', isActive: true }); }}><Plus className="h-4 w-4" /> เพิ่มข่าว</Button>
+      </div>
+      {!data ? <Spinner /> : !data.length ? <Empty>ยังไม่มีข่าว</Empty> : (
         <Table head={['หัวข้อ', 'ประเภท', 'วันที่', 'สถานะ', '']}>
           {data.map((n) => (
-            <tr key={n.id} className={cx(!n.isActive && 'text-slate-400')}>
-              <td className="px-3 py-2.5">{n.title}</td>
-              <td className="px-3 py-2.5">{NEWS_CAT[n.category]}</td>
-              <td className="px-3 py-2.5">{fmtDate(n.publishedAt)}</td>
-              <td className="px-3 py-2.5">{n.isActive ? 'แสดง' : 'ซ่อน'}</td>
-              <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                <button onClick={() => { setError(null); setEditing(n); }} className="rounded p-1.5 text-brand-600 hover:bg-brand-50" aria-label="แก้ไข"><Pencil className="h-4 w-4" /></button>
-                <button
-                  onClick={async () => {
-                    if (!confirm(`ลบข่าว "${n.title}" ถาวร?\n(ถ้าแค่ไม่อยากให้แสดง ให้แก้ไขแล้วเอาติ๊ก "แสดงบนหน้าหลัก" ออกแทน)`)) return;
-                    await api(`/news/${n.id}`, { method: 'DELETE' });
-                    void reload();
-                  }}
-                  className="rounded p-1.5 text-red-500 hover:bg-red-50"
-                  aria-label="ลบ"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </td>
+            <tr key={n.id} onClick={() => { setError(null); setEditing(n); }} className={cx('cursor-pointer hover:bg-brand-50/50', !n.isActive && 'text-slate-400')}>
+              <td className="px-3 py-3 font-medium">{n.title}</td>
+              <td className="px-3 py-3"><span className={cx('rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset', NEWS_CAT_STYLE[n.category])}>{NEWS_CAT[n.category]}</span></td>
+              <td className="whitespace-nowrap px-3 py-3">{fmtDate(n.publishedAt)}</td>
+              <td className="px-3 py-3"><ActivePill on={n.isActive} onText="แสดง" offText="ซ่อน" /></td>
+              <td className="px-3 py-3 text-right"><ChevronRight className="ml-auto h-4 w-4 text-slate-300" /></td>
             </tr>
           ))}
         </Table>
       )}
       <Modal open={!!editing} title={editing?.id ? 'แก้ไขข่าว' : 'เพิ่มข่าว'} onClose={() => setEditing(null)}>
         {editing && (
-          <form onSubmit={save} className="space-y-3">
-            <Field label="หัวข้อ" required><input className="input" value={editing.title ?? ''} onChange={(e) => setEditing({ ...editing, title: e.target.value })} required /></Field>
-            <Field label="รายละเอียด"><textarea className="input min-h-24" value={editing.body ?? ''} onChange={(e) => setEditing({ ...editing, body: e.target.value })} /></Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="ประเภท">
-                <select className="input" value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value as NewsRow['category'] })}>
-                  {Object.entries(NEWS_CAT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
-              </Field>
-              <Field label="วันที่ประกาศ"><input type="date" className="input" value={editing.publishedAt?.slice(0, 10) ?? ''} onChange={(e) => setEditing({ ...editing, publishedAt: e.target.value })} /></Field>
+          <form onSubmit={save} className="space-y-4">
+            <Field label="หัวข้อ" required><input className="input" value={editing.title ?? ''} onChange={(e) => setEditing({ ...editing, title: e.target.value })} required autoFocus /></Field>
+            <Field label="รายละเอียด"><textarea className="input min-h-28" value={editing.body ?? ''} onChange={(e) => setEditing({ ...editing, body: e.target.value })} /></Field>
+            <div>
+              <span className="mb-1.5 block text-sm font-medium text-slate-700">ประเภท</span>
+              <div className="grid grid-cols-3 gap-2">
+                {(Object.keys(NEWS_CAT) as NewsRow['category'][]).map((k) => (
+                  <button key={k} type="button" onClick={() => setEditing({ ...editing, category: k })}
+                    className={cx('rounded-xl px-3 py-2 text-sm font-semibold ring-1 ring-inset transition',
+                      editing.category === k ? cx(NEWS_CAT_STYLE[k], 'ring-2') : 'bg-white text-slate-500 ring-slate-200 hover:bg-slate-50')}>
+                    {NEWS_CAT[k]}
+                  </button>
+                ))}
+              </div>
             </div>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editing.isActive ?? true} onChange={(e) => setEditing({ ...editing, isActive: e.target.checked })} /> แสดงบนหน้าหลัก</label>
+            <Field label="วันที่ประกาศ"><input type="date" className="input" value={editing.publishedAt?.slice(0, 10) ?? ''} onChange={(e) => setEditing({ ...editing, publishedAt: e.target.value })} /></Field>
+            <Toggle on={editing.isActive ?? true} onChange={(isActive) => setEditing({ ...editing, isActive })} label="แสดงบนหน้าหลัก"
+              onText="ทุกคนเห็นข่าวนี้" offText="ซ่อนไว้ ยังไม่ลบ" />
             {error && <Alert>{error}</Alert>}
-            <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setEditing(null)}>ยกเลิก</Button><Button type="submit">บันทึก</Button></div>
+            <FormFooter onCancel={() => setEditing(null)}
+              left={editing.id && (
+                <Button type="button" variant="ghost" className="text-red-600 hover:bg-red-50" onClick={() => remove(editing as NewsRow)}>
+                  <Trash2 className="h-4 w-4" /> ลบข่าว
+                </Button>
+              )} />
           </form>
         )}
       </Modal>
@@ -595,7 +975,8 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
     }
   }
 
-  const toggle = (emp: HrmEmployee, role: RoleCode, on: boolean) => {
+  const toggle = (emp: HrmEmployee, role: RoleCode) => {
+    const on = !(picked[emp.code] ?? []).includes(role);
     setPicked((p) => ({ ...p, [emp.code]: on ? [...(p[emp.code] ?? []), role] : (p[emp.code] ?? []).filter((r) => r !== role) }));
     // First time APPROVER is ticked, suggest the employee's own ฝ่าย (they can change it).
     if (role === 'APPROVER' && on && !(headOf[emp.code] ?? []).length && emp.divisionId !== null) {
@@ -607,39 +988,51 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
   return (
     <Modal open={open} title="เพิ่มพนักงานจากระบบ HR (CyberHRM)" onClose={onClose} wide>
       <form onSubmit={search} className="flex gap-2">
-        <input className="input" placeholder="พิมพ์รหัสพนักงาน หรือชื่อ-นามสกุล" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
-        <Button type="submit" loading={busy === 'search'}><Search className="h-4 w-4" /> ค้นหา</Button>
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input className="input pl-9" placeholder="พิมพ์รหัสพนักงาน หรือชื่อ-นามสกุล แล้วกดค้นหา" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+        </div>
+        <Button type="submit" loading={busy === 'search'}>ค้นหา</Button>
       </form>
+      {!rows && <p className="mt-3 text-sm text-slate-500">ค้นหาพนักงานที่ยังทำงานอยู่ แล้วแตะเลือกสิทธิ์ที่ต้องการ กด “เพิ่มเป็นผู้ใช้” — คนนั้นเข้าระบบด้วยรหัส HR ของตัวเองได้ทันที</p>}
       {message && <div className="mt-3"><Alert kind={message.kind}>{message.text}</Alert></div>}
       {rows && !rows.length && <Empty>ไม่พบพนักงานที่ยังทำงานอยู่</Empty>}
       {rows && rows.length > 0 && (
         <ul className="mt-4 space-y-3">
           {rows.map((emp) => (
-            <li key={emp.code} className="rounded-lg border border-slate-200 p-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
+            <li key={emp.code} className="rounded-2xl border border-slate-200 p-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <Avatar name={emp.fullName} />
+                <div className="min-w-0">
                   <div className="font-semibold text-navy-800">{emp.fullName} <span className="font-normal text-slate-500">· {emp.code}</span></div>
                   <div className="text-sm text-slate-600">{emp.position ?? '-'}{emp.divisionName && ` · ฝ่าย${emp.divisionName}`}</div>
                 </div>
-                {emp.userId && <span className="rounded bg-green-50 px-2 py-0.5 text-xs font-medium text-green-700">มีในระบบแล้ว</span>}
+                {emp.userId && <span className="ml-auto rounded-full bg-green-50 px-2.5 py-0.5 text-xs font-medium text-green-700 ring-1 ring-green-200">มีในระบบแล้ว</span>}
               </div>
-              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-                {ALL_ROLES.map((r) => (
-                  <label key={r} className="flex items-center gap-1.5 text-sm">
-                    <input type="checkbox" checked={picked[emp.code]?.includes(r) ?? false} onChange={(e) => toggle(emp, r, e.target.checked)} />
-                    {ROLE_LABEL[r]}
-                  </label>
-                ))}
-                {picked[emp.code]?.includes('SECURITY') && (
-                  <div className="mt-2 w-full"><GatePicker value={gates[emp.code] ?? null} onChange={(g) => setGates((x) => ({ ...x, [emp.code]: g }))} /></div>
-                )}
-                {picked[emp.code]?.includes('APPROVER') && (
-                  <div className="mt-2 w-full">
-                    <HeadOfPicker divisions={divisions.data} selected={headOf[emp.code] ?? []} userId={emp.userId ?? undefined} onChange={(ids) => setHeadOf((h) => ({ ...h, [emp.code]: ids }))} />
-                  </div>
-                )}
-                <Button size="sm" className="ml-auto" loading={busy === emp.code} disabled={!!busy} onClick={() => save(emp)}>
-                  {emp.userId ? 'บันทึกสิทธิ์' : 'เพิ่มเป็นผู้ใช้'}
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {ALL_ROLES.map((r) => {
+                  const on = picked[emp.code]?.includes(r) ?? false;
+                  const Icon = ROLE_META[r].icon;
+                  return (
+                    <button key={r} type="button" onClick={() => toggle(emp, r)} aria-pressed={on}
+                      className={cx('flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium ring-1 ring-inset transition',
+                        on ? ROLE_META[r].chip : 'bg-white text-slate-500 ring-slate-200 hover:bg-slate-50')}>
+                      {on ? <Check className="h-3.5 w-3.5" /> : <Icon className="h-3.5 w-3.5" />} {ROLE_META[r].short}
+                    </button>
+                  );
+                })}
+              </div>
+              {picked[emp.code]?.includes('SECURITY') && (
+                <div className="mt-3"><GatePicker value={gates[emp.code] ?? null} onChange={(g) => setGates((x) => ({ ...x, [emp.code]: g }))} /></div>
+              )}
+              {picked[emp.code]?.includes('APPROVER') && (
+                <div className="mt-3">
+                  <HeadOfPicker divisions={divisions.data} selected={headOf[emp.code] ?? []} userId={emp.userId ?? undefined} onChange={(ids) => setHeadOf((h) => ({ ...h, [emp.code]: ids }))} />
+                </div>
+              )}
+              <div className="mt-3 flex justify-end">
+                <Button size="sm" loading={busy === emp.code} disabled={!!busy} onClick={() => save(emp)}>
+                  <Check className="h-4 w-4" /> {emp.userId ? 'บันทึกสิทธิ์' : 'เพิ่มเป็นผู้ใช้'}
                 </Button>
               </div>
             </li>
@@ -660,22 +1053,22 @@ function HeadOfPicker({ divisions, selected, userId, onChange }: {
   onChange: (ids: number[]) => void;
 }) {
   return (
-    <div className="rounded-lg border border-brand-100 bg-brand-50 p-3">
+    <div className="rounded-2xl border border-violet-200 bg-violet-50/50 p-3">
       <div className="mb-2 text-sm font-medium text-navy-800">เป็นหัวหน้า (ผู้อนุมัติเข้าพื้นที่) ของฝ่าย <span className="text-red-500">*</span></div>
       {!divisions ? (
         <span className="text-sm text-slate-500">กำลังโหลดรายชื่อฝ่าย...</span>
       ) : (
-        <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
+        <div className="grid gap-1.5 sm:grid-cols-2">
           {divisions.map((d) => {
             const on = selected.includes(d.id);
             const others = d.approvers.filter((a) => a.id !== userId).map((a) => a.fullName);
             return (
-              <label key={d.id} className="flex items-start gap-2 text-sm">
+              <label key={d.id} className={cx('flex cursor-pointer items-start gap-2 rounded-xl px-2 py-1.5 text-sm transition', on ? 'bg-white ring-1 ring-violet-300' : 'hover:bg-white/70')}>
                 <input type="checkbox" className="mt-0.5" checked={on} onChange={(e) => onChange(e.target.checked ? [...selected, d.id] : selected.filter((x) => x !== d.id))} />
                 <span>
-                  {d.name}
+                  <span className={cx(on && 'font-medium text-navy-800')}>{d.name}</span>
                   {others.length > 0 && (
-                    <span className="ml-1 text-xs text-slate-500">{on ? `(ร่วมกับ ${others.join(', ')})` : `(มีหัวหน้าแล้ว: ${others.join(', ')})`}</span>
+                    <span className="block text-xs text-slate-500">{on ? `ร่วมกับ ${others.join(', ')}` : `มีหัวหน้าแล้ว: ${others.join(', ')}`}</span>
                   )}
                 </span>
               </label>
@@ -683,7 +1076,7 @@ function HeadOfPicker({ divisions, selected, userId, onChange }: {
           })}
         </div>
       )}
-      <p className="mt-2 text-xs text-slate-600">แต่ละฝ่ายมีหัวหน้าได้หลายคน — คำขอที่เลือกฝ่ายนี้จะส่งถึงทุกคน และคนใดคนหนึ่งอนุมัติก็ผ่านหลังผู้จัดการฝ่าย HR อนุมัติ</p>
+      <p className="mt-2 text-xs text-slate-600">แต่ละฝ่ายมีหัวหน้าได้หลายคน — คำขอที่เลือกฝ่ายนี้จะส่งถึงทุกคน และคนใดคนหนึ่งอนุมัติก็ผ่าน</p>
     </div>
   );
 }

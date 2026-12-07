@@ -44,6 +44,8 @@ features were verified with ad-hoc API scripts and the in-app browser.
 
 **Order changed 7 ธ.ค. 2569 (user's request): พนักงาน → หัวหน้าฝ่าย → HR → จป. → รปภ.** (was พนักงาน → จป. → HR → หัวหน้าฝ่าย → รปภ.).
 Status names are unchanged, only the transitions moved; requests already mid-flow on that day simply continue from their status under the new order.
+**Everything จป.-related is ON HOLD (user, 7 ธ.ค. 2569)**: the จป. approval step, safety training sets, and confirming the quiz answer keys —
+do not raise them as next steps until the user brings them back.
 **The จป. step can be switched off** (user asked 7 ธ.ค. 2569 to skip it for now — **currently OFF**): ตั้งค่าระบบ → หัวหน้าฝ่าย (สายอนุมัติ) →
 "ข้ามขั้นตอน จป. / เปิดขั้นตอน จป." (ADMIN only; `PUT /admin/workflow`, read by everyone via `GET /master/workflow`; stored in `system_settings`
 key `workflow.safetyStep`, helper `api/src/common/settings.ts`; each change audited, entity `setting`). While off, HR approval is final
@@ -81,6 +83,10 @@ The request detail API returns `pendingApprovers` and `canApprove` for the viewe
   `ResignStatus = 1 AND (EndDate IS NULL OR EndDate > now)` (`WORKING_SQL` / `isWorking` in `hrm.service.ts`); a password match on anyone else → blocked + deactivated.
   The first version had this backwards, so no real employee could log in — never reuse `ResignStatus = 0` as "active".
 - **Never select `AccountNO` or `TaxID`** (bank account / tax ID) from `V_Bank`.
+- Settings page (`/admin`, redesigned 7 ธ.ค. 2569 for ease of use): grouped tabs remembered in the URL hash (`/admin#areas`), whole-row click to edit,
+  search + role filter chips + "ต้องตั้งค่าเพิ่ม" (guard without gate / approver without ฝ่าย) on users, role cards with descriptions in the user dialog.
+  Tab "หัวหน้าฝ่าย" is one row per ฝ่าย (from `/master/divisions`): add/remove heads there writes the same `approval_rules` rows (dept, no risk);
+  "(ตามสังกัด)" = no rule, falling back to approvers in that ฝ่าย; old risk-level / any-ฝ่าย rules sit in a collapsed section.
 - Admin → ตั้งค่าระบบ → ผู้ใช้งานและสิทธิ์ → "เพิ่มพนักงานจาก HR" searches HR and grants roles before first login.
   When APPROVER is ticked (here or in the edit dialog) the admin must also tick **which ฝ่าย the person heads**
   (`HeadOfPicker`; saved as `approval_rules` rows with a department and no risk level via `AdminController.applyHeadOf`).
@@ -171,8 +177,9 @@ Admin assigns each guard a gate (`User.gate`, shown in the user edit dialog when
 Rules (`GateService.checkIn/checkOut`): ป้อม 2 entry needs the visitor already INSIDE via ป้อม 1 (`RequestVisitor.inFactory` marks "in the factory zone");
 ป้อม 2 exit only clears `inFactory`; the final exit is at ป้อม 1 (allowed even if the ป้อม 2 exit was forgotten, noted in the log).
 
-**ตรวจก่อนออก (exit check, user's request 7 ธ.ค. 2569 — anti-theft; built simple because guards are not tech-savvy):** every "บันทึกออก" (single,
-group, both gates, guard console + general view) opens `ExitCheckDialog` (`web/components/gate-shared.tsx`): name + car plate in big text, two huge
+**ตรวจก่อนออก (exit check, user's request 7 ธ.ค. 2569 — anti-theft; built simple because guards are not tech-savvy):** **checked once, at ป้อม 1 only**
+(user's decision 7 ธ.ค. 2569: ป้อม 2 exit just marks "left the factory zone", one tap, no dialog, no `exitCheck` needed, holds are not released there).
+Every ป้อม 1 "บันทึกออก" (single, group, guard console + general view) opens `ExitCheckDialog` (`web/components/gate-shared.tsx`): name + car plate in big text, two huge
 buttons **"ปกติ — ให้ออก"** / **"พบปัญหา"**. The API refuses an exit without `exitCheck: 'PASS'` (`GateActionDto`/`GroupActionDto`); the log gets
 `GateLog.exitChecked`. "พบปัญหา" → tap a reason (พบของบริษัทในรถ / พบของในกระเป๋า-สัมภาระ / ไม่ยอมให้ตรวจ / อื่นๆ = note required), optional note
 and phone-camera photo → `POST /gate/visitors/:id/issue` (multipart, SECURITY) creates a `GateIssue` (table `gate_issues`) and notifies the HR role

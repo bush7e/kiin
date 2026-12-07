@@ -428,22 +428,21 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     const visitor = await this.visitorWithRequest(visitorId);
     const gate = await this.gateFor(user, dto);
     if (visitor.gateStatus !== 'INSIDE') throw new BadRequestException('บุคคลนี้ยังไม่ได้บันทึกเข้าพื้นที่');
-    // Every exit (both gates) starts with checking the car and bags.
-    if (dto.exitCheck !== 'PASS') throw new BadRequestException('กรุณาตรวจรถและสัมภาระก่อนบันทึกออก');
-
     if (gate === 'FACTORY') {
-      // Leaving the factory zone only; the final exit is recorded at ป้อม 1.
+      // Leaving the factory zone only — no car/bag check here (customer, 7 ธ.ค. 2569): everyone is checked once, at ป้อม 1.
       if (!visitor.inFactory) throw new BadRequestException('บุคคลนี้ไม่ได้อยู่ในโซนโรงงาน');
       await this.prisma.$transaction(async (tx) => {
         const cur = await this.lockFresh(tx, visitorId);
         if (cur.gateStatus !== 'INSIDE') throw new BadRequestException('บุคคลนี้ยังไม่ได้บันทึกเข้าพื้นที่');
         if (!cur.inFactory) throw new BadRequestException('บุคคลนี้ไม่ได้อยู่ในโซนโรงงาน');
         await tx.requestVisitor.update({ where: { id: visitorId }, data: { inFactory: false } });
-        const released = await this.release(tx, user, visitorId);
-        await tx.gateLog.create({ data: this.log(user, visitor, 'OUT', released ? { ...dto, note: [dto.note, RELEASED_NOTE].filter(Boolean).join(' · ') } : dto, gate) });
+        await tx.gateLog.create({ data: this.log(user, visitor, 'OUT', { ...dto, exitCheck: undefined }, gate) });
       });
       return;
     }
+
+    // The final exit (ป้อม 1) always starts with checking the car and bags.
+    if (dto.exitCheck !== 'PASS') throw new BadRequestException('กรุณาตรวจรถและสัมภาระก่อนบันทึกออก');
 
     const completed = await this.prisma.$transaction(async (tx) => {
       const cur = await this.lockFresh(tx, visitorId);
@@ -536,8 +535,13 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
         id: true, reason: true, note: true, gate: true, photo: true, createdAt: true, releasedAt: true,
         hrResult: true, hrNote: true, hrAt: true, hrBy: { select: { fullName: true } },
         guard: { select: { fullName: true } },
-        visitor: { select: { id: true, fullName: true, vehiclePlate: true, gateStatus: true } },
-        request: { select: { id: true, requestNo: true, applicantOrg: true, requester: { select: { fullName: true, phone: true } } } },
+        visitor: { select: { id: true, fullName: true, position: true, idCardNo: true, vehiclePlate: true, gateStatus: true } },
+        request: {
+          select: {
+            id: true, requestNo: true, applicantOrg: true, applicantName: true, purpose: true, visitDateFrom: true, visitDateTo: true, timeFrom: true, timeTo: true,
+            requester: { select: { fullName: true, phone: true, position: true, department: { select: { name: true } } } },
+          },
+        },
       },
     });
     const openCount = query.tab === 'all' ? await this.prisma.gateIssue.count({ where: { releasedAt: null } }) : rows.length;
