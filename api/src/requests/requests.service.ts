@@ -325,7 +325,7 @@ export class RequestsService {
       photoRequested: dto.photoRequested,
       photoReason: dto.photoRequested ? dto.photoReason?.trim() || null : null,
       visitorTypeId: dto.visitorTypeId,
-      approvalDepartmentId: dto.approvalDepartmentId ?? null,
+      approvalDepartmentId: dto.approvalDepartmentId || null, // 0 = not chosen yet (draft)
       visitorTypeOther: dto.visitorTypeOther?.trim() || null,
       areaOther: dto.areaOther?.trim() || null,
       factoryAccess: dto.factoryAccess ?? null,

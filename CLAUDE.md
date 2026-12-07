@@ -183,7 +183,18 @@ Only the on-screen QR pass is coloured — the FM-51110-60 PDF is unchanged; no 
 
 Plan and the customer's 5 Google Forms: see memory `safety-training-plan.md`. One core keyed by **normalized ID number + set**, 3 doors:
 (1) request form section 4 "อบรมความปลอดภัย" on the employee's device (full-screen `TrainingRunner`: rules → clip → pick person → quiz → result),
-(2) self-service page by ID number — **not built yet (step 2)**, (3) จป. records a pass by hand (`/training` page → "บันทึกผลอบรมด้วยมือ", method MANUAL).
+(2) self-service link (built 7 ธ.ค. 2569, see below), (3) จป. records a pass by hand (`/training` page → "บันทึกผลอบรมด้วยมือ", method MANUAL).
+- **Door 2 — "ส่งลิงก์ให้ผู้เข้าพื้นที่ทำเอง"** (section 4 of the form): saves the form first (a new request moves to `/requests/:id/edit?link=1`, which opens
+  the dialog), then `POST /training/request/:id/link` (owner/ADMIN; `{renew:true}` replaces the token = cancels the old link) → dialog with link, QR,
+  copy/share. One link per request for the whole party (`Request.trainingLinkToken`). Public page `web/app/t/[token]/page.tsx` (no login, outside `(main)`):
+  ID number → rules → clip → quiz → "อบรมผ่าน". API `TrainingLinkController` (`/training/link/:token[/identify|/views|/views/:id|/attempts]`, all `@Public`).
+  The ID number must be one on that request; the page never lists names/IDs. Each person has their own sitting (`TrainingView.idCardNo`, `viaLink`) and
+  must read the rules / watch the clip themselves. Wrong ID numbers lock for 15 min: 5 per address (last X-Forwarded-For hop) or 10 per link (in memory).
+  The link works only while the request is DRAFT/RETURNED, its set is on, and until `visitDateTo`. Grading is shared (`TrainingService.grade`);
+  link attempts are stored as QUIZ with `viaLink = true` and `userId` = the requester. **Customer decision (7 ธ.ค. 2569): screens show only "ผ่าน" —
+  never which channel (link / employee's device)**; the request page hides "บนเครื่องของ…" for link sittings. Section 4 re-checks every 10 s while a link is out.
+  **Go-live: IT publishes the site with HTTPS and sets `PUBLIC_URL` in `api/.env`** (the link/QR use it; otherwise the browser's own address, which on the LAN
+  only works on the factory Wi-Fi — the dialog says so). Minimum to expose: `/t/*`, `/api/training/link/*`, `/api/training/images/*` and the Next.js assets (`/_next/*`, `/logo.png`).
 - API `api/src/training/training.ts` (controller `training`); UI `web/components/training.tsx`, จป. page `web/app/(main)/training/page.tsx` (menu for SAFETY).
 - Tables: `training_quizzes/questions` (quizzes are shared between sets), `training_sets` (`isActive`, `validDays` 365), `training_views` (rules read /
   clip ended, valid 12 h, required before an attempt), `training_attempts` (`expiresAt`; a pass also writes a `PersonRecord` TRAINING → shows in ค้นหาบุคคล).

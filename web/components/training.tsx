@@ -8,22 +8,26 @@ import {
   ChevronRight,
   CircleAlert,
   Clock,
+  Copy,
   GraduationCap,
   Hand,
+  Link2,
   Loader2,
   PlayCircle,
   RotateCcw,
+  Share2,
   ShieldCheck,
   Trophy,
   UserRound,
   X,
   XCircle,
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, useApi } from '@/lib/api';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import { normalizeIdCard, validIdCard } from '@/lib/idcard';
-import { Alert, Button, Card, cx, Spinner } from './ui';
+import { Alert, Button, Card, cx, Modal, Spinner } from './ui';
 
 export const LETTERS = ['ก', 'ข', 'ค', 'ง', 'จ', 'ฉ'];
 
@@ -43,7 +47,7 @@ export interface TrainingSetOption {
 /** URL of a quiz picture (question or choice) stored by the API. */
 export const trainingImage = (file: string) => `/api/training/images/${encodeURIComponent(file)}`;
 
-interface TakeData {
+export interface TakeData {
   id: number;
   name: string;
   rulesTitle: string | null;
@@ -69,13 +73,13 @@ export interface PersonStatus {
   attempts: number;
 }
 
-interface View {
+export interface View {
   id: number;
   rulesAckAt: string | null;
   videoEndedAt: string | null;
 }
 
-interface AttemptResult {
+export interface AttemptResult {
   score: number;
   total: number;
   passScore: number;
@@ -234,20 +238,62 @@ export function useTrainingStatus(setId: number | null, people: Trainee[]) {
 
 // ---------- the form section (door 1) ----------
 
-export function TrainingFormSection({ set, people, requestId, onAllPassed }: {
+export function TrainingFormSection({ set, people, requestId, onAllPassed, onPrepareLink }: {
   set: TrainingSetOption;
   people: Trainee[];
   requestId?: number;
   onAllPassed: (ok: boolean) => void;
+  /** Saves the form and returns the request id (null = the page is moving to the saved request). */
+  onPrepareLink?: () => Promise<number | null>;
 }) {
   const named = people.filter((p) => p.fullName.trim());
   const { of, loading, reload } = useTrainingStatus(set.id, named);
   const [open, setOpen] = useState(false);
+  const [linkFor, setLinkFor] = useState<number | null>(null);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  // Visitors train on their own phones: keep checking while a link is out and someone has not passed yet.
+  const [linkOut, setLinkOut] = useState(false);
   const missingId = named.filter((p) => !validIdCard(p.idCardNo));
   const passed = named.filter((p) => of(p)?.pass).length;
   const allPassed = named.length > 0 && passed === named.length;
   useEffect(() => onAllPassed(allPassed), [allPassed, onAllPassed]);
   const pct = named.length ? Math.round((passed / named.length) * 100) : 0;
+  const canStart = named.length > 0 && missingId.length === 0 && !allPassed;
+
+  useEffect(() => {
+    if (!linkOut || allPassed) return;
+    const t = setInterval(() => void reload(), 10_000);
+    return () => clearInterval(t);
+  }, [linkOut, allPassed, reload]);
+
+  const openLink = useCallback(async () => {
+    if (!onPrepareLink) return;
+    setLinkBusy(true);
+    setLinkError(null);
+    try {
+      const id = await onPrepareLink();
+      if (id) {
+        setLinkFor(id);
+        setLinkOut(true);
+      }
+    } catch (e) {
+      setLinkError((e as Error).message);
+    } finally {
+      setLinkBusy(false);
+    }
+  }, [onPrepareLink]);
+
+  // A new request was just saved for the link: its edit page opens with ?link=1 → show the dialog straight away.
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    if (autoOpened.current || !requestId || !onPrepareLink || !canStart) return;
+    if (new URLSearchParams(window.location.search).get('link') !== '1') return;
+    autoOpened.current = true;
+    window.history.replaceState(null, '', window.location.pathname);
+    setLinkFor(requestId);
+    setLinkOut(true);
+  }, [requestId, onPrepareLink, canStart]);
 
   return (
     <div className="space-y-4">
@@ -263,10 +309,18 @@ export function TrainingFormSection({ set, people, requestId, onAllPassed }: {
             <span className="rounded-full bg-white/15 px-2 py-0.5">ผลใช้ได้ {validDaysLabel(set.validDays)}</span>
           </div>
         </div>
-        <button type="button" className={cx(WHITE_BTN, 'text-brand-700')} disabled={!named.length || missingId.length > 0 || allPassed} onClick={() => setOpen(true)}>
-          <PlayCircle className="h-4 w-4" /> {allPassed ? 'อบรมครบแล้ว' : passed ? 'อบรมต่อ' : 'เริ่มโหมดอบรม'}
-        </button>
+        <div className="flex w-full flex-col gap-2 sm:w-auto">
+          <button type="button" className={cx(WHITE_BTN, 'text-brand-700')} disabled={!canStart} onClick={() => setOpen(true)}>
+            <PlayCircle className="h-4 w-4" /> {allPassed ? 'อบรมครบแล้ว' : passed ? 'อบรมต่อบนเครื่องนี้' : 'เริ่มโหมดอบรม'}
+          </button>
+          {onPrepareLink && !allPassed && (
+            <button type="button" className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-white/15 px-4 py-2.5 text-sm font-semibold text-white ring-1 ring-white/40 transition hover:bg-white/25 disabled:cursor-not-allowed disabled:opacity-60 sm:py-2" disabled={!canStart || linkBusy} onClick={() => void openLink()}>
+              {linkBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />} ส่งลิงก์ให้ผู้เข้าพื้นที่ทำเอง
+            </button>
+          )}
+        </div>
       </div>
+      {linkError && <Alert>{linkError}</Alert>}
 
       <div>
         <div className="mb-1.5 flex items-center justify-between text-sm">
@@ -300,7 +354,24 @@ export function TrainingFormSection({ set, people, requestId, onAllPassed }: {
       {allPassed ? (
         <Alert kind="success">ผู้เข้าพื้นที่ทุกคนผ่านการอบรมแล้ว — ส่งคำขอได้</Alert>
       ) : (
-        <p className="text-xs text-slate-500">ทำบนเครื่องนี้โดยมีผู้เข้าพื้นที่อยู่ด้วย: อ่านกฎ → ดูคลิปพร้อมกันครั้งเดียว → แต่ละคนแตะชื่อตัวเองทำแบบทดสอบ · คนที่เคยผ่านชุดนี้และยังไม่หมดอายุไม่ต้องทำซ้ำ · ส่งคำขอได้เมื่อทุกคนผ่าน</p>
+        <div className="space-y-1 text-xs text-slate-500">
+          <p><b className="text-slate-600">ทำบนเครื่องนี้</b> (มีผู้เข้าพื้นที่อยู่ด้วย): อ่านกฎ → ดูคลิปพร้อมกันครั้งเดียว → แต่ละคนแตะชื่อตัวเองทำแบบทดสอบ</p>
+          {onPrepareLink && <p><b className="text-slate-600">หรือส่งลิงก์</b> ให้ผู้เข้าพื้นที่ทำเองบนมือถือ — แต่ละคนกรอกเลขบัตรของตัวเอง ผลจะขึ้นในรายชื่อด้านบนเอง</p>}
+          <p>คนที่เคยผ่านชุดนี้และยังไม่หมดอายุไม่ต้องทำซ้ำ · ส่งคำขอได้เมื่อทุกคนผ่าน</p>
+        </div>
+      )}
+
+      {linkFor && (
+        <TrainingLinkDialog
+          requestId={linkFor}
+          setName={set.name}
+          passed={passed}
+          total={named.length}
+          onClose={() => {
+            setLinkFor(null);
+            void reload();
+          }}
+        />
       )}
 
       {open && (
@@ -315,6 +386,273 @@ export function TrainingFormSection({ set, people, requestId, onAllPassed }: {
         />
       )}
     </div>
+  );
+}
+
+// ---------- the self-service link (door 2) — share dialog in the form ----------
+
+interface LinkInfo {
+  token: string | null;
+  createdAt: string | null;
+  expiresOn: string;
+  open: boolean;
+  closedReason: string | null;
+  baseUrl: string | null;
+}
+
+/** Copy that also works on plain http (LAN address), where navigator.clipboard is not available. */
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  }
+}
+
+export function TrainingLinkDialog({ requestId, setName, passed, total, onClose }: { requestId: number; setName: string; passed: number; total: number; onClose: () => void }) {
+  const [info, setInfo] = useState<LinkInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // Which copy button was pressed last ('link' = the address only, 'message' = text + address), for its "copied" tick.
+  const [copied, setCopied] = useState<'link' | 'message' | null>(null);
+
+  const make = useCallback(
+    async (renew = false) => {
+      setBusy(true);
+      setError(null);
+      try {
+        setInfo(await api<LinkInfo>(`/training/request/${requestId}/link`, { body: { renew } }));
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [requestId],
+  );
+  useEffect(() => void make(false), [make]);
+
+  const url = info?.token ? `${info.baseUrl ?? window.location.origin}/t/${info.token}` : '';
+  const message = `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด (${setName})\nเปิดลิงก์แล้วกรอกเลขบัตรประชาชนของคุณ ดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}`;
+  const lan = /^http:\/\/(localhost|127\.|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url);
+
+  const copy = async (what: 'link' | 'message') => {
+    if (await copyText(what === 'link' ? url : message)) {
+      setCopied(what);
+      setTimeout(() => setCopied(null), 2000);
+    }
+  };
+  const share = async () => {
+    try {
+      await navigator.share({ title: 'ลิงก์อบรมความปลอดภัย', text: message });
+    } catch {
+      /* closed the share sheet */
+    }
+  };
+
+  return (
+    <Modal open title="ส่งลิงก์ให้ผู้เข้าพื้นที่ทำเอง" onClose={onClose}>
+      {error && <div className="mb-3"><Alert>{error}</Alert></div>}
+      {!info ? (
+        !error && <Spinner label="กำลังสร้างลิงก์…" />
+      ) : !info.open || !info.token ? (
+        <Alert kind="warning">{info.closedReason ?? 'สร้างลิงก์ไม่ได้'}</Alert>
+      ) : (
+        <div className="space-y-4">
+          <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
+            <div className="shrink-0 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-200">
+              <QRCodeSVG value={url} size={164} level="M" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-2 text-sm text-slate-600">
+              <p>ส่งลิงก์นี้ให้ผู้เข้าพื้นที่ทุกคน (ทาง LINE หรือให้สแกน QR) — <b className="text-slate-800">ใช้ลิงก์เดียวกันได้ทั้งคณะ</b> แต่ละคนกรอกเลขบัตรประชาชนของตัวเอง แล้วดูคลิปและทำแบบทดสอบบนมือถือ</p>
+              <p className="flex items-center gap-1.5 text-xs"><Clock className="h-3.5 w-3.5" /> ใช้ได้จนกว่าจะส่งคำขอ หรือถึงวันที่ {fmtDate(info.expiresOn, 'long')}</p>
+              {total > 0 && passed >= total ? (
+                <div className="flex items-center gap-2 rounded-xl bg-green-50 px-3 py-2 text-xs font-medium text-green-800 ring-1 ring-green-200">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" /> อบรมผ่านครบทุกคนแล้ว — ปิดหน้าต่างนี้แล้วกด “ส่งคำขอ” ได้เลย
+                </div>
+              ) : (
+                <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs ring-1 ring-slate-200">
+                  <span>ผ่านแล้ว <b className="text-slate-800">{passed}/{total}</b> คน</span>
+                  <span className="flex items-center gap-1 text-slate-500"><Loader2 className="h-3 w-3 animate-spin" /> อัปเดตเองทุก 10 วินาที</span>
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <input readOnly className="input min-w-0 flex-1 text-xs" value={url} onFocus={(e) => e.target.select()} aria-label="ลิงก์อบรม" />
+            <Button type="button" variant={copied === 'link' ? 'success' : 'outline'} className="shrink-0" onClick={() => void copy('link')}>
+              {copied === 'link' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied === 'link' ? 'Copied' : 'Copy'}
+            </Button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" onClick={() => void copy('message')}>{copied === 'message' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied === 'message' ? 'คัดลอกแล้ว' : 'คัดลอกข้อความ + ลิงก์'}</Button>
+            {typeof navigator !== 'undefined' && 'share' in navigator && (
+              <Button type="button" variant="outline" onClick={() => void share()}><Share2 className="h-4 w-4" /> แชร์ (LINE ฯลฯ)</Button>
+            )}
+            <Button type="button" variant="ghost" loading={busy} onClick={() => confirm('สร้างลิงก์ใหม่? ลิงก์เดิมที่ส่งไปแล้วจะใช้ไม่ได้ทันที') && void make(true)}>
+              <RotateCcw className="h-4 w-4" /> ยกเลิกลิงก์เดิม / สร้างใหม่
+            </Button>
+          </div>
+          {lan && (
+            <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">
+              ตอนนี้ลิงก์เปิดได้เฉพาะในเครือข่ายของบริษัท (Wi-Fi โรงงาน) — เมื่อฝ่าย IT เปิดเว็บสู่อินเทอร์เน็ตแล้ว ผู้เข้าพื้นที่จะเปิดจากที่ไหนก็ได้
+            </p>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+// ---------- pieces shared by the training mode (door 1) and the self-service link page (door 2) ----------
+
+type Question = TakeData['questions'][number];
+
+export function RulesCard({ rulesTitle, rules, hint }: { rulesTitle: string | null; rules: string[]; hint: string }) {
+  return (
+      <div className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-6">
+        <div className="flex items-start gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700"><BookOpenCheck className="h-5 w-5" /></span>
+          <div>
+            <h3 className="font-bold text-navy-800">{rulesTitle || 'กฎระเบียบความปลอดภัย'}</h3>
+            <p className="text-xs text-slate-500">{rules.length} ข้อ — {hint}</p>
+          </div>
+        </div>
+        <ol className="mt-4 space-y-2">
+          {rules.map((r, i) => (
+            <li key={i} className="flex gap-3 rounded-xl bg-slate-50 px-3 py-2.5 text-sm leading-relaxed text-slate-700">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-[11px] font-bold text-white">{i + 1}</span>
+              <span>{r}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+  );
+}
+
+export function QuizCard({ name, questions, q, setQ, answers, setAnswers }: {
+  name: string;
+  questions: Question[];
+  q: number;
+  setQ: React.Dispatch<React.SetStateAction<number>>;
+  answers: (number | null)[];
+  setAnswers: React.Dispatch<React.SetStateAction<(number | null)[]>>;
+}) {
+  const answered = answers.filter((a) => a !== null).length;
+  return (
+      <div className="mx-auto max-w-2xl space-y-2.5 sm:space-y-4">
+        <div className="flex items-center gap-3 rounded-2xl bg-white px-3 py-2 shadow-sm ring-1 ring-slate-200 sm:px-4 sm:py-3">
+          <span className="hidden h-10 w-10 shrink-0 sm:flex items-center justify-center rounded-full bg-brand-50 text-brand-700"><UserRound className="h-5 w-5" /></span>
+          <div className="min-w-0 flex-1">
+            <div className="hidden text-xs text-slate-500 sm:block">ผู้ทำแบบทดสอบ</div>
+            <div className="truncate font-bold text-navy-800">{name}</div>
+          </div>
+          <div className="text-right text-xs text-slate-500">ตอบแล้ว<div className="font-bold text-brand-700 sm:text-lg">{answered}/{questions.length}</div></div>
+        </div>
+
+        <div className="flex flex-wrap justify-center gap-1 sm:gap-1.5">
+          {questions.map((_, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => setQ(i)}
+              aria-label={`ข้อ ${i + 1}`}
+              className={cx('h-7 w-7 rounded-full text-xs font-semibold transition sm:h-8 sm:w-8', i === q ? 'bg-brand-600 text-white ring-2 ring-brand-100 sm:ring-4' : answers[i] !== null ? 'bg-brand-100 text-brand-700' : 'bg-white text-slate-500 ring-1 ring-slate-200')}
+            >
+              {i + 1}
+            </button>
+          ))}
+        </div>
+
+        <div className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-6">
+          <div className="text-xs font-semibold text-brand-600">ข้อ {q + 1} จาก {questions.length}</div>
+          <h3 className="mt-1 text-base font-bold leading-snug text-navy-800 sm:text-lg">{questions[q].text}</h3>
+          <div className={cx(questions[q].image && 'md:mt-4 md:grid md:grid-cols-2 md:items-center md:gap-5')}>
+          {questions[q].image && (
+            <div className="mt-3 flex justify-center rounded-2xl bg-slate-50 p-2 ring-1 ring-slate-200 sm:mt-4 md:mt-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={trainingImage(questions[q].image!)} alt="รูปประกอบคำถาม" className="max-h-[15vh] w-auto max-w-full rounded-lg object-contain md:max-h-[40vh]" />
+            </div>
+          )}
+          {(() => {
+            const pics = questions[q].choiceImages ?? [];
+            const withPics = pics.some(Boolean);
+            const pick = (ci: number) => {
+              setAnswers((a) => a.map((x, j) => (j === q ? ci : x)));
+              if (q < questions.length - 1) setTimeout(() => setQ((n) => Math.min(n + 1, questions.length - 1)), 220);
+            };
+            return (
+              <div className={cx('mt-3 grid sm:mt-4', questions[q].image && 'md:mt-0', withPics ? cx('grid-cols-2 gap-2 sm:gap-3', questions[q].choices.length <= 4 ? 'md:grid-cols-4' : 'md:grid-cols-3') : 'gap-2 sm:gap-2.5')}>
+                {questions[q].choices.map((c, ci) => {
+                  const sel = answers[q] === ci;
+                  const badge = <span className={cx('flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold', sel ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600')}>{LETTERS[ci]}</span>;
+                  if (withPics) {
+                    return (
+                      <button key={ci} type="button" onClick={() => pick(ci)}
+                        className={cx('group flex flex-col overflow-hidden rounded-2xl border-2 text-left transition', sel ? 'border-brand-500 bg-brand-50 shadow-md ring-2 ring-brand-200' : 'border-slate-200 bg-white hover:border-brand-200 hover:shadow-sm')}>
+                        <span className="flex h-[12vh] max-h-40 min-h-20 items-center justify-center bg-slate-50 p-1.5 sm:h-[18vh] sm:p-2">
+                          {pics[ci] ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={trainingImage(pics[ci])} alt={c} className="max-h-full max-w-full rounded-md object-contain" />
+                          ) : <span className="text-xs text-slate-400">ไม่มีรูป</span>}
+                        </span>
+                        <span className={cx('flex items-center gap-2 border-t px-2.5 py-2 text-[15px] sm:px-3 sm:py-2.5', sel ? 'border-brand-200 text-navy-800' : 'border-slate-100 text-slate-700')}>
+                          {badge}
+                          <span className="min-w-0 flex-1 font-medium">{c}</span>
+                          {sel && <CheckCircle2 className="h-5 w-5 shrink-0 text-brand-600" />}
+                        </span>
+                      </button>
+                    );
+                  }
+                  return (
+                    <button key={ci} type="button" onClick={() => pick(ci)}
+                      className={cx('flex items-center gap-3 rounded-2xl border-2 px-3 py-2.5 text-left text-[15px] transition sm:px-4 sm:py-3', sel ? 'border-brand-500 bg-brand-50 text-navy-800' : 'border-slate-200 bg-white text-slate-700 hover:border-brand-200 hover:bg-slate-50')}>
+                      {badge}
+                      <span className="flex-1">{c}</span>
+                      {sel && <CheckCircle2 className="h-5 w-5 text-brand-600" />}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
+          </div>
+        </div>
+      </div>
+  );
+}
+
+export function ResultCard({ result, name, retryHint = 'ทบทวนกับพนักงานผู้พาเข้าหรือ จป. แล้วทำใหม่ได้' }: { result: AttemptResult; name: string; retryHint?: string }) {
+  return (
+      <div className="mx-auto max-w-xl space-y-4 text-center">
+        <div className={cx('relative overflow-hidden rounded-[2rem] p-6 text-white shadow-xl sm:p-8', result.passed ? 'bg-gradient-to-br from-leaf-600 to-emerald-500' : 'bg-gradient-to-br from-rose-600 to-red-500')}>
+          <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10" />
+          <div className="relative mx-auto flex h-32 w-32 flex-col items-center justify-center rounded-full bg-white/15 ring-4 ring-white/30">
+            <span className="text-4xl font-black">{result.score}</span>
+            <span className="text-sm text-white/80">จาก {result.total}</span>
+          </div>
+          <div className="relative mt-4 text-2xl font-extrabold">{result.passed ? 'ผ่านการอบรม' : 'ยังไม่ผ่าน'}</div>
+          <div className="relative mt-1 text-sm text-white/90">
+            {name} · เกณฑ์ผ่าน {result.passScore} ข้อ
+            {result.passed && result.expiresAt && <> · ใช้ได้ถึง {fmtDate(result.expiresAt, 'long')}</>}
+          </div>
+        </div>
+        {!result.passed && (
+          <div className="rounded-2xl bg-white p-4 text-left text-sm text-slate-700 shadow-sm ring-1 ring-slate-200">
+            <b>ข้อที่ตอบผิด:</b> {result.wrong.join(', ')}
+            <p className="mt-1 text-xs text-slate-500">{retryHint}</p>
+          </div>
+        )}
+      </div>
   );
 }
 
@@ -452,23 +790,7 @@ export function TrainingRunner({ setId, people, requestId, onClose }: { setId: n
           {!t || !step ? (
             take.error ? <Alert>{take.error}</Alert> : <Spinner />
           ) : step === 'rules' ? (
-            <div className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-6">
-              <div className="flex items-start gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700"><BookOpenCheck className="h-5 w-5" /></span>
-                <div>
-                  <h3 className="font-bold text-navy-800">{t.rulesTitle || 'กฎระเบียบความปลอดภัย'}</h3>
-                  <p className="text-xs text-slate-500">{t.rules.length} ข้อ — อ่านให้ผู้เข้าพื้นที่ฟัง หรือให้อ่านพร้อมกัน</p>
-                </div>
-              </div>
-              <ol className="mt-4 space-y-2">
-                {t.rules.map((r, i) => (
-                  <li key={i} className="flex gap-3 rounded-xl bg-slate-50 px-3 py-2.5 text-sm leading-relaxed text-slate-700">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-[11px] font-bold text-white">{i + 1}</span>
-                    <span>{r}</span>
-                  </li>
-                ))}
-              </ol>
-            </div>
+            <RulesCard rulesTitle={t.rulesTitle} rules={t.rules} hint="อ่านให้ผู้เข้าพื้นที่ฟัง หรือให้อ่านพร้อมกัน" />
           ) : step === 'video' ? (
             <div className="space-y-4">
               <div className="aspect-video w-full overflow-hidden rounded-3xl bg-black shadow-lg ring-1 ring-slate-900/10">
@@ -527,106 +849,9 @@ export function TrainingRunner({ setId, people, requestId, onClose }: { setId: n
               )}
             </div>
           ) : step === 'quiz' && who !== null ? (
-            <div className="mx-auto max-w-2xl space-y-2.5 sm:space-y-4">
-              <div className="flex items-center gap-3 rounded-2xl bg-white px-3 py-2 shadow-sm ring-1 ring-slate-200 sm:px-4 sm:py-3">
-                <span className="hidden h-10 w-10 shrink-0 sm:flex items-center justify-center rounded-full bg-brand-50 text-brand-700"><UserRound className="h-5 w-5" /></span>
-                <div className="min-w-0 flex-1">
-                  <div className="hidden text-xs text-slate-500 sm:block">ผู้ทำแบบทดสอบ</div>
-                  <div className="truncate font-bold text-navy-800">{people[who].fullName}</div>
-                </div>
-                <div className="text-right text-xs text-slate-500">ตอบแล้ว<div className="font-bold text-brand-700 sm:text-lg">{answered}/{t.questions.length}</div></div>
-              </div>
-
-              <div className="flex flex-wrap justify-center gap-1 sm:gap-1.5">
-                {t.questions.map((_, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => setQ(i)}
-                    aria-label={`ข้อ ${i + 1}`}
-                    className={cx('h-7 w-7 rounded-full text-xs font-semibold transition sm:h-8 sm:w-8', i === q ? 'bg-brand-600 text-white ring-2 ring-brand-100 sm:ring-4' : answers[i] !== null ? 'bg-brand-100 text-brand-700' : 'bg-white text-slate-500 ring-1 ring-slate-200')}
-                  >
-                    {i + 1}
-                  </button>
-                ))}
-              </div>
-
-              <div className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-6">
-                <div className="text-xs font-semibold text-brand-600">ข้อ {q + 1} จาก {t.questions.length}</div>
-                <h3 className="mt-1 text-base font-bold leading-snug text-navy-800 sm:text-lg">{t.questions[q].text}</h3>
-                <div className={cx(t.questions[q].image && 'md:mt-4 md:grid md:grid-cols-2 md:items-center md:gap-5')}>
-                {t.questions[q].image && (
-                  <div className="mt-3 flex justify-center rounded-2xl bg-slate-50 p-2 ring-1 ring-slate-200 sm:mt-4 md:mt-0">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={trainingImage(t.questions[q].image!)} alt="รูปประกอบคำถาม" className="max-h-[15vh] w-auto max-w-full rounded-lg object-contain md:max-h-[40vh]" />
-                  </div>
-                )}
-                {(() => {
-                  const pics = t.questions[q].choiceImages ?? [];
-                  const withPics = pics.some(Boolean);
-                  const pick = (ci: number) => {
-                    setAnswers((a) => a.map((x, j) => (j === q ? ci : x)));
-                    if (q < t.questions.length - 1) setTimeout(() => setQ((n) => Math.min(n + 1, t.questions.length - 1)), 220);
-                  };
-                  return (
-                    <div className={cx('mt-3 grid sm:mt-4', t.questions[q].image && 'md:mt-0', withPics ? cx('grid-cols-2 gap-2 sm:gap-3', t.questions[q].choices.length <= 4 ? 'md:grid-cols-4' : 'md:grid-cols-3') : 'gap-2 sm:gap-2.5')}>
-                      {t.questions[q].choices.map((c, ci) => {
-                        const sel = answers[q] === ci;
-                        const badge = <span className={cx('flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold', sel ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600')}>{LETTERS[ci]}</span>;
-                        if (withPics) {
-                          return (
-                            <button key={ci} type="button" onClick={() => pick(ci)}
-                              className={cx('group flex flex-col overflow-hidden rounded-2xl border-2 text-left transition', sel ? 'border-brand-500 bg-brand-50 shadow-md ring-2 ring-brand-200' : 'border-slate-200 bg-white hover:border-brand-200 hover:shadow-sm')}>
-                              <span className="flex h-[12vh] max-h-40 min-h-20 items-center justify-center bg-slate-50 p-1.5 sm:h-[18vh] sm:p-2">
-                                {pics[ci] ? (
-                                  // eslint-disable-next-line @next/next/no-img-element
-                                  <img src={trainingImage(pics[ci])} alt={c} className="max-h-full max-w-full rounded-md object-contain" />
-                                ) : <span className="text-xs text-slate-400">ไม่มีรูป</span>}
-                              </span>
-                              <span className={cx('flex items-center gap-2 border-t px-2.5 py-2 text-[15px] sm:px-3 sm:py-2.5', sel ? 'border-brand-200 text-navy-800' : 'border-slate-100 text-slate-700')}>
-                                {badge}
-                                <span className="min-w-0 flex-1 font-medium">{c}</span>
-                                {sel && <CheckCircle2 className="h-5 w-5 shrink-0 text-brand-600" />}
-                              </span>
-                            </button>
-                          );
-                        }
-                        return (
-                          <button key={ci} type="button" onClick={() => pick(ci)}
-                            className={cx('flex items-center gap-3 rounded-2xl border-2 px-3 py-2.5 text-left text-[15px] transition sm:px-4 sm:py-3', sel ? 'border-brand-500 bg-brand-50 text-navy-800' : 'border-slate-200 bg-white text-slate-700 hover:border-brand-200 hover:bg-slate-50')}>
-                            {badge}
-                            <span className="flex-1">{c}</span>
-                            {sel && <CheckCircle2 className="h-5 w-5 text-brand-600" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                })()}
-                </div>
-              </div>
-            </div>
+            <QuizCard name={people[who].fullName} questions={t.questions} q={q} setQ={setQ} answers={answers} setAnswers={setAnswers} />
           ) : step === 'result' && result && who !== null ? (
-            <div className="mx-auto max-w-xl space-y-4 text-center">
-              <div className={cx('relative overflow-hidden rounded-[2rem] p-6 text-white shadow-xl sm:p-8', result.passed ? 'bg-gradient-to-br from-leaf-600 to-emerald-500' : 'bg-gradient-to-br from-rose-600 to-red-500')}>
-                <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10" />
-                <div className="relative mx-auto flex h-32 w-32 flex-col items-center justify-center rounded-full bg-white/15 ring-4 ring-white/30">
-                  <span className="text-4xl font-black">{result.score}</span>
-                  <span className="text-sm text-white/80">จาก {result.total}</span>
-                </div>
-                <div className="relative mt-4 text-2xl font-extrabold">{result.passed ? 'ผ่านการอบรม' : 'ยังไม่ผ่าน'}</div>
-                <div className="relative mt-1 text-sm text-white/90">
-                  {people[who].fullName} · เกณฑ์ผ่าน {result.passScore} ข้อ
-                  {result.passed && result.expiresAt && <> · ใช้ได้ถึง {fmtDate(result.expiresAt, 'long')}</>}
-                </div>
-              </div>
-              {!result.passed && (
-                <div className="rounded-2xl bg-white p-4 text-left text-sm text-slate-700 shadow-sm ring-1 ring-slate-200">
-                  <b>ข้อที่ตอบผิด:</b> {result.wrong.join(', ')}
-                  <p className="mt-1 text-xs text-slate-500">ทบทวนกับพนักงานผู้พาเข้าหรือ จป. แล้วทำใหม่ได้</p>
-                </div>
-              )}
-            </div>
+            <ResultCard result={result} name={people[who].fullName} />
           ) : null}
         </div>
 
@@ -695,7 +920,7 @@ export function TrainingRunner({ setId, people, requestId, onClose }: { setId: n
 
 interface RequestTraining {
   set: { id: number; name: string; isActive: boolean } | null;
-  views: { id: number; by: string; createdAt: string; rulesAckAt: string | null; videoEndedAt: string | null }[];
+  views: { id: number; by: string; viaLink?: boolean; createdAt: string; rulesAckAt: string | null; videoEndedAt: string | null }[];
   canSeeAnswers: boolean;
   visitors: {
     visitorId: number;
@@ -751,7 +976,7 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
           <>
             {view.rulesAckAt && <span className="flex items-center gap-1 rounded-full bg-green-50 px-3 py-1 text-green-800 ring-1 ring-green-200"><Check className="h-3 w-3" /> อ่านกฎ {fmtDateTime(view.rulesAckAt)}</span>}
             {view.videoEndedAt && <span className="flex items-center gap-1 rounded-full bg-green-50 px-3 py-1 text-green-800 ring-1 ring-green-200"><Check className="h-3 w-3" /> ดูคลิปจบ {fmtDateTime(view.videoEndedAt)}</span>}
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">บนเครื่องของ {view.by}</span>
+            {!view.viaLink && <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">บนเครื่องของ {view.by}</span>}
           </>
         )}
       </div>

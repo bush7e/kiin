@@ -274,6 +274,9 @@ model Request {
   /// ชุดอบรมความปลอดภัยที่ผู้เข้าพื้นที่ต้องผ่านก่อนส่งคำขอ (ว่าง = ไม่มีชุดอบรมสำหรับงานนี้); ไม่พิมพ์ลงแบบฟอร์ม FM-51110-60
   trainingSetId    Int?
   trainingSet      TrainingSet?  @relation(fields: [trainingSetId], references: [id])
+  /// ลิงก์อบรมที่พนักงานส่งให้ผู้เข้าพื้นที่ทำเองบนมือถือ (/t/<token>); ใช้ได้เฉพาะก่อนส่งคำขอ (DRAFT/RETURNED) และไม่เกินวันเข้างาน
+  trainingLinkToken String?      @unique
+  trainingLinkAt   DateTime?
 
   // Workflow
   status           RequestStatus @default(DRAFT)
@@ -579,8 +582,13 @@ model TrainingView {
   set          TrainingSet       @relation(fields: [setId], references: [id])
   requestId    Int?
   request      Request?          @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  /// เครื่องของใคร — ทำผ่านลิงก์ = พนักงานเจ้าของคำขอ
   userId       Int
   user         User              @relation(fields: [userId], references: [id])
+  /// ผู้เข้าพื้นที่ทำเองผ่านลิงก์ (บันทึกไว้ตรวจย้อนหลัง ไม่แสดงบนหน้าจอ)
+  viaLink      Boolean           @default(false)
+  /// ทำผ่านลิงก์: เลขบัตรของคนที่ดูคลิปรอบนี้ (แต่ละคนต้องดูเอง)
+  idCardNo     String?
   rulesAckAt   DateTime?
   videoEndedAt DateTime?
   createdAt    DateTime          @default(now())
@@ -604,6 +612,8 @@ model TrainingAttempt {
   /// เครื่องของใคร (QUIZ) หรือ จป. ที่บันทึก (MANUAL)
   userId     Int
   user       User           @relation(fields: [userId], references: [id])
+  /// ผู้เข้าพื้นที่ทำเองผ่านลิงก์ (บันทึกไว้ตรวจย้อนหลัง ไม่แสดงบนหน้าจอ)
+  viaLink    Boolean        @default(false)
   score      Int?
   total      Int?
   passed     Boolean

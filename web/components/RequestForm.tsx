@@ -194,19 +194,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
 
     setSaving(mode);
     try {
-      // "เอกสารแนบ มี/ไม่มี" on the FM form follows the files actually attached.
-      const body = { ...f, areaOther: areaOtherOn ? f.areaOther.trim() : '', hasAttachment: attachments.length + pending.length > 0, trainingSetId: f.trainingSetId || null, areaIds, visitors: rows.map((v) => ({ fullName: v.fullName, position: v.position.trim(), idCardNo: v.idCardNo.trim() ? normalizeIdCard(v.idCardNo) : '', vehiclePlate: plateOf(v) })) };
-      const saved = existing
-        ? await api<{ id: number }>(`/requests/${existing.id}`, { method: 'PUT', body })
-        : await api<{ id: number }>('/requests', { body });
-      for (const p of pending) {
-        const fd = new FormData();
-        fd.append('file', p.file);
-        if (p.docSubject) fd.append('docSubject', p.docSubject);
-        if (p.docNo) fd.append('docNo', p.docNo);
-        if (p.docDate) fd.append('docDate', p.docDate);
-        await api(`/requests/${saved.id}/attachments`, { body: fd });
-      }
+      const saved = await persist();
       if (mode === 'submit') await api(`/requests/${saved.id}/submit`, { body: { hostConfirmed: true } });
       refreshTasks();
       router.push(`/requests/${saved.id}`);
@@ -214,6 +202,44 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
       setError((err as Error).message);
       setSaving(null);
     }
+  }
+
+  /** Save the form as it is (draft or the returned request) and upload the files waiting to go. */
+  async function persist() {
+    const rows = visitors.filter((v) => v.fullName.trim());
+    // "เอกสารแนบ มี/ไม่มี" on the FM form follows the files actually attached.
+    const body = { ...f, areaOther: areaOtherOn ? f.areaOther.trim() : '', hasAttachment: attachments.length + pending.length > 0, trainingSetId: f.trainingSetId || null, areaIds, visitors: rows.map((v) => ({ fullName: v.fullName, position: v.position.trim(), idCardNo: v.idCardNo.trim() ? normalizeIdCard(v.idCardNo) : '', vehiclePlate: plateOf(v) })) };
+    const saved = existing
+      ? await api<{ id: number }>(`/requests/${existing.id}`, { method: 'PUT', body })
+      : await api<{ id: number }>('/requests', { body });
+    for (const p of pending) {
+      const fd = new FormData();
+      fd.append('file', p.file);
+      if (p.docSubject) fd.append('docSubject', p.docSubject);
+      if (p.docNo) fd.append('docNo', p.docNo);
+      if (p.docDate) fd.append('docDate', p.docDate);
+      await api(`/requests/${saved.id}/attachments`, { body: fd });
+    }
+    return saved;
+  }
+
+  /**
+   * Section 4 "ส่งลิงก์ให้ผู้เข้าพื้นที่ทำเอง": the link works from the names and ID numbers stored on the request,
+   * so the form is saved first. A new request moves to its edit page, which then opens the link dialog.
+   */
+  async function saveForLink(): Promise<number | null> {
+    if (!f.visitorTypeId) throw new Error('กรุณาเลือกประเภทบุคคลภายนอก (ส่วนที่ 3) ก่อนส่งลิงก์อบรม');
+    const saved = await persist();
+    if (!existing) {
+      router.replace(`/requests/${saved.id}/edit?link=1`);
+      return null;
+    }
+    if (pending.length) {
+      const fresh = await api<RequestDetail>(`/requests/${saved.id}`);
+      setAttachments(fresh.attachments);
+      setPending([]);
+    }
+    return saved.id;
   }
 
   async function removeExisting(id: number) {
@@ -523,7 +549,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
 
       {activeSet && (
         <Section no={4} title="อบรมความปลอดภัย" hint="อ่านกฎ → ดูคลิป → ทำแบบทดสอบทีละคน บนเครื่องนี้โดยมีผู้เข้าพื้นที่อยู่ด้วย">
-          <TrainingFormSection set={activeSet} people={trainees} requestId={existing?.id} onAllPassed={setTrainingOk} />
+          <TrainingFormSection set={activeSet} people={trainees} requestId={existing?.id} onAllPassed={setTrainingOk} onPrepareLink={saveForLink} />
         </Section>
       )}
 
