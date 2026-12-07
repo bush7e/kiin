@@ -213,59 +213,154 @@ export class DashboardService {
 
     const wb = new ExcelJS.Workbook();
     wb.creator = 'ระบบขออนุญาตเข้าพื้นที่';
-    const ws = wb.addWorksheet('คำขอเข้าพื้นที่', { views: [{ state: 'frozen', ySplit: 4, xSplit: 2 }] });
-    const cols: { header: string; key: string; width: number; center?: boolean; date?: boolean }[] = [
-      { header: 'ลำดับ', key: 'no', width: 7, center: true },
-      { header: 'เลขที่คำขอ', key: 'requestNo', width: 13, center: true },
-      { header: 'สถานะ', key: 'status', width: 22 },
-      { header: 'วันที่เข้า', key: 'from', width: 13, center: true, date: true },
-      { header: 'ถึงวันที่', key: 'to', width: 13, center: true, date: true },
-      { header: 'เวลา', key: 'time', width: 14, center: true },
-      { header: 'ผู้ขออนุญาต', key: 'applicant', width: 24 },
-      { header: 'หน่วยงาน / บริษัท', key: 'org', width: 28 },
-      { header: 'ประเภท', key: 'type', width: 26 },
-      { header: 'วัตถุประสงค์', key: 'purpose', width: 40 },
-      { header: 'จำนวนคน', key: 'count', width: 10, center: true },
-      { header: 'รายชื่อผู้เข้าพื้นที่', key: 'names', width: 36 },
-      { header: 'ทะเบียนรถ', key: 'plates', width: 18 },
-      { header: 'ระดับความเสี่ยง', key: 'risk', width: 14, center: true },
-      { header: 'พนักงานผู้พาเข้า', key: 'host', width: 24 },
-      { header: 'หน่วยงานผู้พาเข้า', key: 'dept', width: 26 },
-      { header: 'ฝ่ายที่ไปทำงาน', key: 'workDept', width: 26 },
-      { header: 'โซนที่เข้า', key: 'zone', width: 20 },
-      { header: 'ผู้อนุมัติ', key: 'approver', width: 24 },
-      { header: 'วันที่ส่งคำขอ', key: 'submitted', width: 17, center: true, date: true },
-      { header: 'วันที่อนุมัติ', key: 'approved', width: 17, center: true, date: true },
+    const HEAD_ROW = 6;
+    const ws = wb.addWorksheet('คำขอเข้าพื้นที่', {
+      views: [{ state: 'frozen', ySplit: HEAD_ROW, xSplit: 2, showGridLines: false }],
+      properties: { defaultRowHeight: 20 },
+    });
+    type Col = { header: string; key: string; width: number; center?: boolean };
+    // Columns in three bands so the reader can find things: the request, the visitors, who brought / approved them.
+    const groups: { title: string; fill: string; cols: Col[] }[] = [
+      {
+        title: 'คำขอ', fill: 'FF0F2A5C', cols: [
+          { header: 'ลำดับ', key: 'no', width: 8, center: true },
+          { header: 'เลขที่คำขอ', key: 'requestNo', width: 14, center: true },
+          { header: 'สถานะ', key: 'status', width: 22, center: true },
+          { header: 'วันที่เข้า', key: 'from', width: 12, center: true },
+          { header: 'ถึงวันที่', key: 'to', width: 12, center: true },
+          { header: 'เวลา', key: 'time', width: 13, center: true },
+        ],
+      },
+      {
+        title: 'บุคคลภายนอก', fill: 'FF0369A1', cols: [
+          { header: 'หน่วยงาน / บริษัท', key: 'org', width: 30 },
+          { header: 'ผู้ขออนุญาต', key: 'applicant', width: 22 },
+          { header: 'ประเภท', key: 'type', width: 32 },
+          { header: 'วัตถุประสงค์', key: 'purpose', width: 36 },
+          { header: 'จำนวน (คน)', key: 'count', width: 9, center: true },
+          { header: 'รายชื่อผู้เข้าพื้นที่', key: 'names', width: 30 },
+          { header: 'ทะเบียนรถ', key: 'plates', width: 18 },
+          { header: 'โซนที่เข้า', key: 'zone', width: 18, center: true },
+        ],
+      },
+      {
+        title: 'ผู้พาเข้าและการอนุมัติ', fill: 'FF475569', cols: [
+          { header: 'พนักงานผู้พาเข้า', key: 'host', width: 22 },
+          { header: 'หน่วยงานผู้พาเข้า', key: 'dept', width: 24 },
+          { header: 'ฝ่ายที่ไปทำงาน', key: 'workDept', width: 24 },
+          { header: 'ความเสี่ยง', key: 'risk', width: 11, center: true },
+          { header: 'ผู้อนุมัติ', key: 'approver', width: 22 },
+          { header: 'ส่งคำขอเมื่อ', key: 'submitted', width: 17, center: true },
+          { header: 'อนุมัติเมื่อ', key: 'approved', width: 17, center: true },
+        ],
+      },
     ];
+    const cols = groups.flatMap((g) => g.cols);
     ws.columns = cols.map((c) => ({ key: c.key, width: c.width }));
     const last = cols.length;
+    const FONT = 'Tahoma';
+    const solid = (argb: string): ExcelJS.Fill => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+    const thin = (argb = 'FFE2E8F0'): Partial<ExcelJS.Border> => ({ style: 'thin', color: { argb } });
 
-    ws.mergeCells(1, 1, 1, last);
-    ws.getCell('A1').value = 'รายงานคำขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ในเขตโรงงาน — บริษัท น้ำตาลสุรินทร์ จำกัด';
-    ws.getCell('A1').font = { name: 'Tahoma', size: 14, bold: true, color: { argb: 'FF0F2A5C' } };
-    ws.mergeCells(2, 1, 2, last);
-    const range = from || to ? `วันที่เข้าพื้นที่ ${from || 'เริ่มต้น'} ถึง ${to || 'ปัจจุบัน'}` : 'ทุกช่วงเวลา';
-    ws.getCell('A2').value = `${range} · จำนวน ${requests.length} คำขอ · ออกรายงาน ${todayBkk()}`;
-    ws.getCell('A2').font = { name: 'Tahoma', size: 10, color: { argb: 'FF64748B' } };
-    ws.getRow(1).height = 26;
-
-    const head = ws.getRow(4);
-    cols.forEach((c, i) => (head.getCell(i + 1).value = c.header));
-    head.height = 28;
-    head.eachCell((cell) => {
-      cell.font = { name: 'Tahoma', bold: true, color: { argb: 'FFFFFFFF' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D4ED8' } };
-      cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
-      cell.border = { bottom: { style: 'thin', color: { argb: 'FF0F2A5C' } } };
-    });
-
-    const RISK_TH: Record<string, string> = { LOW: 'ต่ำ', MEDIUM: 'ปานกลาง', HIGH: 'สูง' };
-    const STATUS_FILL: Record<string, string> = {
-      APPROVED: 'FFDCFCE7', IN_PROGRESS: 'FFCFFAFE', COMPLETED: 'FFDBEAFE',
-      REJECTED: 'FFFEE2E2', CANCELLED: 'FFF1F5F9', EXPIRED: 'FFF1F5F9',
+    // Dates in Thai style with the Buddhist year (06/11/2569), as people here read them.
+    const thDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${Number(iso.slice(0, 4)) + 543}`;
+    const thDateTime = (d: Date | null) => {
+      if (!d) return '';
+      const iso = new Date(d.getTime() + 7 * 3_600_000).toISOString();
+      return `${thDate(iso)} ${iso.slice(11, 16)}`;
     };
-    const RISK_FILL: Record<string, string> = { LOW: 'FFDCFCE7', MEDIUM: 'FFFEF3C7', HIGH: 'FFFEE2E2' };
-    const bkk = (d: Date | null) => (d ? new Date(d.getTime() + 7 * 3_600_000) : null);
+
+    // ----- title -----
+    ws.mergeCells(1, 1, 1, last);
+    const title = ws.getCell(1, 1);
+    title.value = 'รายงานคำขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ในเขตโรงงาน';
+    title.font = { name: FONT, size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
+    title.fill = solid('FF0F2A5C');
+    title.alignment = { vertical: 'middle', indent: 1 };
+    ws.getRow(1).height = 34;
+    ws.mergeCells(2, 1, 2, last);
+    const sub = ws.getCell(2, 1);
+    const range = from || to
+      ? `วันที่เข้าพื้นที่ ${from ? thDate(from) : 'เริ่มต้น'} ถึง ${to ? thDate(to) : 'ปัจจุบัน'}`
+      : 'ทุกช่วงเวลา';
+    sub.value = `บริษัท น้ำตาลสุรินทร์ จำกัด  ·  ${range}  ·  ออกรายงานวันที่ ${thDate(todayBkk())}  ·  แบบฟอร์มอ้างอิง FM-51110-60`;
+    sub.font = { name: FONT, size: 10, color: { argb: 'FFDBEAFE' } };
+    sub.fill = solid('FF0F2A5C');
+    sub.alignment = { vertical: 'middle', indent: 1 };
+    ws.getRow(2).height = 22;
+
+    // ----- summary strip: big numbers per status family -----
+    const fam = (statuses: RequestStatus[]) => requests.filter((r) => statuses.includes(r.status)).length;
+    const kpis: { label: string; value: number; fill: string; font: string }[] = [
+      { label: 'คำขอทั้งหมด', value: requests.length, fill: 'FFF1F5F9', font: 'FF0F2A5C' },
+      { label: 'อนุมัติ / เข้าพื้นที่แล้ว', value: fam(GROUPS.approved), fill: 'FFDCFCE7', font: 'FF166534' },
+      { label: 'รอดำเนินการ', value: fam(GROUPS.pending), fill: 'FFFEF3C7', font: 'FF92400E' },
+      { label: 'ไม่อนุมัติ', value: fam(GROUPS.rejected), fill: 'FFFEE2E2', font: 'FF991B1B' },
+      { label: 'ยกเลิก / หมดอายุ', value: fam(GROUPS.cancelled), fill: 'FFF1F5F9', font: 'FF64748B' },
+      { label: 'ผู้เข้าพื้นที่ (คน)', value: requests.reduce((n, r) => n + r.visitorCount, 0), fill: 'FFE0F2FE', font: 'FF075985' },
+    ];
+    ws.getRow(3).height = 8;
+    ws.getRow(4).height = 38;
+    // spread the boxes over the first columns, about 3 columns each
+    let c0 = 1;
+    for (const k of kpis) {
+      const span = c0 === 1 ? 3 : 2;
+      ws.mergeCells(4, c0, 4, c0 + span - 1);
+      const cell = ws.getCell(4, c0);
+      cell.value = { richText: [
+        { text: `${k.value.toLocaleString('th-TH')}  `, font: { name: FONT, size: 16, bold: true, color: { argb: k.font } } },
+        { text: k.label, font: { name: FONT, size: 10, color: { argb: k.font } } },
+      ] };
+      cell.fill = solid(k.fill);
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      cell.border = { top: thin('FFFFFFFF'), left: thin('FFFFFFFF'), bottom: thin('FFFFFFFF'), right: thin('FFFFFFFF') };
+      c0 += span;
+    }
+    ws.getRow(5).height = 8;
+
+    // ----- two header rows: band + column names -----
+    const band = ws.getRow(HEAD_ROW - 1);
+    band.height = 20;
+    const head = ws.getRow(HEAD_ROW);
+    head.height = 30;
+    let start = 1;
+    for (const g of groups) {
+      const end = start + g.cols.length - 1;
+      ws.mergeCells(HEAD_ROW - 1, start, HEAD_ROW - 1, end);
+      const cell = band.getCell(start);
+      cell.value = g.title;
+      cell.font = { name: FONT, size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = solid(g.fill);
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      g.cols.forEach((c, i) => {
+        const h = head.getCell(start + i);
+        h.value = c.header;
+        h.font = { name: FONT, size: 10, bold: true, color: { argb: 'FF0F172A' } };
+        h.fill = solid('FFE2E8F0');
+        h.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+        h.border = { bottom: { style: 'medium', color: { argb: g.fill } }, right: thin('FFFFFFFF') };
+      });
+      start = end + 1;
+    }
+
+    // ----- data -----
+    const RISK_TH: Record<string, string> = { LOW: 'ต่ำ', MEDIUM: 'ปานกลาง', HIGH: 'สูง' };
+    const STATUS_STYLE: Record<RequestStatus, [string, string]> = {
+      DRAFT: ['FFF1F5F9', 'FF64748B'],
+      PENDING_APPROVAL: ['FFFEF3C7', 'FF92400E'],
+      PENDING_HR: ['FFFEF3C7', 'FF92400E'],
+      PENDING_SAFETY: ['FFFEF3C7', 'FF92400E'],
+      RETURNED: ['FFFFEDD5', 'FF9A3412'],
+      APPROVED: ['FFDCFCE7', 'FF166534'],
+      IN_PROGRESS: ['FFDBEAFE', 'FF1E40AF'],
+      COMPLETED: ['FFCCFBF1', 'FF115E59'],
+      REJECTED: ['FFFEE2E2', 'FF991B1B'],
+      CANCELLED: ['FFF1F5F9', 'FF64748B'],
+      EXPIRED: ['FFF1F5F9', 'FF64748B'],
+    };
+    const RISK_STYLE: Record<string, [string, string]> = {
+      LOW: ['FFDCFCE7', 'FF166534'], MEDIUM: ['FFFEF3C7', 'FF92400E'], HIGH: ['FFFEE2E2', 'FF991B1B'],
+    };
 
     requests.forEach((r, idx) => {
       const risk = r.assessments[0]?.riskLevel;
@@ -273,49 +368,62 @@ export class DashboardService {
         no: idx + 1,
         requestNo: r.requestNo,
         status: STATUS_TH[r.status],
-        from: r.visitDateFrom,
-        to: r.visitDateTo,
-        time: `${r.timeFrom} - ${r.timeTo}`,
-        applicant: r.applicantName,
+        from: thDate(dateOnly(r.visitDateFrom)),
+        to: thDate(dateOnly(r.visitDateTo)),
+        time: `${r.timeFrom}–${r.timeTo}`,
         org: r.applicantOrg,
+        applicant: r.applicantName,
         type: r.visitorTypeOther ? `${r.visitorType.name}: ${r.visitorTypeOther}` : r.visitorType.name,
         purpose: r.purpose,
         count: r.visitorCount,
-        names: r.visitors.map((v) => v.fullName).join('\n'),
-        plates: r.visitors.map((v) => v.vehiclePlate).filter(Boolean).join('\n'),
-        risk: risk ? RISK_TH[risk] : '-',
+        names: r.visitors.map((v, i) => `${i + 1}. ${v.fullName}`).join('\n'),
+        plates: [...new Set(r.visitors.map((v) => v.vehiclePlate?.trim()).filter(Boolean))].join('\n') || '-',
+        zone: r.factoryAccess === false ? 'โซนนอก (ออฟฟิศ)' : 'โซนใน (โรงงาน)',
         host: r.requester.fullName,
         dept: r.department?.name ?? '',
         workDept: r.approvalDepartment?.name ?? '',
-        zone: r.factoryAccess === false ? 'เฉพาะโซนออฟฟิศ' : 'ออฟฟิศ + โรงงาน',
+        risk: risk ? RISK_TH[risk] : '-',
         approver: r.approver?.fullName ?? '',
-        submitted: bkk(r.submittedAt),
-        approved: bkk(r.approvedAt),
+        submitted: thDateTime(r.submittedAt),
+        approved: thDateTime(r.approvedAt),
       });
-      row.font = { name: 'Tahoma', size: 10 };
+      const stripe = idx % 2 ? 'FFF8FAFC' : 'FFFFFFFF';
       row.eachCell({ includeEmpty: true }, (cell, n) => {
         const c = cols[n - 1];
         if (!c) return;
-        cell.alignment = { vertical: 'top', horizontal: c.center ? 'center' : 'left', wrapText: true };
-        cell.border = { bottom: { style: 'hair', color: { argb: 'FFCBD5E1' } } };
-        if (c.key === 'from' || c.key === 'to') cell.numFmt = 'dd/mm/yyyy';
-        if (c.key === 'submitted' || c.key === 'approved') cell.numFmt = 'dd/mm/yyyy hh:mm';
+        cell.font = { name: FONT, size: 10, color: { argb: 'FF1E293B' } };
+        cell.fill = solid(stripe);
+        cell.alignment = { vertical: 'middle', horizontal: c.center ? 'center' : 'left', wrapText: true, indent: c.center ? 0 : 1 };
+        cell.border = { bottom: thin(), right: thin('FFF1F5F9') };
       });
-      const fill = (key: string, argb?: string) => {
-        if (!argb) return;
-        row.getCell(key).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb } };
+      row.getCell('requestNo').font = { name: FONT, size: 10, bold: true, color: { argb: 'FF0F2A5C' } };
+      row.getCell('org').font = { name: FONT, size: 10, bold: true, color: { argb: 'FF1E293B' } };
+      const pill = (key: string, style?: [string, string]) => {
+        if (!style) return;
+        const cell = row.getCell(key);
+        cell.fill = solid(style[0]);
+        cell.font = { name: FONT, size: 10, bold: true, color: { argb: style[1] } };
       };
-      fill('status', STATUS_FILL[r.status]);
-      fill('risk', risk && RISK_FILL[risk]);
-      if (idx % 2) {
-        row.eachCell({ includeEmpty: true }, (cell) => {
-          if (!cell.fill || cell.fill.type !== 'pattern') cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
-        });
-      }
+      pill('status', STATUS_STYLE[r.status]);
+      pill('risk', risk ? RISK_STYLE[risk] : undefined);
+      for (const key of ['from', 'to', 'time', 'submitted', 'approved']) row.getCell(key).font = { name: FONT, size: 10, color: { argb: 'FF334155' } };
     });
 
-    ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: last } };
-    ws.pageSetup = { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+    if (!requests.length) {
+      ws.mergeCells(HEAD_ROW + 1, 1, HEAD_ROW + 1, last);
+      const e = ws.getCell(HEAD_ROW + 1, 1);
+      e.value = 'ไม่มีคำขอในช่วงเวลาที่เลือก';
+      e.font = { name: FONT, size: 11, italic: true, color: { argb: 'FF64748B' } };
+      e.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(HEAD_ROW + 1).height = 30;
+    }
+
+    ws.autoFilter = { from: { row: HEAD_ROW, column: 1 }, to: { row: HEAD_ROW, column: last } };
+    ws.pageSetup = {
+      orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+      printTitlesRow: `${HEAD_ROW - 1}:${HEAD_ROW}`, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.5, header: 0.2, footer: 0.2 },
+    };
+    ws.headerFooter = { oddFooter: '&8รายงานคำขอเข้าพื้นที่ — บริษัท น้ำตาลสุรินทร์ จำกัด&Rหน้า &P / &N' };
     return Buffer.from(await wb.xlsx.writeBuffer());
   }
 }

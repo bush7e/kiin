@@ -24,7 +24,7 @@ export function QrScanner({ onScan }: { onScan: (text: string) => void }) {
           () => undefined,
         );
       } catch {
-        setError('เปิดกล้องไม่ได้ กรุณาอนุญาตการใช้กล้อง หรือพิมพ์รหัสจากบัตรแทน');
+        setError('เปิดกล้องไม่ได้ กรุณาอนุญาตการใช้กล้อง หรือพิมพ์เลขที่บนบัตรแทน');
       }
     })();
     return () => {

@@ -216,6 +216,8 @@ Only the on-screen QR pass is coloured — the FM-51110-60 PDF is unchanged; no 
 - `Request.groupToken`: one QR for the whole party, made at approval (older approved requests get one when first opened). Scanning it returns
   `{ group: true }` and the gate dialog lets the guard tick who came and record them together (`POST /gate/requests/:id/in|out`);
   per-person rules still apply and per-person QR passes still work.
+- The gate's "พิมพ์เลขที่บนบัตร" box (when the camera can't scan) takes the request number printed on the pass — `44`, `0044`, `2569/0044`,
+  `2569-44` (no year = this BE year) — and opens the party like the group QR (`GateService.typedRequestNo`); only approved requests. Long QR tokens still work there.
 - Open question for the customer: how long ID numbers are kept / who may see them (PDPA).
 
 ## Safety training (อบรมความปลอดภัย) — step 1 built 5 ธ.ค. 2569, not yet committed

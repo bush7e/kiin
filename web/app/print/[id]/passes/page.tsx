@@ -194,7 +194,6 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
                 </span>
               )}
             </footer>
-            <div className="break-all bg-slate-50 px-5 pb-3 font-mono text-[9px] text-slate-400">รหัส: {r.groupToken}</div>
             {card && <div className={cx('h-2.5', card.band)} />}
           </article>
           <PassActions cardId="pass-group" fileName={`บัตรผ่าน-${r.requestNo.replace('/', '-')}-${r.applicantOrg}`} />

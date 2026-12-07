@@ -197,7 +197,7 @@ export function GuardConsole() {
       <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:hidden">
         <Button className="w-full py-4 text-lg" onClick={() => setScanOpen(true)}><ScanLine className="h-6 w-6" /> สแกน QR Code</Button>
         <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); void lookup(token); }}>
-          <input className="input" placeholder="หรือกรอกรหัสจากบัตรผ่าน" value={token} onChange={(e) => setToken(e.target.value)} />
+          <input className="input" placeholder="หรือพิมพ์เลขที่บนบัตร เช่น 0044" inputMode="numeric" value={token} onChange={(e) => setToken(e.target.value)} />
           <Button type="submit" variant="outline">ตรวจสอบ</Button>
         </form>
       </section>
@@ -408,7 +408,7 @@ export function GuardConsole() {
             <Button className="mt-3 w-full py-3 text-base" onClick={() => setScanOpen(true)}><Camera className="h-5 w-5" /> สแกน QR Code</Button>
             <div className="my-3 flex items-center gap-3 text-xs text-slate-400"><span className="h-px flex-1 bg-slate-200" />หรือ<span className="h-px flex-1 bg-slate-200" /></div>
             <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void lookup(token); }}>
-              <input className="input" placeholder="กรอกรหัสจากบัตรผ่าน" value={token} onChange={(e) => setToken(e.target.value)} />
+              <input className="input" placeholder="พิมพ์เลขที่บนบัตร เช่น 0044" inputMode="numeric" value={token} onChange={(e) => setToken(e.target.value)} />
               <Button type="submit" variant="outline">ตรวจสอบ</Button>
             </form>
           </section>

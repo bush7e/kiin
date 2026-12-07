@@ -96,7 +96,7 @@ function GeneralGate() {
                 <Camera className="h-5 w-5" /> สแกน QR Code
               </Button>
               <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void lookup(token); }}>
-                <input className="input" placeholder="หรือพิมพ์/วางรหัสจากบัตรผ่าน" value={token} onChange={(e) => setToken(e.target.value)} />
+                <input className="input" placeholder="หรือพิมพ์เลขที่บนบัตร เช่น 0044" inputMode="numeric" value={token} onChange={(e) => setToken(e.target.value)} />
                 <Button type="submit" variant="outline"><ScanLine className="h-4 w-4" /> ตรวจสอบ</Button>
               </form>
             </div>

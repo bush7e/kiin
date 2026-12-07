@@ -259,6 +259,15 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     this.resetDay = today;
   }
 
+  /** "2569/0044", "2569-44", "0044" or "44" → "2569/0044" (no year = this Buddhist year). Anything else (a QR token) → null. */
+  private typedRequestNo(input: string): string | null {
+    const s = input.trim();
+    const m = /^(?:(\d{4})\s*[/-]\s*)?(\d{1,4})$/.exec(s);
+    if (!m) return null;
+    const year = m[1] ?? String(Number(todayBkk().slice(0, 4)) + 543);
+    return `${year}/${m[2].padStart(4, '0')}`;
+  }
+
   private async findQr(token: string) {
     await this.resetNewDay();
     const visitor = await this.prisma.requestVisitor.findUnique({
@@ -267,8 +276,14 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     });
     if (!visitor) {
       // The group QR: one scan opens the whole party.
-      const group = await this.prisma.request.findUnique({ where: { groupToken: token.trim() }, include: gateRequestInclude });
-      if (!group) throw new NotFoundException('ไม่พบ QR Code นี้ในระบบ');
+      // Typed by hand: the request number printed big on the pass ("2569/0044", "0044" or "44" = this year) opens the party like the group QR.
+      const requestNo = this.typedRequestNo(token);
+      const group = await this.prisma.request.findUnique({
+        where: requestNo ? { requestNo } : { groupToken: token.trim() },
+        include: gateRequestInclude,
+      });
+      if (!group) throw new NotFoundException(requestNo ? `ไม่พบคำขอเลขที่ ${requestNo}` : 'ไม่พบ QR Code นี้ในระบบ');
+      if (requestNo && !group.approvedAt) throw new BadRequestException(`คำขอ ${requestNo} ยังไม่ได้รับอนุมัติ — ไม่มีบัตรผ่าน`);
       return { visitorId: null as number | null, group: true, request: await this.present(group) };
     }
     const { request, ...v } = visitor;
