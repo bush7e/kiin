@@ -7,6 +7,8 @@ import { originalName, storedPath } from '../common/files';
 import { PrismaService } from '../common/prisma.service';
 import { NotificationsService } from '../notifications/notifications';
 import { TrainingService } from '../training/training';
+import { WorkflowService } from './workflow.service';
+import { entranceInLog, overMinutes, stayDeadline } from '../gate/overtime';
 import { AttachmentMetaDto, ListQuery, RequestDto } from './dto';
 import { randomBytes } from 'node:crypto';
 import { maskIdCard, normalizeIdCard, validIdCard } from '../common/idcard';
@@ -25,6 +27,11 @@ export const requestDetailInclude = {
   areas: { include: { area: true } },
   visitors: { orderBy: { seq: 'asc' } },
   attachments: { orderBy: { uploadedAt: 'asc' } },
+  // Problems รปภ. found on the way out (anti-theft check); open ones = the person is being held at the gate.
+  gateIssues: {
+    orderBy: { createdAt: 'desc' },
+    select: { id: true, reason: true, note: true, gate: true, photo: true, createdAt: true, releasedAt: true, hrResult: true, hrNote: true, hrAt: true, hrBy: { select: { fullName: true } }, visitor: { select: { fullName: true, vehiclePlate: true } }, guard: { select: { fullName: true } } },
+  },
   assessments: {
     where: { isCurrent: true },
     include: { assessor: { select: { id: true, fullName: true, position: true } }, measures: { include: { measure: true } } },
@@ -47,6 +54,7 @@ export class RequestsService {
     private readonly prisma: PrismaService,
     private readonly notify: NotificationsService,
     private readonly training: TrainingService,
+    private readonly workflow: WorkflowService,
   ) {}
 
   /** Staff who review requests may see every request; everyone else only their own. */
@@ -114,7 +122,20 @@ export class RequestsService {
     // ID numbers are personal data: shown in full to the host, guards, HR, จป., department heads (approvers) and admin; masked for everyone else.
     const fullId = req.requesterId === user.id || hasRole(user, 'SECURITY', 'HR', 'SAFETY', 'APPROVER');
     const visitors = fullId ? req.visitors : req.visitors.map((v) => ({ ...v, idCardNo: maskIdCard(v.idCardNo) }));
-    return { ...req, groupToken, visitors, pendingApprovers, canApprove };
+    // อยู่เกินเวลา: exits at ป้อม 1 that were late, plus anyone still inside past the allowed time.
+    const lateExits = await this.prisma.gateLog.findMany({
+      where: { requestId: id, overtimeMin: { not: null } },
+      orderBy: { loggedAt: 'desc' },
+      select: { loggedAt: true, overtimeMin: true, visitor: { select: { fullName: true } } },
+    });
+    const stillIn = await this.prisma.requestVisitor.findMany({ where: { requestId: id, gateStatus: 'INSIDE' }, select: { fullName: true, gateLogs: entranceInLog } });
+    const overtime = [
+      ...stillIn
+        .map((v) => ({ fullName: v.fullName, minutes: overMinutes(stayDeadline(v.gateLogs[0]?.loggedAt, req.visitDateTo, req.timeTo)), at: null as Date | null, inside: true }))
+        .filter((o) => o.minutes > 0),
+      ...lateExits.map((l) => ({ fullName: l.visitor.fullName, minutes: l.overtimeMin!, at: l.loggedAt as Date | null, inside: false })),
+    ];
+    return { ...req, groupToken, visitors, pendingApprovers, canApprove, overtime };
   }
 
   async create(user: AuthUser, dto: RequestDto) {
@@ -172,30 +193,26 @@ export class RequestsService {
     }
     const resubmit = req.status === 'RETURNED';
     await this.prisma.$transaction([
-      this.prisma.request.update({ where: { id }, data: { status: 'PENDING_SAFETY', submittedAt: new Date() } }),
+      this.prisma.request.update({ where: { id }, data: { status: 'PENDING_APPROVAL', submittedAt: new Date() } }),
       this.prisma.requestAction.create({
         data: {
           requestId: id,
           step: 'REQUESTER',
           action: resubmit ? 'RESUBMIT' : 'SUBMIT',
           fromStatus: req.status,
-          toStatus: 'PENDING_SAFETY',
+          toStatus: 'PENDING_APPROVAL',
           actorId: user.id,
           comment: `${user.fullName} รับรองเป็นผู้พาเข้าและรับผิดชอบบุคคลภายนอก`,
         },
       }),
     ]);
-    await this.notify.toRole('SAFETY', {
-      requestId: id,
-      type: 'NEED_ASSESS',
-      title: `คำขอ ${req.requestNo} รอประเมินความเสี่ยง`,
-      message: `${req.applicantOrg} — ${req.purpose.slice(0, 80)}`,
-    });
+    // Step 2 is the manager of the ฝ่าย the visitors will work in.
+    const waiting = await this.workflow.routeToApprovers(req);
     await this.notify.toUsers([req.requesterId], {
       requestId: id,
       type: 'PROGRESS',
       title: `${resubmit ? 'ส่งคำขออีกครั้ง' : 'ส่งคำขอ'} ${req.requestNo} แล้ว`,
-      message: 'รอ จป. ประเมินความเสี่ยง',
+      message: waiting,
     });
   }
 

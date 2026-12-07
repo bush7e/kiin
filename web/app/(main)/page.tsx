@@ -15,6 +15,7 @@ import {
   Flag,
   ScanLine,
   Search,
+  ShieldAlert,
   ShieldCheck,
   UserSearch,
   Users,
@@ -43,12 +44,12 @@ interface Summary {
   expectedToday: number;
 }
 
-// ตามขั้นตอน SD-50000-100: พนักงาน → จป. → ผู้จัดการฝ่าย HR → ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่ → รปภ.
+// ลำดับที่ลูกค้าเลือก (7 ธ.ค. 2569): พนักงาน → ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่ → ผู้จัดการฝ่าย HR → จป. (ออก QR) → รปภ.
 const STEPS: { icon: LucideIcon; title: string; desc: string; role: RoleCode }[] = [
   { icon: FileText, title: 'พนักงานยื่นคำขอ', desc: 'กรอกข้อมูลบุคคลภายนอกที่จะพาเข้า', role: 'REQUESTER' },
-  { icon: ShieldCheck, title: 'จป. ประเมินความเสี่ยง', desc: 'รับข้อมูลจากพนักงาน กำหนดมาตรการ', role: 'SAFETY' },
+  { icon: CheckCircle2, title: 'ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่', desc: 'ตรวจสอบ อนุมัติ / ไม่อนุมัติ', role: 'APPROVER' },
   { icon: BadgeCheck, title: 'ผู้จัดการฝ่าย HR', desc: 'ตรวจสอบ อนุมัติ / ไม่อนุมัติ', role: 'HR' },
-  { icon: CheckCircle2, title: 'ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่', desc: 'อนุมัติเข้าพื้นที่ (ออก QR)', role: 'APPROVER' },
+  { icon: ShieldCheck, title: 'จป. ประเมินความเสี่ยง', desc: 'กำหนดมาตรการ อนุญาตเข้าพื้นที่ (ออก QR)', role: 'SAFETY' },
   { icon: ScanLine, title: 'รปภ.', desc: 'ควบคุมการเข้า-ออก', role: 'SECURITY' },
 ];
 
@@ -62,6 +63,11 @@ export default function HomePage() {
     if (guardOnly) router.replace('/gate');
   }, [guardOnly, router]);
   const summary = useApi<Summary>('/dashboard/summary');
+  const flow = useApi<{ safetyStep: boolean }>('/master/workflow');
+  // The จป. step can be switched off in ตั้งค่าระบบ; then HR approval issues the QR.
+  const steps = flow.data?.safetyStep === false
+    ? STEPS.filter((st) => st.role !== 'SAFETY').map((st) => (st.role === 'HR' ? { ...st, desc: 'อนุมัติเข้าพื้นที่ (ออก QR)' } : st))
+    : STEPS;
   const recent = useApi<RequestSummary[]>('/dashboard/recent');
   const news = useApi<NewsItem[]>('/news');
   const [openNews, setOpenNews] = useState<NewsItem | null>(null);
@@ -71,7 +77,7 @@ export default function HomePage() {
     { href: '/requests/new', label: 'ขออนุญาตเข้าพื้นที่', icon: FilePlus2, color: 'bg-blue-50 text-blue-700', show: hasRole('REQUESTER') },
     { href: '/tasks/assess', label: 'ประเมินความเสี่ยง', icon: ShieldCheck, color: 'bg-green-50 text-green-700', show: hasRole('SAFETY') },
     { href: '/tasks/hr', label: 'อนุมัติ (HR)', icon: ClipboardCheck, color: 'bg-indigo-50 text-indigo-700', show: hasRole('HR') },
-    { href: '/tasks/approve', label: 'อนุมัติเข้าพื้นที่', icon: BadgeCheck, color: 'bg-amber-50 text-amber-700', show: hasRole('APPROVER') },
+    { href: '/tasks/approve', label: 'อนุมัติ (หัวหน้าฝ่าย)', icon: BadgeCheck, color: 'bg-amber-50 text-amber-700', show: hasRole('APPROVER') },
     { href: '/gate', label: 'ตรวจเข้า-ออก', icon: ScanLine, color: 'bg-violet-50 text-violet-700', show: hasRole('SECURITY', 'HR') },
     { href: '/requests', label: 'ติดตามสถานะ', icon: Search, color: 'bg-purple-50 text-purple-700', show: hasRole('REQUESTER', 'SAFETY', 'APPROVER', 'HR') },
     { href: '/reports', label: 'รายงาน', icon: BarChart3, color: 'bg-pink-50 text-pink-700', show: hasRole('HR', 'APPROVER') },
@@ -82,7 +88,7 @@ export default function HomePage() {
   const heroActions = [
     { href: '/tasks/assess', label: 'ประเมินความเสี่ยง', icon: ShieldCheck, show: hasRole('SAFETY') },
     { href: '/tasks/hr', label: 'อนุมัติ (HR)', icon: ClipboardCheck, show: hasRole('HR') },
-    { href: '/tasks/approve', label: 'อนุมัติเข้าพื้นที่', icon: BadgeCheck, show: hasRole('APPROVER') },
+    { href: '/tasks/approve', label: 'อนุมัติ (หัวหน้าฝ่าย)', icon: BadgeCheck, show: hasRole('APPROVER') },
     { href: '/requests/new', label: 'ขออนุญาตเข้าพื้นที่', icon: FilePlus2, show: hasRole('REQUESTER') },
     { href: '/people', label: 'ค้นหาบุคคล', icon: UserSearch, show: hasRole('SAFETY', 'HR') },
     { href: '/requests', label: 'ติดตามสถานะคำขอ', icon: Search, show: true },
@@ -92,7 +98,7 @@ export default function HomePage() {
   const waiting = [
     { key: 'assess', href: '/tasks/assess', label: 'คำขอรอประเมินความเสี่ยง', n: hasRole('SAFETY') ? tasks.assess : 0, icon: ShieldCheck, query: 'scope=all&status=PENDING_SAFETY' },
     { key: 'hr', href: '/tasks/hr', label: 'คำขอรอผู้จัดการฝ่าย HR อนุมัติ', n: hasRole('HR') ? tasks.hr : 0, icon: ClipboardCheck, query: 'scope=all&status=PENDING_HR' },
-    { key: 'approve', href: '/tasks/approve', label: 'คำขอรอคุณอนุมัติเข้าพื้นที่', n: hasRole('APPROVER') ? tasks.approve : 0, icon: BadgeCheck, query: 'scope=all&status=PENDING_APPROVAL&approver=me' },
+    { key: 'approve', href: '/tasks/approve', label: 'คำขอรอคุณอนุมัติ', n: hasRole('APPROVER') ? tasks.approve : 0, icon: BadgeCheck, query: 'scope=all&status=PENDING_APPROVAL&approver=me' },
     { key: 'returned', href: '/requests', label: 'คำขอที่ถูกส่งกลับให้แก้ไข', n: tasks.returned, icon: FilePlus2, query: 'status=RETURNED' },
   ].filter((t) => t.n > 0);
 
@@ -158,6 +164,18 @@ export default function HomePage() {
       </section>
       <NewsModal item={openNews} onClose={() => setOpenNews(null)} />
 
+      {/* People held at a gate after a failed exit check — urgent, so above everything else for HR */}
+      {hasRole('HR') && tasks.gateIssues > 0 && (
+        <Link href="/gate-issues" className="flex flex-wrap items-center gap-3 rounded-2xl bg-red-600 px-5 py-4 text-white shadow-lg shadow-red-600/20 hover:bg-red-700">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/20"><ShieldAlert className="h-6 w-6" /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-lg font-bold">รปภ. ตรวจขาออกพบปัญหา — ยังไม่ให้ออก {tasks.gateIssues} คน</span>
+            <span className="block text-sm text-red-100">รอ HR ตรวจสอบ กดเพื่อดูรายละเอียดและติดต่อพนักงานผู้พาเข้า</span>
+          </span>
+          <span className="rounded-xl bg-white px-4 py-2 text-sm font-bold text-red-700">ดูรายการ</span>
+        </Link>
+      )}
+
       {/* 2. Work waiting on me, next to the numbers */}
       <div className={cx('grid grid-cols-[minmax(0,1fr)] gap-5 sm:gap-6', waiting.length > 0 && 'xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]')}>
         {waiting.length > 0 && <TasksCard waiting={waiting} />}
@@ -168,7 +186,7 @@ export default function HomePage() {
             <Stat icon={FileText} tone="blue" label={ownOnly ? 'คำขอของฉัน' : 'คำขอทั้งหมด'} value={s.total} unit="รายการ" bar={s.total ? 100 : 0}
               sub={`เดือนนี้ ${s.thisMonth} · เดือนก่อน ${s.lastMonth}`} />
             <Stat icon={CheckCircle2} tone="green" label="อนุมัติแล้ว" value={s.approved} total={s.total} sub="รวมที่กำลังเข้า-ออกและเสร็จสิ้น" />
-            <Stat icon={Clock} tone="amber" label="อยู่ระหว่างดำเนินการ" value={s.pending} total={s.total} sub="รอ จป. / HR / หัวหน้าฝ่าย / แก้ไข" />
+            <Stat icon={Clock} tone="amber" label="อยู่ระหว่างดำเนินการ" value={s.pending} total={s.total} sub="รอหัวหน้าฝ่าย / HR / จป. / แก้ไข" />
             <Stat icon={XCircle} tone="red" label="ไม่อนุมัติ / ยกเลิก" value={s.rejected + s.cancelled} total={s.total}
               sub={`ไม่อนุมัติ ${s.rejected} · ยกเลิก/หมดอายุ ${s.cancelled}`} />
           </div>
@@ -192,11 +210,11 @@ export default function HomePage() {
       {/* 3. Process, with this person's own step marked */}
       <Card title="ขั้นตอนการขออนุญาตเข้าพื้นที่" icon={<Flag className="h-5 w-5 text-brand-600" />}>
         <ol className="grid gap-4 py-1 sm:grid-cols-5 sm:gap-2">
-          {STEPS.map((st, i) => {
+          {steps.map((st, i) => {
             const mine = mySteps.includes(st.role);
             return (
               <li key={st.title} className="relative flex items-center gap-3 sm:flex-col sm:items-center sm:text-center">
-                {i < STEPS.length - 1 && (
+                {i < steps.length - 1 && (
                   <span className="absolute left-[calc(50%+2.5rem)] right-[calc(-50%+2.5rem)] top-[1.875rem] hidden h-0.5 bg-[repeating-linear-gradient(90deg,#bfdbfe_0_8px,transparent_8px_14px)] sm:block" />
                 )}
                 <span

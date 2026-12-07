@@ -1,15 +1,15 @@
 'use client';
 
-import { BadgeCheck, Car, CheckCircle2, ClipboardCheck, Clock, CreditCard, LogIn, LogOut, Pencil, ShieldAlert, Users, XCircle } from 'lucide-react';
+import { AlertTriangle, BadgeCheck, Building2, Camera, CameraOff, Car, CheckCircle2, ClipboardCheck, Clock, CreditCard, LogIn, LogOut, MapPin, Pencil, Phone, ShieldAlert, Users, XCircle } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useState } from 'react';
-import { Button, cx, RiskBadge } from '@/components/ui';
+import { Button, cx, Modal, RiskBadge } from '@/components/ui';
 import { TrainingGateInfo } from '@/components/training';
-import { ZoneCardBanner } from '@/components/zone-card';
+import { zoneCard } from '@/components/zone-card';
 import { api } from '@/lib/api';
 import { fmtVisitDate, RESULT_LABEL } from '@/lib/format';
 import { fmtIdCard, normalizeIdCard, validIdCard } from '@/lib/idcard';
-import type { RiskLevel, Visitor } from '@/lib/types';
+import type { GateHold, RiskLevel, Visitor } from '@/lib/types';
 
 /** Pieces shared by the gate page layouts (guard console and the general view). */
 export const QrScanner = dynamic(() => import('@/components/QrScanner').then((m) => m.QrScanner), { ssr: false });
@@ -49,6 +49,10 @@ export interface InsideRow {
   vehiclePlate: string | null;
   inFactory?: boolean;
   enteredAt: string | null;
+  hold?: GateHold | null;
+  /** end of the allowed time for this stay, and minutes past it (0 = on time) */
+  deadline?: string;
+  overdueMin?: number;
   request: { id: number; requestNo: string; applicantOrg: string; timeTo: string };
 }
 
@@ -83,6 +87,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
   const [sel, setSel] = useState<number[]>(() => r.visitors.filter((v) => (gate === 'FACTORY' ? v.gateStatus === 'INSIDE' && !v.inFactory : v.gateStatus !== 'INSIDE')).map((v) => v.id));
   const [groupBusy, setGroupBusy] = useState<'in' | 'out' | null>(null);
   const [groupErrors, setGroupErrors] = useState<{ name: string; reason: string }[]>([]);
+  const [groupCheck, setGroupCheck] = useState(false);
   const inCount = r.visitors.filter((v) => sel.includes(v.id) && canIn(v)).length;
   const outCount = r.visitors.filter((v) => sel.includes(v.id) && canOut(v)).length;
 
@@ -105,72 +110,151 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
   const verdict = !allowed ? 'deny' : factoryBlocked ? 'deny' : r.timeWarning ? 'warn' : 'ok';
   const people = highlight ? [...r.visitors].sort((a, b) => Number(b.id === highlight) - Number(a.id === highlight)) : r.visitors;
   const statusOf = (v: Visitor) =>
-    v.gateStatus === 'INSIDE' && v.inFactory ? { t: 'อยู่ในโซนโรงงาน', c: 'bg-violet-100 text-violet-700' }
-      : v.gateStatus === 'INSIDE' ? { t: 'อยู่ในพื้นที่ (ออฟฟิศ)', c: 'bg-blue-100 text-blue-700' }
-      : v.gateStatus === 'LEFT' ? { t: 'ออกแล้ว', c: 'bg-green-100 text-green-700' }
-      : { t: 'ยังไม่เข้า', c: 'bg-slate-100 text-slate-600' };
+    v.gateStatus === 'INSIDE' && v.inFactory ? { t: 'อยู่ในโซนโรงงาน', c: 'bg-violet-50 text-violet-700 ring-1 ring-violet-200', dot: 'bg-violet-500', avatar: 'bg-violet-100 text-violet-700' }
+      : v.gateStatus === 'INSIDE' ? { t: 'อยู่ในพื้นที่ (ออฟฟิศ)', c: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200', dot: 'bg-blue-500', avatar: 'bg-blue-100 text-blue-700' }
+      : v.gateStatus === 'LEFT' ? { t: 'ออกแล้ว', c: 'bg-green-50 text-green-700 ring-1 ring-green-200', dot: 'bg-green-500', avatar: 'bg-green-100 text-green-700' }
+      : { t: 'ยังไม่เข้า', c: 'bg-slate-50 text-slate-600 ring-1 ring-slate-200', dot: 'bg-slate-400', avatar: 'bg-slate-100 text-slate-600' };
+
+  const plates = [...new Set(r.visitors.map((v) => v.vehiclePlate?.trim()).filter(Boolean))] as string[];
+  const insideCount = r.visitors.filter((v) => v.gateStatus === 'INSIDE').length;
+  const leftCount = r.visitors.filter((v) => v.gateStatus === 'LEFT').length;
+  const hero = verdict === 'ok' ? 'bg-gradient-to-br from-green-500 to-green-700 shadow-green-700/20' : verdict === 'warn' ? 'bg-gradient-to-br from-amber-400 to-amber-600 shadow-amber-600/20' : 'bg-gradient-to-br from-red-500 to-red-700 shadow-red-700/20';
+  const zc = zoneCard(r.factoryAccess);
 
   return (
     <div className="space-y-4">
-      {/* 1. the answer the guard needs first */}
-      <div className={cx('rounded-3xl p-4 ring-1', verdict === 'ok' && 'bg-green-50 text-green-900 ring-green-200', verdict === 'warn' && 'bg-amber-50 text-amber-900 ring-amber-300', verdict === 'deny' && 'bg-red-50 text-red-800 ring-red-200')}>
-        <div className="flex items-center gap-3">
-          {verdict === 'deny' ? <XCircle className="h-12 w-12 shrink-0" /> : <CheckCircle2 className="h-12 w-12 shrink-0" />}
-          <div className="min-w-0">
-            <div className="text-2xl font-extrabold leading-tight">
-              {!allowed ? 'ไม่อนุญาตให้เข้า' : factoryBlocked ? 'ห้ามเข้าโซนโรงงาน' : 'อนุญาตให้เข้าได้'}
+      {/* 1. the answer first: one coloured header — verdict on the left, the pass card the guard hands out on the right */}
+      <div className={cx('relative overflow-hidden rounded-3xl p-4 text-white shadow-lg sm:p-5', hero)}>
+        <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/10" />
+        <div className="relative flex flex-wrap items-center gap-4">
+          <div className="flex min-w-[15rem] flex-1 items-center gap-3.5">
+            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white/20 ring-1 ring-white/40">
+              {verdict === 'deny' ? <XCircle className="h-9 w-9" /> : verdict === 'warn' ? <Clock className="h-9 w-9" /> : <CheckCircle2 className="h-9 w-9" />}
+            </span>
+            <div className="min-w-0">
+              <div className="text-[1.65rem] font-extrabold leading-tight">
+                {!allowed ? 'ไม่อนุญาตให้เข้า' : factoryBlocked ? 'ห้ามเข้าโซนโรงงาน' : 'อนุญาตให้เข้าได้'}
+              </div>
+              <div className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-black/15 px-3 py-1 text-sm font-semibold">
+                {verdict === 'deny' ? <XCircle className="h-4 w-4" /> : <Clock className="h-4 w-4" />}
+                {r.denyReason ?? (factoryBlocked ? r.factoryDenyReason : `${fmtVisitDate(r)} · ${r.timeFrom}–${r.timeTo} น.`)}
+              </div>
             </div>
-            <div className="text-sm">{r.denyReason ?? (factoryBlocked ? r.factoryDenyReason : `${fmtVisitDate(r)} · ${r.timeFrom}–${r.timeTo} น.`)}</div>
+          </div>
+          {allowed && zc && (
+            <div className="flex items-center gap-3 rounded-2xl bg-white px-3 py-2.5 text-slate-900 shadow-md">
+              <span className={cx('flex h-14 w-11 shrink-0 flex-col items-center justify-center rounded-lg shadow-inner ring-1', zc.swatch)}>
+                <span className="h-1.5 w-5 rounded-full bg-white/70" />
+                <CreditCard className={cx('mt-1.5 h-5 w-5', r.factoryAccess ? 'text-slate-900' : 'text-white')} />
+              </span>
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold text-slate-500">ให้บัตร</div>
+                <div className="text-lg font-extrabold leading-tight">{zc.name} · {zc.zone}</div>
+                <div className="text-xs font-medium text-slate-600">{r.factoryAccess ? 'ป้อม 1 แล้วเข้าป้อม 2 ได้' : 'เฉพาะป้อม 1 — ห้ามเข้าโรงงาน'}</div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+      {allowed && r.timeWarning && (
+        <div className="flex items-start gap-2 rounded-2xl bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 ring-1 ring-amber-300"><Clock className="mt-0.5 h-4 w-4 shrink-0" /> {r.timeWarning} — โปรดตรวจสอบกับผู้พาเข้าก่อนอนุญาต</div>
+      )}
+      {allowed && <TrainingGateInfo requestId={r.id} visitorId={group ? null : highlight} />}
+
+      {/* 2. three facts the guard checks at the barrier, in one card */}
+      <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
+      <div className="grid sm:grid-cols-[1.15fr_1fr_1.1fr] sm:divide-x sm:divide-slate-100 max-sm:divide-y max-sm:divide-slate-100">
+        <div className="flex gap-3 p-4">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600"><Building2 className="h-5 w-5" /></span>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-slate-500">บริษัท / หน่วยงาน</div>
+            <div className="font-bold leading-snug text-navy-800">{r.applicantOrg}</div>
+            <div className="mt-0.5 text-xs text-slate-500">หัวหน้าคณะ {r.applicantName}</div>
           </div>
         </div>
-        {allowed && (
-          <ZoneCardBanner factoryAccess={r.factoryAccess} className="mt-3" />
-        )}
-        {allowed && <div className="mt-2"><TrainingGateInfo requestId={r.id} visitorId={group ? null : highlight} /></div>}
-        {allowed && r.timeWarning && (
-          <div className="mt-2 flex items-start gap-2 text-sm font-semibold"><Clock className="mt-0.5 h-4 w-4 shrink-0" /> {r.timeWarning} — โปรดตรวจสอบกับผู้พาเข้าก่อนอนุญาต</div>
+        <div className="flex flex-col justify-center gap-2 p-4">
+          <div className="flex items-center gap-1 text-xs font-medium text-slate-500"><Car className="h-4 w-4" /> ทะเบียนรถ</div>
+          {plates.length
+            ? <div className="flex flex-wrap gap-2">{plates.map((p) => <ThaiPlate key={p} plate={p} />)}</div>
+            : <div className="text-base font-bold text-slate-400">ไม่มีรถ (เดินเท้า)</div>}
+        </div>
+        <div className="flex gap-3 p-4">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-navy-800 text-base font-bold text-white">{r.host.fullName.replace(/^(นาย|นางสาว|นาง|น\.ส\.)\s*/, '').charAt(0)}</span>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-slate-500">พนักงานผู้พาเข้า</div>
+            <div className="font-bold leading-snug text-navy-800">{r.host.fullName}</div>
+            {r.host.phone
+              ? <a href={`tel:${r.host.phone}`} className="mt-1 inline-flex items-center gap-1 rounded-full bg-green-600 px-3 py-1 text-sm font-semibold text-white hover:bg-green-700"><Phone className="h-3.5 w-3.5" /> โทร {r.host.phone}</a>
+              : r.department && <div className="mt-0.5 text-xs text-slate-500">{r.department}</div>}
+          </div>
+        </div>
+      </div>
+        {r.areas.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-brand-50/40 px-4 py-3">
+            <span className="mr-1 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600"><MapPin className="h-4 w-4 text-brand-600" /> พื้นที่ที่อนุญาตให้เข้า</span>
+            {r.areas.map((a) => <span key={a} className="rounded-full bg-white px-3 py-1 text-sm font-bold text-brand-700 ring-1 ring-brand-200">{a}</span>)}
+          </div>
         )}
       </div>
 
-      {/* 2. who */}
-      <div>
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h3 className="flex items-center gap-1.5 font-bold text-navy-800"><Users className="h-5 w-5 text-brand-600" /> ผู้เข้าพื้นที่ {r.visitors.length} คน</h3>
-          {group && <span className="text-xs text-violet-700">ติ๊กคนที่มาจริง แล้วกดบันทึกด้านล่าง</span>}
+      {/* 3. what must be told / enforced */}
+      {(r.riskConditions || r.measures.length > 0 || !r.photoRequested) && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-amber-50 px-4 py-3 ring-1 ring-amber-200">
+          <span className="mr-1 inline-flex items-center gap-1.5 text-sm font-bold text-amber-900"><ShieldAlert className="h-4 w-4" /> แจ้งผู้เข้าพื้นที่</span>
+          {!r.photoRequested && <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-sm font-semibold text-red-700 ring-1 ring-red-200"><CameraOff className="h-4 w-4" /> ห้ามถ่ายภาพ</span>}
+          {r.measures.map((m) => <span key={m} className="rounded-full bg-white px-3 py-1 text-sm font-medium text-amber-900 ring-1 ring-amber-200">{m}</span>)}
+          {r.riskConditions && <div className="w-full text-sm text-amber-900"><b>เงื่อนไข:</b> {r.riskConditions}</div>}
         </div>
-        <ul className="space-y-2.5">
-          {people.map((v) => {
+      )}
+
+      {/* 4. people — one row each, record button on the right */}
+      <div>
+        <div className="mb-2 flex flex-wrap items-end gap-x-3 gap-y-1">
+          <h3 className="flex items-center gap-2 text-lg font-bold text-navy-800"><Users className="h-5 w-5 text-brand-600" /> ผู้เข้าพื้นที่ {r.visitors.length} คน</h3>
+          <div className="flex gap-1.5 text-xs font-semibold">
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-600">ยังไม่เข้า {r.visitors.length - insideCount - leftCount}</span>
+            <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-blue-700">อยู่ข้างใน {insideCount}</span>
+            {leftCount > 0 && <span className="rounded-full bg-green-100 px-2.5 py-0.5 text-green-700">ออกแล้ว {leftCount}</span>}
+          </div>
+          {group && <span className="ml-auto text-sm font-medium text-violet-700">ติ๊กคนที่มาจริง แล้วกดบันทึกด้านล่าง</span>}
+        </div>
+        <ul className="space-y-2">
+          {people.map((v, idx) => {
             const st = statusOf(v);
-            const mine = v.id === highlight;
+            const mine = v.id === highlight && method === 'QR';
             return (
-              <li key={v.id} className={cx('rounded-2xl p-3.5 ring-1', mine ? 'bg-brand-50 ring-2 ring-brand-500' : 'bg-white ring-slate-200')}>
-                <div className="flex items-start gap-3">
-                  {group && <input type="checkbox" className="mt-1.5 h-5 w-5 shrink-0 accent-brand-600" checked={sel.includes(v.id)} onChange={(e) => setSel((s) => (e.target.checked ? [...s, v.id] : s.filter((x) => x !== v.id)))} />}
-                  <div className="min-w-0 flex-1">
-                    {mine && <div className="text-[11px] font-bold text-brand-700">ผู้ถือบัตรที่สแกน — ตรวจให้ตรงกับตัวบุคคล</div>}
-                    <div className="text-lg font-bold leading-tight text-navy-800">{v.fullName}</div>
-                    {v.position && <div className="text-xs text-slate-500">{v.position}</div>}
+              <li key={v.id} className={cx('rounded-2xl bg-white px-3.5 py-3 ring-1 transition', mine ? 'ring-2 ring-brand-500 shadow-md shadow-brand-500/10' : 'ring-slate-200')}>
+                <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
+                  {group && <input type="checkbox" className="h-6 w-6 shrink-0 accent-brand-600" checked={sel.includes(v.id)} onChange={(e) => setSel((s) => (e.target.checked ? [...s, v.id] : s.filter((x) => x !== v.id)))} />}
+                  <span className={cx('flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-base font-bold', st.avatar)}>{idx + 1}</span>
+                  <div className="min-w-[9rem] flex-1">
+                    {mine && <div className="text-[11px] font-bold text-brand-700">▶ ผู้ถือบัตรที่สแกน — ดูให้ตรงตัว</div>}
+                    <div className="text-[1.05rem] font-bold leading-tight text-navy-800">{v.fullName}</div>
+                    <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+                      {v.position && <span>{v.position}</span>}
+                      {plates.length > 1 && v.vehiclePlate && <span className="inline-flex items-center gap-0.5"><Car className="h-3 w-3" />{v.vehiclePlate}</span>}
+                    </div>
                   </div>
-                  <span className={cx('shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold', st.c)}>{st.t}</span>
-                </div>
-                <div className="mt-2.5 grid gap-2 text-sm sm:grid-cols-2">
-                  <div className="rounded-xl bg-slate-50 px-3 py-2">
+                  <div className="rounded-xl bg-slate-50 px-3 py-1.5">
                     <div className="flex items-center gap-1 text-[11px] text-slate-500"><CreditCard className="h-3.5 w-3.5" /> เลขบัตรประชาชน</div>
                     <IdCardCell v={v} canEdit={canRecord} onDone={onDone} />
                   </div>
-                  <div className="rounded-xl bg-slate-50 px-3 py-2">
-                    <div className="flex items-center gap-1 text-[11px] text-slate-500"><Car className="h-3.5 w-3.5" /> ทะเบียนรถ</div>
-                    <div className="font-semibold text-slate-800">{v.vehiclePlate || 'ไม่มีรถ'}</div>
-                  </div>
+                  <span className={cx('inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold', st.c)}><span className={cx('h-2 w-2 rounded-full', st.dot)} />{st.t}</span>
+                  {!group && (
+                    <div className="ml-auto flex shrink-0 justify-end">
+                      {canRecord && gate === 'ENTRANCE' && allowed && v.gateStatus !== 'INSIDE' && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} onDone={onDone} />}
+                      {canRecord && gate === 'ENTRANCE' && v.gateStatus === 'INSIDE' && <GateButton visitorId={v.id} direction="out" gate={gate} method={mine ? method : 'MANUAL'} who={v.fullName} plate={v.vehiclePlate} hold={v.hold} onDone={onDone} />}
+                      {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus === 'INSIDE' && !v.inFactory && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} onDone={onDone} />}
+                      {canRecord && gate === 'FACTORY' && v.inFactory && <GateButton visitorId={v.id} direction="out" gate={gate} method={mine ? method : 'MANUAL'} who={v.fullName} plate={v.vehiclePlate} hold={v.hold} onDone={onDone} />}
+                      {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus !== 'INSIDE' && <span className="text-xs font-medium text-amber-700">ต้องผ่านป้อม 1 ก่อน</span>}
+                      {canRecord && !gate && <span className="text-xs font-medium text-amber-700">เลือกป้อมก่อน</span>}
+                    </div>
+                  )}
                 </div>
-                {!group && (
-                  <div className="mt-2.5 flex justify-end">
-                    {canRecord && gate === 'ENTRANCE' && allowed && v.gateStatus !== 'INSIDE' && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} onDone={onDone} />}
-                    {canRecord && gate === 'ENTRANCE' && v.gateStatus === 'INSIDE' && <GateButton visitorId={v.id} direction="out" gate={gate} method={mine ? method : 'MANUAL'} who={v.fullName} onDone={onDone} />}
-                    {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus === 'INSIDE' && !v.inFactory && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} onDone={onDone} />}
-                    {canRecord && gate === 'FACTORY' && v.inFactory && <GateButton visitorId={v.id} direction="out" gate={gate} method={mine ? method : 'MANUAL'} who={v.fullName} onDone={onDone} />}
-                    {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus !== 'INSIDE' && <span className="text-xs font-medium text-amber-700">ต้องผ่านป้อม 1 ก่อน</span>}
-                    {canRecord && !gate && <span className="text-xs font-medium text-amber-700">เลือกป้อมก่อน</span>}
+                {v.hold && v.gateStatus === 'INSIDE' && <HoldBox hold={v.hold} />}
+                {!!v.pastIssues && !v.hold && (
+                  <div className="mt-2 flex items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 ring-1 ring-amber-200">
+                    <AlertTriangle className="h-4 w-4 shrink-0" /> มาครั้งก่อนเคยตรวจขาออกไม่ผ่าน {v.pastIssues} ครั้ง — ตรวจละเอียดเป็นพิเศษ
                   </div>
                 )}
               </li>
@@ -179,46 +263,28 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
         </ul>
       </div>
 
-      {/* 3. conditions the guard must relay */}
-      {r.riskConditions && (
-        <div className="rounded-2xl border border-orange-300 bg-orange-50 p-3 text-sm text-orange-900">
-          <b>อนุญาตแบบมีเงื่อนไข (จป.): </b>{r.riskConditions}
-        </div>
+      {/* 5. the rest, folded away */}
+      <details className="group rounded-2xl bg-slate-50 px-4 py-3 text-sm ring-1 ring-slate-200">
+        <summary className="cursor-pointer select-none font-semibold text-slate-700">รายละเอียดคำขอ (วัตถุประสงค์ · ผู้อนุมัติ)</summary>
+        <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="sm:col-span-2"><dt className="text-xs text-slate-500">วัตถุประสงค์</dt><dd>{r.purpose}</dd></div>
+          <div><dt className="text-xs text-slate-500">ประเภท</dt><dd>{r.visitorType}</dd></div>
+          {r.department && <div><dt className="text-xs text-slate-500">หน่วยงานผู้พาเข้า</dt><dd>{r.department}</dd></div>}
+          {r.approval && <div><dt className="text-xs text-slate-500">อนุมัติโดย</dt><dd className="flex items-center gap-1"><BadgeCheck className="h-4 w-4 text-green-600" /> {r.approval.by}{r.approval.position && ` (${r.approval.position})`}</dd></div>}
+          {r.assessment && <div><dt className="text-xs text-slate-500">ประเมินความเสี่ยง (จป.)</dt><dd className="flex items-center gap-1"><ClipboardCheck className="h-4 w-4 text-green-600" /> {r.assessment.by} {r.riskLevel && <RiskBadge level={r.riskLevel} />}</dd></div>}
+        </dl>
+      </details>
+
+      {groupCheck && gate && (
+        <ExitCheckDialog
+          people={r.visitors.filter((v) => sel.includes(v.id) && canOut(v))}
+          gate={gate}
+          method="QR"
+          requestId={r.id}
+          onClose={() => setGroupCheck(false)}
+          onDone={(m) => { setGroupCheck(false); onDone(m); }}
+        />
       )}
-      {r.measures.length > 0 && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3">
-          <div className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-amber-800"><ShieldAlert className="h-4 w-4" /> แจ้งผู้เข้าพื้นที่ก่อนเข้า</div>
-          <ul className="list-inside list-disc text-sm text-amber-900">{r.measures.map((m) => <li key={m}>{m}</li>)}</ul>
-        </div>
-      )}
-
-      {/* 4. approval proof + request details */}
-      <div className="grid grid-cols-2 gap-2 text-xs">
-        <div className={cx('flex items-center gap-1.5 rounded-xl px-3 py-2 font-semibold ring-1', r.assessment ? 'bg-white text-green-700 ring-slate-200' : 'bg-red-50 text-red-700 ring-red-200')}>
-          <ClipboardCheck className="h-4 w-4 shrink-0" /> {r.assessment ? 'ประเมินความเสี่ยงแล้ว' : 'ยังไม่ประเมินความเสี่ยง'}
-        </div>
-        <div className={cx('flex items-center gap-1.5 rounded-xl px-3 py-2 font-semibold ring-1', r.approval ? 'bg-white text-green-700 ring-slate-200' : 'bg-amber-50 text-amber-700 ring-amber-200')}>
-          <BadgeCheck className="h-4 w-4 shrink-0" /> {r.approval ? 'ผู้จัดการอนุมัติแล้ว' : 'อนุมัติเข้าพื้นที่แล้ว'}
-        </div>
-      </div>
-
-      <dl className="grid gap-3 rounded-2xl border border-slate-200 p-4 text-sm sm:grid-cols-2">
-        <div><dt className="text-xs text-slate-500">บริษัท / หน่วยงาน</dt><dd className="font-medium">{r.applicantOrg}</dd></div>
-        <div><dt className="text-xs text-slate-500">ผู้ขออนุญาต (หัวหน้าคณะ)</dt><dd className="font-medium">{r.applicantName}</dd></div>
-        <div className="sm:col-span-2"><dt className="text-xs text-slate-500">พื้นที่ที่อนุญาตให้เข้า</dt><dd className="mt-1 flex flex-wrap gap-1.5">{r.areas.map((a) => <span key={a} className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">{a}</span>)}</dd></div>
-        <div className="sm:col-span-2"><dt className="text-xs text-slate-500">วัตถุประสงค์</dt><dd>{r.purpose}</dd></div>
-        <div className="rounded-xl bg-brand-50 px-3 py-2 sm:col-span-2">
-          <dt className="text-xs font-medium text-brand-700">พนักงานผู้พาเข้า (โทรยืนยันได้)</dt>
-          <dd className="font-semibold text-navy-800">{r.host.fullName}{r.host.phone && ` · โทร ${r.host.phone}`}{r.department && <span className="font-normal text-slate-600"> · {r.department}</span>}</dd>
-        </div>
-        <div className="flex flex-wrap gap-2 sm:col-span-2">
-          {r.riskLevel && <RiskBadge level={r.riskLevel} />}
-          <span className={cx('rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset', r.photoRequested ? 'bg-amber-50 text-amber-700 ring-amber-200' : 'bg-slate-100 text-slate-600 ring-slate-200')}>
-            {r.photoRequested ? 'อนุญาตให้ถ่ายภาพ' : 'ห้ามถ่ายภาพ'}
-          </span>
-        </div>
-      </dl>
-
 
       {group && canRecord && (
         <div className="sticky bottom-0 -mx-5 -mb-5 rounded-b-3xl border-t border-slate-200 bg-white/95 p-4 backdrop-blur">
@@ -231,7 +297,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
             <span className="mr-auto text-sm text-slate-500">เลือกอยู่ {sel.length} คน</span>
             {!gate ? <span className="text-sm font-medium text-amber-700">เลือกป้อมที่ประจำก่อน</span> : (
               <>
-                <Button variant="success" disabled={!outCount} loading={groupBusy === 'out'} onClick={() => recordGroup('out')}><LogOut className="h-4 w-4" /> {gate === 'FACTORY' ? 'ออกจากโซนโรงงาน' : 'บันทึกออก'} ({outCount} คน)</Button>
+                <Button variant="success" disabled={!outCount} loading={groupBusy === 'out'} onClick={() => setGroupCheck(true)}><LogOut className="h-4 w-4" /> {gate === 'FACTORY' ? 'ออกจากโซนโรงงาน' : 'บันทึกออก'} ({outCount} คน)</Button>
                 <Button disabled={!inCount || !allowed} loading={groupBusy === 'in'} onClick={() => recordGroup('in')}><LogIn className="h-4 w-4" /> {gate === 'FACTORY' ? 'เข้าโซนโรงงาน' : 'บันทึกเข้า'} ({inCount} คน)</Button>
               </>
             )}
@@ -281,7 +347,7 @@ function IdCardCell({ v, canEdit, onDone }: { v: Visitor; canEdit: boolean; onDo
   );
 }
 
-export function GateButton({ visitorId, direction, gate, method, plate, who, onDone }: {
+export function GateButton({ visitorId, direction, gate, method, plate, who, hold, onDone }: {
   visitorId: number;
   direction: 'in' | 'out';
   gate: GateKind | null;
@@ -289,9 +355,30 @@ export function GateButton({ visitorId, direction, gate, method, plate, who, onD
   plate?: string | null;
   /** visitor's name, used in the confirmation message */
   who?: string;
+  /** open exit problem (exit only) — shown in the check dialog */
+  hold?: GateHold | null;
   onDone: (message?: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
+  if (direction === 'out') {
+    return (
+      <>
+        <Button size="sm" variant={hold ? 'danger' : 'success'} onClick={() => (gate ? setChecking(true) : alert('เลือกป้อมที่ประจำก่อน'))}>
+          {hold ? <AlertTriangle className="h-4 w-4" /> : <LogOut className="h-4 w-4" />} {hold ? 'รอ HR · ตรวจอีกครั้ง' : gate === 'FACTORY' ? 'ออกจากโซนโรงงาน' : 'บันทึกออก'}
+        </Button>
+        {checking && gate && (
+          <ExitCheckDialog
+            people={[{ id: visitorId, fullName: who ?? '', vehiclePlate: plate ?? null, hold }]}
+            gate={gate}
+            method={method}
+            onClose={() => setChecking(false)}
+            onDone={(m) => { setChecking(false); onDone(m); }}
+          />
+        )}
+      </>
+    );
+  }
   return (
     <Button
       size="sm"
@@ -322,4 +409,160 @@ export function GateButton({ visitorId, direction, gate, method, plate, who, onD
         : <><LogOut className="h-4 w-4" /> {gate === 'FACTORY' ? 'ออกจากโซนโรงงาน' : 'บันทึกออก'}</>}
     </Button>
   );
+}
+
+const ISSUE_REASONS = ['พบของบริษัทในรถ', 'พบของในกระเป๋า / สัมภาระ', 'ไม่ยอมให้ตรวจ', 'อื่นๆ'];
+const timeOf = (d: string | Date) => new Intl.DateTimeFormat('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }).format(new Date(d));
+
+/** Red box: this person was stopped on the way out and is waiting for HR. */
+export function HoldBox({ hold }: { hold: GateHold }) {
+  return (
+    <div className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-left text-sm text-red-800 ring-1 ring-red-200">
+      <div className="flex items-center gap-1.5 font-bold"><AlertTriangle className="h-4 w-4 shrink-0" /> รอ HR ตรวจสอบ — ยังไม่ให้ออก</div>
+      <div className="mt-0.5">{hold.reason}{hold.note && ` — ${hold.note}`}</div>
+      <div className="mt-0.5 text-xs text-red-600">แจ้งโดย {hold.by} · {timeOf(hold.at)} น.{hold.hasPhoto && <> · <a className="underline" href={`/api/gate/issues/${hold.id}/photo`} target="_blank" rel="noreferrer">ดูรูป</a></>}</div>
+    </div>
+  );
+}
+
+/**
+ * ตรวจก่อนออก — made for guards who are not used to apps: one question, two big buttons.
+ *  ✅ ตรวจแล้ว ปกติ → records the exit (exitCheck PASS; clears an earlier problem).
+ *  ⚠️ พบปัญหา → tap a reason (+ optional note / photo) → HR and the host employee are notified, the person stays inside.
+ * Works for one person or for the group picked with the group QR (requestId given).
+ */
+export function ExitCheckDialog({ people, gate, method, requestId, onClose, onDone }: {
+  people: { id: number; fullName: string; vehiclePlate: string | null; hold?: GateHold | null }[];
+  gate: GateKind;
+  method: 'QR' | 'MANUAL';
+  requestId?: number;
+  onClose: () => void;
+  onDone: (message?: string) => void;
+}) {
+  const [step, setStep] = useState<'ask' | 'problem'>('ask');
+  const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const plates = [...new Set(people.map((p) => p.vehiclePlate?.trim()).filter(Boolean))] as string[];
+  const holds = people.filter((p) => p.hold);
+  const many = people.length > 1;
+  const who = many ? `${people.length} คน` : people[0]?.fullName;
+  const zone = gate === 'FACTORY' ? 'ออกจากโซนโรงงาน' : 'ออก';
+
+  async function pass() {
+    setBusy(true); setError('');
+    try {
+      if (requestId) {
+        const res = await api<{ done: number; failed: { name: string; reason: string }[] }>(`/gate/requests/${requestId}/out`, { body: { method, gate, exitCheck: 'PASS', visitorIds: people.map((p) => p.id) } });
+        if (res.failed.length) { setError(res.failed.map((f) => `${f.name}: ${f.reason}`).join('\n')); if (!res.done) return; }
+        onDone(`ตรวจแล้ว ปกติ · บันทึก${zone}เรียบร้อย ${res.done} คน · ${timeOf(new Date())} น.`);
+      } else {
+        await api(`/gate/visitors/${people[0].id}/out`, { body: { method, gate, exitCheck: 'PASS' } });
+        onDone(`ตรวจแล้ว ปกติ · บันทึก${zone}เรียบร้อย · ${who} · ${timeOf(new Date())} น.`);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function report() {
+    if (!reason) return setError('แตะเลือกปัญหาที่พบก่อน');
+    if (reason === 'อื่นๆ' && !note.trim()) return setError('พิมพ์สั้นๆ ว่าพบอะไร');
+    setBusy(true); setError('');
+    try {
+      for (const p of people) {
+        const fd = new FormData();
+        fd.append('reason', reason);
+        if (note.trim()) fd.append('note', note.trim());
+        fd.append('gate', gate);
+        if (photo) fd.append('photo', photo);
+        await api(`/gate/visitors/${p.id}/issue`, { body: fd });
+      }
+      onDone(`แจ้ง HR แล้ว · ${who} ยังไม่ให้ออก — รอ HR / พนักงานผู้พาเข้ามาตรวจสอบ`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal open title={step === 'ask' ? 'ตรวจก่อนให้ออก' : 'พบปัญหาอะไร?'} onClose={onClose}>
+      {step === 'ask' ? (
+        <div className="space-y-4 text-left">
+          <div className="text-center">
+            <div className="text-xl font-bold text-navy-800">{who}</div>
+            {many && <div className="mt-1 text-sm text-slate-600">{people.map((p) => p.fullName).join(', ')}</div>}
+            <div className="mt-3 inline-flex items-center gap-2 rounded-2xl bg-slate-100 px-5 py-3 text-2xl font-bold tracking-wide text-slate-900 ring-2 ring-slate-300">
+              <Car className="h-7 w-7" /> {plates.length ? plates.join(' / ') : 'ไม่มีรถ'}
+            </div>
+          </div>
+          {holds.map((p) => <div key={p.id}>{many && <div className="text-sm font-semibold">{p.fullName}</div>}<HoldBox hold={p.hold!} /></div>)}
+          <p className="text-center text-lg font-semibold text-slate-700">ตรวจ{plates.length ? 'รถ ' : ''}กระเป๋า และสัมภาระแล้ว เป็นอย่างไร?</p>
+          {error && <p className="whitespace-pre-line rounded-xl bg-red-50 p-3 text-center font-semibold text-red-700">{error}</p>}
+          <button disabled={busy} onClick={pass} className="flex w-full items-center justify-center gap-3 rounded-2xl bg-green-600 px-4 py-6 text-2xl font-bold text-white shadow-lg active:scale-[.98] disabled:opacity-60">
+            <CheckCircle2 className="h-9 w-9" /> {busy ? 'กำลังบันทึก…' : 'ปกติ — ให้ออก'}
+          </button>
+          <button disabled={busy} onClick={() => { setStep('problem'); setError(''); }} className="flex w-full items-center justify-center gap-3 rounded-2xl bg-red-600 px-4 py-6 text-2xl font-bold text-white shadow-lg active:scale-[.98] disabled:opacity-60">
+            <AlertTriangle className="h-9 w-9" /> พบปัญหา
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-4 text-left">
+          <div className="grid grid-cols-2 gap-3">
+            {ISSUE_REASONS.map((r) => (
+              <button key={r} onClick={() => { setReason(r); setError(''); }}
+                className={cx('min-h-20 rounded-2xl px-3 py-4 text-lg font-bold ring-2 active:scale-[.98]', reason === r ? 'bg-red-600 text-white ring-red-600' : 'bg-white text-slate-800 ring-slate-300')}>
+                {r}
+              </button>
+            ))}
+          </div>
+          <textarea className="input min-h-20 text-base" maxLength={1000} placeholder={reason === 'อื่นๆ' ? 'พิมพ์สั้นๆ ว่าพบอะไร (ต้องกรอก)' : 'รายละเอียดเพิ่มเติม (ไม่กรอกก็ได้)'} value={note} onChange={(e) => setNote(e.target.value)} />
+          <label className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 px-4 py-4 text-lg font-semibold text-slate-700">
+            <Camera className="h-7 w-7" /> {photo ? 'ถ่ายรูปแล้ว ✓ (แตะเพื่อถ่ายใหม่)' : 'ถ่ายรูป (ไม่ถ่ายก็ได้)'}
+            <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
+          </label>
+          {error && <p className="rounded-xl bg-red-50 p-3 text-center font-semibold text-red-700">{error}</p>}
+          <button disabled={busy} onClick={report} className="flex w-full items-center justify-center gap-3 rounded-2xl bg-red-600 px-4 py-5 text-xl font-bold text-white shadow-lg active:scale-[.98] disabled:opacity-60">
+            <AlertTriangle className="h-8 w-8" /> {busy ? 'กำลังแจ้ง…' : 'แจ้ง HR — ยังไม่ให้ออก'}
+          </button>
+          <button disabled={busy} onClick={() => setStep('ask')} className="w-full py-2 text-base font-medium text-slate-500 underline">ย้อนกลับ</button>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+/** Small red tag for lists: stopped on the way out, waiting for HR. */
+export function HoldTag() {
+  return <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white"><AlertTriangle className="h-3.5 w-3.5" /> รอ HR ตรวจสอบ</span>;
+}
+
+/** Car plate drawn like a Thai plate: white, dark border, number big, province small. */
+function ThaiPlate({ plate }: { plate: string }) {
+  const parts = plate.trim().split(/\s+/);
+  const lastNum = parts.reduce((k, p, i) => (/\d/.test(p) ? i : k), -1);
+  const number = lastNum >= 0 ? parts.slice(0, lastNum + 1).join(' ') : plate;
+  const province = lastNum >= 0 ? parts.slice(lastNum + 1).join(' ') : '';
+  return (
+    <span className="inline-flex min-w-[8.5rem] flex-col items-center rounded-lg border-2 border-slate-800 bg-white px-3 py-1 leading-none shadow-sm">
+      <span className="text-xl font-extrabold tracking-wide text-slate-900">{number}</span>
+      {province && <span className="mt-1 text-[11px] font-semibold text-slate-600">{province}</span>}
+    </span>
+  );
+}
+
+/** 95 → "1 ชม. 35 นาที" (same wording as the API). */
+export function fmtOver(min: number) {
+  const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60;
+  return [d && `${d} วัน`, h && `${h} ชม.`, (m || (!d && !h)) && `${m} นาที`].filter(Boolean).join(' ');
+}
+
+/** Red tag for lists: still inside after the allowed time. */
+export function OverdueTag({ min }: { min: number }) {
+  return <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-orange-500 px-2 py-0.5 text-xs font-bold text-white"><Clock className="h-3.5 w-3.5" /> เกินเวลา {fmtOver(min)}</span>;
 }

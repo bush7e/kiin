@@ -77,7 +77,7 @@ export class DashboardService {
 
   /** Counts for the sidebar badges: what is waiting on this user. */
   async tasks(user: AuthUser) {
-    const [assess, approve, hr, returned] = await Promise.all([
+    const [assess, approve, hr, returned, gateIssues] = await Promise.all([
       hasRole(user, 'SAFETY') ? this.prisma.request.count({ where: { status: 'PENDING_SAFETY' } }) : 0,
       hasRole(user, 'APPROVER')
         ? this.prisma.request.count({
@@ -89,8 +89,10 @@ export class DashboardService {
         : 0,
       hasRole(user, 'HR') ? this.prisma.request.count({ where: { status: 'PENDING_HR' } }) : 0,
       this.prisma.request.count({ where: { requesterId: user.id, status: 'RETURNED' } }),
+      // people held at a gate after a failed exit check (หน้า ปัญหาขาออก)
+      hasRole(user, 'HR') ? this.prisma.gateIssue.count({ where: { releasedAt: null } }) : 0,
     ]);
-    return { assess, approve, hr, returned };
+    return { assess, approve, hr, returned, gateIssues };
   }
 
   async recent(user: AuthUser) {

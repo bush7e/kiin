@@ -9,6 +9,8 @@ export interface Tasks {
   approve: number;
   hr: number;
   returned: number;
+  /** people held at a gate after a failed exit check (HR) */
+  gateIssues: number;
 }
 
 interface AuthState {
@@ -24,7 +26,7 @@ const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children, fallback }: { children: ReactNode; fallback: ReactNode }) {
   const [user, setUser] = useState<Me | null>(null);
-  const [tasks, setTasks] = useState<Tasks>({ assess: 0, approve: 0, hr: 0, returned: 0 });
+  const [tasks, setTasks] = useState<Tasks>({ assess: 0, approve: 0, hr: 0, returned: 0, gateIssues: 0 });
 
   const refreshTasks = useCallback(() => {
     api<Tasks>('/dashboard/tasks').then(setTasks).catch(() => undefined);

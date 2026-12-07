@@ -45,7 +45,7 @@ export const RESULT_LABEL = {
 export const ROLE_LABEL: Record<RoleCode, string> = {
   REQUESTER: 'ผู้ขออนุญาต',
   SAFETY: 'จป. (ผู้ประเมินความเสี่ยง)',
-  APPROVER: 'หัวหน้าฝ่าย (ผู้อนุมัติเข้าพื้นที่)',
+  APPROVER: 'หัวหน้าฝ่าย (ผู้อนุมัติ)',
   HR: 'ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล',
   SECURITY: 'รปภ.',
   ADMIN: 'ผู้ดูแลระบบ',

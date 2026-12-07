@@ -33,7 +33,7 @@ Note: `brand-200/300/400` exist only in `sky-bright`; in the navy theme classes 
 
 PowerShell blocks `npm.ps1` on this machine — use `npm.cmd` or a Command Prompt / Git Bash terminal.
 Three terminals: `npm.cmd run db` → wait for "PostgreSQL ready" → `npm.cmd run api` → `npm.cmd run web`.
-Open http://localhost:3000 (LAN: http://<this PC's Wi-Fi IP>:3000 — it is DHCP, was 192.168.230.106 on 2 ธ.ค. 2569).
+Open http://localhost:3000 (LAN: http://<this PC's Wi-Fi IP>:3000 — it is DHCP, was 192.168.230.106 on 2 ธ.ค. 2569, 192.168.230.135 on 7 ธ.ค. 2569).
 The IP must be listed in `allowedDevOrigins` (`web/next.config.ts`, restart `web` after editing) or pages opened by IP keep running stale JS.
 Phone camera scanning needs HTTPS: `node scripts/https-proxy.mjs` in `web/` → https://<IP>:3443 (self-signed cert in `web/.certs`; it lists only 192.168.22.24 — regenerate it with the current IP in subjectAltName, or iPhone shows a name mismatch).
 
@@ -42,21 +42,29 @@ features were verified with ad-hoc API scripts and the in-app browser.
 
 ## Workflow (agreed with the customer)
 
+**Order changed 7 ธ.ค. 2569 (user's request): พนักงาน → หัวหน้าฝ่าย → HR → จป. → รปภ.** (was พนักงาน → จป. → HR → หัวหน้าฝ่าย → รปภ.).
+Status names are unchanged, only the transitions moved; requests already mid-flow on that day simply continue from their status under the new order.
+**The จป. step can be switched off** (user asked 7 ธ.ค. 2569 to skip it for now — **currently OFF**): ตั้งค่าระบบ → หัวหน้าฝ่าย (สายอนุมัติ) →
+"ข้ามขั้นตอน จป. / เปิดขั้นตอน จป." (ADMIN only; `PUT /admin/workflow`, read by everyone via `GET /master/workflow`; stored in `system_settings`
+key `workflow.safetyStep`, helper `api/src/common/settings.ts`; each change audited, entity `setting`). While off, HR approval is final
+(`hrReview` → `APPROVED` + QR); requests already in `PENDING_SAFETY` still wait for จป. The home steps and the request's ขั้นตอน card drop the จป. row.
+
 1. พนักงาน (REQUESTER) fills the request and **must tick the host confirmation** — only employees may bring outsiders;
-   the submitter is recorded as "พนักงานผู้พาเข้า". → `PENDING_SAFETY`
-2. จป. (SAFETY) scores every active risk criterion (overall = highest), picks measures, result:
-   PASS / CONDITIONAL (conditions required) / REJECT / RETURN; drafts allowed. → `PENDING_HR`
-3. ผู้จัดการฝ่าย HR (HR) approves / rejects / returns. → `PENDING_APPROVAL`, routed to the manager of the ฝ่าย the
-   **requester chose on the form** (`Request.approvalDepartmentId` = the ฝ่าย where the outsiders will work, e.g. ฝ่ายผลิต —
-   NOT necessarily the requester's own ฝ่าย; a requester from accounting can bring a contractor to the factory)
-4. ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่ (APPROVER) approves → `APPROVED`, QR token issued per visitor.
+   the submitter is recorded as "พนักงานผู้พาเข้า". → `PENDING_APPROVAL`, routed (`WorkflowService.routeToApprovers`, called from
+   `RequestsService.submit`) to the manager of the ฝ่าย the **requester chose on the form** (`Request.approvalDepartmentId` = the ฝ่าย where
+   the outsiders will work, e.g. ฝ่ายผลิต — NOT necessarily the requester's own ฝ่าย; a requester from accounting can bring a contractor to the factory)
+2. ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่ (APPROVER) approves / rejects / returns. → `PENDING_HR`
+3. ผู้จัดการฝ่าย HR (HR) approves / rejects / returns. → `PENDING_SAFETY`
+4. จป. (SAFETY) scores every active risk criterion (overall = highest), picks measures, result:
+   PASS / CONDITIONAL (conditions required) / REJECT / RETURN; drafts allowed. PASS/CONDITIONAL → `APPROVED`, QR token issued per visitor
+   + group token + `approvedAt` (`issuePasses`).
 5. รปภ. (SECURITY) scans QR / searches, records in/out per person → `IN_PROGRESS` → `COMPLETED` when all leave.
    Hourly job closes overdue requests (`EXPIRED` / `COMPLETED`).
 
 The requester gets an in-app notification at every step. ADMIN passes every role check.
 Approver routing (`pickApprovers`, keyed on `approvalDepartmentId`): everyone in the most specific tier of `approval_rules`
 (dept+risk → dept → risk → any), else every APPROVER belonging to that ฝ่าย, else any APPROVER. The list is stored on the
-request as `approverIds` when HR approves; **any one of them may approve** (first to act wins — `WorkflowService.lock`
+request as `approverIds` at submit (risk-level rules can no longer match, since จป. now assesses last); **any one of them may approve** (first to act wins — `WorkflowService.lock`
 row-locks the request so simultaneous clicks can't both succeed), all are notified, `approverId` records who acted.
 The request detail API returns `pendingApprovers` and `canApprove` for the viewer. The form's ฝ่าย list comes from `GET /master/divisions`
 (CyberHRM Cmb1 divisions, upserted as departments `HRM-<id>`, named with the "ฝ่าย" prefix) and shows which approver each ฝ่าย resolves to.
@@ -112,9 +120,10 @@ Verified: HR connection, HR search, wrong-password rejection, and **a successful
   because it changes the printed FM form.
 - Seed (`api/prisma/seed.ts`) still creates sample requests if the DB is reset; strip them before production.
 
-## Demo accounts (local, password `demo1234`)
+## Demo accounts (local, password `0000` since 7 ธ.ค. 2569, user request; was `demo1234`)
 
-`admin` (department "ผู้ดูแลระบบ (IT)", separate from HR), `hr`, `safety`, `approver` (head of ฝ่ายวิศวกรรมฯ), `requester`, `guard`.
+Short usernames since 7 ธ.ค. 2569 (user request): `ad` = admin (department "ผู้ดูแลระบบ (IT)", separate from HR), `h` = HR, `s` = จป., `ap` = approver (head of ฝ่ายวิศวกรรมฯ), `r` = requester, `g1` = guard at ป้อม 1 (`User.gate` ENTRANCE), `g2` = guard at ป้อม 2 (FACTORY, employee code E0007, added 7 ธ.ค. 2569).
+The password is shorter than the 8 characters change-password requires — fine for demo logins, but change them (or disable these accounts) before go-live.
 
 ## Gotchas
 
@@ -161,6 +170,29 @@ Two gates: `GateKind.ENTRANCE` = ป้อม 1 (โซนออฟฟิศ, ev
 Admin assigns each guard a gate (`User.gate`, shown in the user edit dialog when SECURITY is ticked); a guard without one picks it on the gate page.
 Rules (`GateService.checkIn/checkOut`): ป้อม 2 entry needs the visitor already INSIDE via ป้อม 1 (`RequestVisitor.inFactory` marks "in the factory zone");
 ป้อม 2 exit only clears `inFactory`; the final exit is at ป้อม 1 (allowed even if the ป้อม 2 exit was forgotten, noted in the log).
+
+**ตรวจก่อนออก (exit check, user's request 7 ธ.ค. 2569 — anti-theft; built simple because guards are not tech-savvy):** every "บันทึกออก" (single,
+group, both gates, guard console + general view) opens `ExitCheckDialog` (`web/components/gate-shared.tsx`): name + car plate in big text, two huge
+buttons **"ปกติ — ให้ออก"** / **"พบปัญหา"**. The API refuses an exit without `exitCheck: 'PASS'` (`GateActionDto`/`GroupActionDto`); the log gets
+`GateLog.exitChecked`. "พบปัญหา" → tap a reason (พบของบริษัทในรถ / พบของในกระเป๋า-สัมภาระ / ไม่ยอมให้ตรวจ / อื่นๆ = note required), optional note
+and phone-camera photo → `POST /gate/visitors/:id/issue` (multipart, SECURITY) creates a `GateIssue` (table `gate_issues`) and notifies the HR role
++ the host employee (type `GATE_ISSUE`). The person is **not** checked out: stays INSIDE, red "รอ HR ตรวจสอบ" tag in the lists (`hold`), button turns
+red "รอ HR · ตรวจอีกครั้ง". A later PASS exits them and releases the issue (`releasedAt/releasedById`, log note "ปล่อยออกหลังแจ้งปัญหาขาออก").
+HR has no separate "release" button — HR/the host go to the gate and the guard presses ปกติ.
+**HR page "ปัญหาขาออก"** (`/gate-issues`, menu for HR with badge `tasks.gateIssues` = open count, red banner on the home page; API `GET /gate/issues?tab=open|all&q=&from=&to=`,
+`@Roles('HR')`): tab รอตรวจสอบ (held now) / ประวัติทั้งหมด (search + date range), host employee + phone, photo, and **"บันทึกผลการตรวจสอบ"**
+(`PUT /gate/issues/:id/hr`: `hrResult` NO_PROBLEM / RECOVERED / POLICE / OTHER — note required except NO_PROBLEM; `hrNote/hrAt/hrById`; audit entity `gate_issue`).
+Recording a result does NOT release the person. The request detail shows a red card of all issues (with HR's result);
+the photo (`GET /gate/issues/:id/photo`) is for HR/SECURITY/ADMIN only. Gate detail warns "มาครั้งก่อนเคยตรวจขาออกไม่ผ่าน N ครั้ง" by ID number (`pastIssues`).
+Test data: one open issue on simulated visitor นายอำนาจ ศรีสุข (2569/0041) and one released on 2569/0042.
+
+**อยู่เกินเวลา (overstay, user's request 7 ธ.ค. 2569)** — logic in `api/src/gate/overtime.ts`. Deadline of a stay = `timeTo` on the day of the
+last ป้อม 1 entry, capped at `visitDateTo` (multi-day visits have a daily window). Entering outside the time is still only a warning (not blocked).
+`GET /gate/inside` returns `deadline` + `overdueMin`; guard console has an orange "อยู่เกินเวลา" KPI (click → inside tab), overdue people sorted first
+with an orange `OverdueTag`. `GateService.notifyOverdue` runs every 5 min: ≥15 min → notify the host employee, ≥60 min → notify the HR role
+(type `OVERDUE`, one notification per request, once per stay via `RequestVisitor.overdueNotifiedAt/overdueHrNotifiedAt`, cleared on each ป้อม 1 entry).
+Exit is always allowed; a late exit at ป้อม 1 stores `GateLog.overtimeMin` and the note "ออกเกินเวลา …". Request detail returns `overtime`
+(still inside + late exits) shown as an orange card. Thresholds are constants `OVERDUE_HOST_MIN` / `OVERDUE_HR_MIN`.
 
 Pass colour by zone (customer, 2 ธ.ค. 2569): โซนนอก (`factoryAccess = false`) = **บัตรเขียว**, โซนใน (`true`) = **บัตรเหลือง**. Colours, names and
 wording live only in `web/components/zone-card.tsx` (`zoneCard`, `ZoneCardChip`, `ZoneCardInfo`, `ZoneCardBanner`), used by the QR pass
@@ -216,6 +248,7 @@ Plan and the customer's 5 Google Forms: see memory `safety-training-plan.md`. On
   **Quiz pictures and the quizzes below live only in the dev DB + `api/uploads`** (loaded by script, not a migration) — carry them over when deploying.
 - `Request.trainingSetId` is chosen in section 3 (or "ไม่มีชุดอบรม"); `RequestsService.submit` → `TrainingService.assertTrained` refuses submit until every
   visitor has a valid pass. **Turning a set off (`isActive = false`) removes the requirement** — the emergency switch.
+  **7 ธ.ค. 2569: the user asked to skip training for now → all 5 sets are OFF** (the contractor set was the only one on); switch a set back on in /training.
 - Shown on: assess page (`TrainingPanel` assess — warns when no set was chosen; จป. sees wrong answers), request detail, gate dialog (`TrainingGateInfo`).
 - Seed data (migration `20261205090100_safety_training_data`): only the contractor set (41 rules + clip + 10 questions, pass 8) is active; VISITOR / พัสดุ /
   น้ำตาล-ไม้สับ / น้ำมัน are loaded but off. **Answer keys are drafts** (`answersConfirmed = false`, flagged "รอ จป. ยืนยัน") until จป. checks them

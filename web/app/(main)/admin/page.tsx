@@ -45,7 +45,7 @@ export default function AdminPage() {
           note="หัวข้อที่ จป. ต้องให้ระดับความเสี่ยงในหน้าประเมินความเสี่ยง เรียงตามลำดับ — ใช้ “ปิดใช้งาน” แทนการลบ คำขอที่ประเมินไปแล้วจะยังแสดงชื่อหัวข้อเดิม"
         />
       )}
-      {tab === 'rules' && <RulesTab />}
+      {tab === 'rules' && <><WorkflowSwitch /><RulesTab /></>}
       {tab === 'news' && <NewsTab />}
     </>
   );
@@ -324,6 +324,58 @@ interface Rule {
   priority: number;
   department: { name: string } | null;
   approver: { fullName: string };
+}
+
+/** Switch the จป. step of the approval chain on/off (ADMIN only; HR sees the state). */
+function WorkflowSwitch() {
+  const { hasRole } = useAuth();
+  const { data, reload } = useApi<{ safetyStep: boolean }>('/master/workflow');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const isAdmin = hasRole('ADMIN');
+  if (!data) return null;
+  const on = data.safetyStep;
+
+  async function toggle() {
+    const next = !on;
+    if (!confirm(next
+      ? 'เปิดขั้นตอน จป. อีกครั้ง? คำขอที่ HR อนุมัติหลังจากนี้จะไปรอ จป. ประเมินก่อนออก QR'
+      : 'ข้ามขั้นตอน จป.? คำขอที่ HR อนุมัติหลังจากนี้จะได้รับอนุญาตและออก QR ทันที โดยไม่มีการประเมินความเสี่ยง')) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api('/admin/workflow', { method: 'PUT', body: { safetyStep: next } });
+      void reload();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card className="mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="font-semibold text-navy-800">ขั้นตอน จป. ประเมินความเสี่ยง</div>
+          <div className="mt-0.5 text-sm text-slate-600">
+            {on
+              ? 'เปิดอยู่ — หัวหน้าฝ่าย → HR → จป. (จป. อนุญาตแล้วจึงออก QR)'
+              : 'ข้ามอยู่ — หัวหน้าฝ่าย → HR (HR อนุมัติแล้วออก QR ทันที ไม่มีการประเมินความเสี่ยง)'}
+          </div>
+          {!on && <div className="mt-1 text-xs text-amber-700">คำขอที่ค้างรอ จป. อยู่ก่อนปิด ยังรอ จป. ประเมินตามเดิม</div>}
+        </div>
+        {isAdmin ? (
+          <Button variant={on ? 'warning' : 'success'} onClick={toggle} disabled={busy}>
+            {on ? 'ข้ามขั้นตอน จป.' : 'เปิดขั้นตอน จป.'}
+          </Button>
+        ) : (
+          <span className="text-xs text-slate-500">เปลี่ยนได้เฉพาะผู้ดูแลระบบ</span>
+        )}
+      </div>
+      {error && <Alert>{error}</Alert>}
+    </Card>
+  );
 }
 
 function RulesTab() {

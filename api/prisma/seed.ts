@@ -7,7 +7,7 @@ import * as bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 
 const prisma = new PrismaClient();
-const DEMO_PASSWORD = 'demo1234';
+const DEMO_PASSWORD = '0000';
 
 const day = (offset: number) => {
   const d = new Date(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date()) + 'T00:00:00Z');
@@ -94,12 +94,16 @@ async function main() {
       },
     });
 
-  const admin = await user('E0001', 'admin', 'ผู้ดูแลระบบ', 'ผู้ดูแลระบบ', itDept.id, ['ADMIN']);
-  const hr = await user('E0002', 'hr', 'นางสาวสมใจ ใจดี', 'ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล', hrDept.id, ['HR', 'REQUESTER']);
-  const safety = await user('E0003', 'safety', 'นายปลอดภัย มั่นคง', 'เจ้าหน้าที่ความปลอดภัยวิชาชีพ (จป.)', safetyDept.id, ['SAFETY']);
-  const approver = await user('E0004', 'approver', 'นายอนุมัติ เห็นชอบ', 'ผู้จัดการฝ่ายวิศวกรรมและซ่อมบำรุง', engDept.id, ['APPROVER']);
-  const requester = await user('E0005', 'requester', 'นายวิศวะ ซ่อมเก่ง', 'วิศวกรซ่อมบำรุง', engDept.id, ['REQUESTER']);
-  const guard = await user('E0006', 'guard', 'นายเฝ้าประตู ตรวจดี', 'เจ้าหน้าที่รักษาความปลอดภัย', secDept.id, ['SECURITY']);
+  const admin = await user('E0001', 'ad', 'ผู้ดูแลระบบ', 'ผู้ดูแลระบบ', itDept.id, ['ADMIN']);
+  const hr = await user('E0002', 'h', 'นางสาวสมใจ ใจดี', 'ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล', hrDept.id, ['HR', 'REQUESTER']);
+  const safety = await user('E0003', 's', 'นายปลอดภัย มั่นคง', 'เจ้าหน้าที่ความปลอดภัยวิชาชีพ (จป.)', safetyDept.id, ['SAFETY']);
+  const approver = await user('E0004', 'ap', 'นายอนุมัติ เห็นชอบ', 'ผู้จัดการฝ่ายวิศวกรรมและซ่อมบำรุง', engDept.id, ['APPROVER']);
+  const requester = await user('E0005', 'r', 'นายวิศวะ ซ่อมเก่ง', 'วิศวกรซ่อมบำรุง', engDept.id, ['REQUESTER']);
+  // One guard per gate: g1 = ป้อม 1 (ENTRANCE), g2 = ป้อม 2 (FACTORY).
+  const guard = await user('E0006', 'g1', 'นายเฝ้าประตู ตรวจดี', 'เจ้าหน้าที่รักษาความปลอดภัย (ป้อม 1)', secDept.id, ['SECURITY']);
+  await prisma.user.update({ where: { id: guard.id }, data: { gate: 'ENTRANCE' } });
+  const guard2 = await user('E0007', 'g2', 'นายเฝ้าโรงงาน ระวังภัย', 'เจ้าหน้าที่รักษาความปลอดภัย (ป้อม 2)', secDept.id, ['SECURITY']);
+  await prisma.user.update({ where: { id: guard2.id }, data: { gate: 'FACTORY' } });
   void admin;
 
   // หัวหน้าฝ่ายของผู้ยื่นคำขอ: requests from ENG go to the ENG manager.
@@ -222,7 +226,7 @@ async function main() {
   }
   await prisma.requestNoSequence.create({ data: { yearBe, lastNo: n } });
 
-  console.log(`Seeded. Demo users (password "${DEMO_PASSWORD}"): admin, hr, safety, approver, requester, guard`);
+  console.log(`Seeded. Demo users (password "${DEMO_PASSWORD}"): ad, h, s, ap, r, g1 (ป้อม 1), g2 (ป้อม 2)`);
 }
 
 main()

@@ -26,6 +26,7 @@ import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { ACTION_LABEL, fileSize, fmtDate, fmtDateTime, fmtVisitDate, RESULT_LABEL, STEP_LABEL } from '@/lib/format';
 import { fmtIdCard } from '@/lib/idcard';
+import { fmtOver } from '@/components/gate-shared';
 import type { AssessmentResult, Master, RequestDetail, RequestStatus } from '@/lib/types';
 
 const RESULT_STYLE: Record<AssessmentResult, string> = {
@@ -43,6 +44,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
   const { user, hasRole, refreshTasks } = useAuth();
   const { data: r, error, reload } = useApi<RequestDetail>(`/requests/${id}`);
   const master = useApi<Master>('/master');
+  const flow = useApi<{ safetyStep: boolean }>('/master/workflow');
   const [showCancel, setShowCancel] = useState(false);
 
   if (error) return <Alert>{error}</Alert>;
@@ -115,6 +117,8 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
       )}
       {r.status === 'REJECTED' && <Alert>ไม่อนุมัติ: {r.actions.filter((a) => a.action === 'REJECT').at(-1)?.comment}</Alert>}
       {r.status === 'CANCELLED' && <Alert kind="info">ยกเลิกแล้ว: {r.cancelReason}</Alert>}
+      {!!r.gateIssues?.length && <GateIssues issues={r.gateIssues} />}
+      {!!r.overtime?.length && <Overtime rows={r.overtime} timeTo={r.timeTo} />}
 
       <div className="grid gap-5 xl:grid-cols-[1fr_360px]">
         <div className="min-w-0 space-y-5">
@@ -227,14 +231,16 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
         <div className="space-y-5">
           {r.status === 'PENDING_SAFETY' && hasRole('SAFETY') && (
             <Card title="ประเมินความเสี่ยง" icon={<ShieldCheck className="h-5 w-5 text-cyan-600" />} className="ring-2 ring-cyan-200">
-              <p className="mb-3 text-sm text-slate-600">ประเมินความเสี่ยงรายหัวข้อ กำหนดมาตรการ และสรุปผลก่อนส่งให้ผู้จัดการฝ่าย HR</p>
+              <p className="mb-3 text-sm text-slate-600">ขั้นสุดท้าย — ประเมินความเสี่ยงรายหัวข้อ กำหนดมาตรการ เมื่ออนุญาต ระบบจะออก QR Code บัตรผ่านให้ผู้เข้าพื้นที่ทุกคน</p>
               <LinkButton href={`/requests/${r.id}/assess`} className="w-full"><ShieldCheck className="h-4 w-4" /> เริ่มประเมินความเสี่ยง</LinkButton>
             </Card>
           )}
           {r.status === 'PENDING_HR' && hasRole('HR') && (
             <DecisionPanel
               title="ผู้จัดการฝ่าย HR พิจารณา"
-              hint="เมื่ออนุมัติ คำขอจะส่งต่อให้ผู้จัดการของฝ่ายที่บุคคลภายนอกจะไปทำงานอนุมัติเข้าพื้นที่"
+              hint={flow.data?.safetyStep === false
+                ? 'ขั้นสุดท้าย (ตอนนี้ข้ามขั้นตอน จป.) — เมื่ออนุมัติ ระบบจะออก QR Code บัตรผ่านให้ผู้เข้าพื้นที่ทุกคน'
+                : 'เมื่ออนุมัติ คำขอจะส่งต่อให้ จป. ประเมินความเสี่ยง (ขั้นสุดท้าย)'}
               path={`/requests/${r.id}/hr-review`}
               options={DECISIONS}
               onDone={after}
@@ -242,8 +248,8 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
           )}
           {r.status === 'PENDING_APPROVAL' && r.canApprove && (
             <DecisionPanel
-              title="หัวหน้าฝ่ายอนุมัติเข้าพื้นที่"
-              hint="เมื่ออนุมัติ ระบบจะออก QR Code บัตรผ่านให้ผู้เข้าพื้นที่ทุกคน"
+              title="หัวหน้าฝ่ายพิจารณา"
+              hint="เมื่ออนุมัติ คำขอจะส่งต่อให้ผู้จัดการฝ่าย HR"
               path={`/requests/${r.id}/approve`}
               options={DECISIONS}
               onDone={after}
@@ -251,11 +257,12 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
           )}
           {r.status === 'PENDING_APPROVAL' && r.pendingApprovers.length > 0 && (
             <Alert kind="info">
-              รอ <b>{r.pendingApprovers.map((p) => p.fullName).join(' หรือ ')}</b> อนุมัติเข้าพื้นที่
+              รอ <b>{r.pendingApprovers.map((p) => p.fullName).join(' หรือ ')}</b> อนุมัติ
               {r.pendingApprovers.length > 1 && ' (คนใดคนหนึ่งอนุมัติก็ได้)'}
             </Alert>
           )}
-          <Progress status={r.status} />
+          {/* The จป. row is left out while that step is switched off, unless this request already went through จป. */}
+          <Progress status={r.status} skipSafety={flow.data?.safetyStep === false && r.status !== 'PENDING_SAFETY' && !r.actions.some((a) => a.step === 'SAFETY')} />
           <Card title="ประวัติการดำเนินการ" icon={<Clock className="h-5 w-5 text-brand-600" />}>
             <ol className="relative space-y-4 border-l border-slate-200 pl-5">
               {r.actions.map((a) => (
@@ -297,17 +304,17 @@ const DECISIONS: DecisionOption[] = [
 // REJECTED is left out of "done" for later steps; the timeline shows who rejected it.
 const PROGRESS: { label: string; done: RequestStatus[]; current: RequestStatus[] }[] = [
   { label: 'พนักงานยื่นคำขอ', done: ['PENDING_SAFETY', 'PENDING_HR', 'PENDING_APPROVAL', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED', 'EXPIRED'], current: ['DRAFT', 'RETURNED'] },
-  { label: 'จป. ประเมินความเสี่ยง', done: ['PENDING_HR', 'PENDING_APPROVAL', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_SAFETY'] },
-  { label: 'ผู้จัดการฝ่าย HR อนุมัติ', done: ['PENDING_APPROVAL', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_HR'] },
-  { label: 'หัวหน้าฝ่ายอนุมัติเข้าพื้นที่', done: ['APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_APPROVAL'] },
+  { label: 'หัวหน้าฝ่ายอนุมัติ', done: ['PENDING_HR', 'PENDING_SAFETY', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_APPROVAL'] },
+  { label: 'ผู้จัดการฝ่าย HR อนุมัติ', done: ['PENDING_SAFETY', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_HR'] },
+  { label: 'จป. ประเมินความเสี่ยง', done: ['APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_SAFETY'] },
   { label: 'รปภ. ควบคุมการเข้า-ออก', done: ['COMPLETED'], current: ['APPROVED', 'IN_PROGRESS'] },
 ];
 
-function Progress({ status }: { status: RequestStatus }) {
+function Progress({ status, skipSafety }: { status: RequestStatus; skipSafety: boolean }) {
   return (
     <Card title="ขั้นตอน">
       <ol className="space-y-3">
-        {PROGRESS.map((p) => {
+        {PROGRESS.filter((p) => !(skipSafety && p.current.includes('PENDING_SAFETY'))).map((p) => {
           const done = p.done.includes(status);
           const current = p.current.includes(status);
           return (
@@ -441,5 +448,62 @@ function CancelModal({ open, id, onClose, onDone }: { open: boolean; id: number;
         </Button>
       </div>
     </Modal>
+  );
+}
+
+const HR_RESULT_LABEL: Record<string, string> = { NO_PROBLEM: 'ตรวจแล้ว ไม่พบความผิด', RECOVERED: 'ยึด/เรียกของคืนแล้ว', POLICE: 'แจ้งความ / ส่งเจ้าหน้าที่', OTHER: 'อื่นๆ' };
+
+/** รปภ. ตรวจขาออกแล้วพบปัญหา — shown to everyone who can open the request (HR is notified at once). */
+function GateIssues({ issues }: { issues: NonNullable<RequestDetail['gateIssues']> }) {
+  const canPhoto = useAuth().hasRole('HR', 'SECURITY');
+  const open = issues.filter((i) => !i.releasedAt).length;
+  return (
+    <div className={cx('rounded-2xl p-4 ring-1', open ? 'bg-red-50 ring-red-300' : 'bg-slate-50 ring-slate-200')}>
+      <div className={cx('font-bold', open ? 'text-red-700' : 'text-slate-700')}>
+        ⚠️ รปภ. ตรวจขาออกพบปัญหา{open ? ` — ยังไม่ให้ออก ${open} คน (ติดต่อป้อม รปภ.)` : ' (ปล่อยออกแล้ว)'}
+      </div>
+      <ul className="mt-2 space-y-2 text-sm">
+        {issues.map((i) => (
+          <li key={i.id} className="rounded-xl bg-white p-3 ring-1 ring-slate-200">
+            <div className="flex flex-wrap items-center gap-2">
+              <b>{i.visitor.fullName}</b>
+              {i.visitor.vehiclePlate && <span className="text-slate-500">· {i.visitor.vehiclePlate}</span>}
+              <span className={cx('ml-auto rounded-full px-2 py-0.5 text-xs font-semibold', i.releasedAt ? 'bg-green-100 text-green-700' : 'bg-red-600 text-white')}>
+                {i.releasedAt ? `ตรวจซ้ำแล้ว ให้ออก ${fmtDateTime(i.releasedAt)}` : 'ยังไม่ให้ออก'}
+              </span>
+            </div>
+            <div className="mt-1 text-red-800">{i.reason}{i.note && ` — ${i.note}`}</div>
+            <div className="mt-1 text-xs text-slate-500">
+              {i.gate === 'FACTORY' ? 'ป้อม 2' : 'ป้อม 1'} · {i.guard.fullName} · {fmtDateTime(i.createdAt)}
+              {i.photo && canPhoto && <> · <a className="font-medium text-brand-700 underline" href={`/api/gate/issues/${i.id}/photo`} target="_blank" rel="noreferrer">ดูรูป</a></>}
+            </div>
+            {i.hrResult && (
+              <div className="mt-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700">
+                <b>ผลตรวจสอบ HR:</b> {HR_RESULT_LABEL[i.hrResult] ?? i.hrResult}{i.hrNote && ` — ${i.hrNote}`} · {i.hrBy?.fullName}{i.hrAt && ` · ${fmtDateTime(i.hrAt)}`}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** อยู่เกินเวลา — who is still inside past the allowed time, and who left late (ป้อม 1). */
+function Overtime({ rows, timeTo }: { rows: NonNullable<RequestDetail['overtime']>; timeTo: string }) {
+  const inside = rows.filter((o) => o.inside).length;
+  return (
+    <div className={cx('rounded-2xl p-4 ring-1', inside ? 'bg-orange-50 ring-orange-300' : 'bg-slate-50 ring-slate-200')}>
+      <div className={cx('flex items-center gap-2 font-bold', inside ? 'text-orange-800' : 'text-slate-700')}>
+        <Clock className="h-5 w-5" /> {inside ? `มีผู้อยู่เกินเวลา ${inside} คน — อนุญาตถึง ${timeTo} น. กรุณาพาออกที่ป้อม 1` : `มีผู้ออกเกินเวลาที่อนุญาต (${timeTo} น.)`}
+      </div>
+      <ul className="mt-2 flex flex-wrap gap-2 text-sm">
+        {rows.map((o, i) => (
+          <li key={i} className={cx('rounded-xl px-3 py-1.5 ring-1', o.inside ? 'bg-white ring-orange-300' : 'bg-white ring-slate-200')}>
+            <b>{o.fullName}</b> · {o.inside ? <span className="font-semibold text-orange-700">ยังอยู่ข้างใน เกิน {fmtOver(o.minutes)}</span> : <span className="text-slate-600">ออกเกิน {fmtOver(o.minutes)} ({fmtDateTime(o.at!)})</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

@@ -71,6 +71,20 @@ export interface Visitor {
   gateStatus: 'NOT_ARRIVED' | 'INSIDE' | 'LEFT';
   /** ผ่านป้อม 2 เข้าโซนโรงงานแล้ว */
   inFactory?: boolean;
+  /** รปภ. ตรวจขาออกแล้วพบปัญหา — ยังไม่ให้ออก รอ HR (ที่ป้อมเท่านั้น) */
+  hold?: GateHold | null;
+  /** เคยตรวจขาออกไม่ผ่านในการมาครั้งก่อน (นับจากเลขบัตร) */
+  pastIssues?: number;
+}
+
+export interface GateHold {
+  id: number;
+  reason: string;
+  note: string | null;
+  gate: 'ENTRANCE' | 'FACTORY';
+  at: string;
+  by: string;
+  hasPhoto: boolean;
 }
 
 export interface RequestSummary {
@@ -99,6 +113,10 @@ export interface Person {
 }
 
 export interface RequestDetail extends RequestSummary {
+  /** อยู่เกินเวลา: still inside past the allowed time (inside) or left late at ป้อม 1 (at = exit time) */
+  overtime?: { fullName: string; minutes: number; at: string | null; inside: boolean }[];
+  /** ผลตรวจขาออกที่ รปภ. พบปัญหา (releasedAt = ปล่อยออกแล้ว) */
+  gateIssues?: { id: number; reason: string; note: string | null; gate: 'ENTRANCE' | 'FACTORY'; photo: string | null; createdAt: string; releasedAt: string | null; hrResult?: string | null; hrNote?: string | null; hrAt?: string | null; hrBy?: { fullName: string } | null; visitor: { fullName: string; vehiclePlate: string | null }; guard: { fullName: string } }[];
   requesterId: number;
   applicantAddress: string | null;
   applicantPhone: string | null;

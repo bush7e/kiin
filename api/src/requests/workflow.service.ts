@@ -13,6 +13,7 @@ import { AuthUser, hasRole } from '../common/auth';
 import { parseDateOnly, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
 import { NotificationsService } from '../notifications/notifications';
+import { safetyStepOn } from '../common/settings';
 import { ApproveDto, AssessDto, HrReviewDto } from './dto';
 import { activeRiskCriteria, overallRisk } from './risk';
 
@@ -44,7 +45,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
-  /** ขั้นที่ 2: จป. ประเมินความเสี่ยงรายหัวข้อ → ส่งต่อผู้จัดการฝ่ายบริหารทรัพยากรบุคคล (หรือบันทึกฉบับร่าง) */
+  /** ขั้นที่ 4 (สุดท้าย): จป. ประเมินความเสี่ยงรายหัวข้อ → อนุญาต = ออก QR ให้ผู้เข้าพื้นที่ทุกคน (หรือบันทึกฉบับร่าง) */
   async assess(user: AuthUser, id: number, dto: AssessDto) {
     const req = await this.load(id, 'PENDING_SAFETY');
     const criteria = await activeRiskCriteria(this.prisma);
@@ -105,27 +106,24 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
       await tx.riskAssessment.create({
         data: { ...data, result, measures: { create: dto.measureIds.map((measureId) => ({ measureId })) } },
       });
+      if (allowed) await this.issuePasses(tx, id);
       await this.transition(tx, req, {
-        to: allowed ? 'PENDING_HR' : result === 'REJECT' ? 'REJECTED' : 'RETURNED',
+        to: allowed ? 'APPROVED' : result === 'REJECT' ? 'REJECTED' : 'RETURNED',
         step: 'SAFETY',
         action: allowed ? 'PASS' : result,
         actorId: user.id,
         comment: reason,
+        data: allowed ? { approvedAt: new Date(), groupToken: randomBytes(18).toString('base64url') } : {},
       });
     });
 
     if (allowed) {
-      await this.notify.toRole('HR', {
+      await this.notify.toUsers([req.requesterId], {
         requestId: id,
-        type: 'NEED_HR',
-        title: `คำขอ ${req.requestNo} รอผู้จัดการฝ่าย HR อนุมัติ`,
-        message: `จป. ${result === 'CONDITIONAL' ? 'อนุญาตแบบมีเงื่อนไข' : 'อนุญาต'} (ความเสี่ยง${RISK_TH[riskLevel]})`,
+        type: 'APPROVED',
+        title: `คำขอ ${req.requestNo} ได้รับอนุญาตแล้ว`,
+        message: `จป. ${result === 'CONDITIONAL' ? `อนุญาตแบบมีเงื่อนไข: ${data.conditions}` : 'อนุญาต'} (ความเสี่ยง${RISK_TH[riskLevel]}) — ดาวน์โหลด QR Code ให้ผู้เข้าพื้นที่ใช้แสดงที่ป้อม รปภ.`,
       });
-      await this.notifyProgress(
-        req,
-        `คำขอ ${req.requestNo} ผ่านการประเมินความเสี่ยงแล้ว`,
-        `${result === 'CONDITIONAL' ? `อนุญาตแบบมีเงื่อนไข: ${data.conditions} — ` : ''}รอผู้จัดการฝ่าย HR อนุมัติ`,
-      );
     } else if (result === 'REJECT') {
       await this.notifyRejected(req, 'จป.', reason);
     } else {
@@ -141,45 +139,43 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** ขั้นที่ 3: ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล อนุมัติ / ไม่อนุมัติ → ส่งต่อหัวหน้าฝ่ายของผู้ยื่นคำขอ */
+  /**
+   * ขั้นที่ 3: ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล อนุมัติ / ไม่อนุมัติ → ส่งต่อ จป. ประเมินความเสี่ยง
+   * — or, while the จป. step is switched off (ตั้งค่าระบบ), HR is the last step and approval issues the QR passes.
+   */
   async hrReview(user: AuthUser, id: number, dto: HrReviewDto) {
     const req = await this.load(id, 'PENDING_HR');
     this.requireReason(dto);
+    const final = dto.decision === 'APPROVE' && !(await safetyStepOn(this.prisma));
 
-    const approverIds = dto.decision === 'APPROVE' ? await this.pickApprovers(req) : [];
     await this.prisma.$transaction(async (tx) => {
       await this.lock(tx, id, 'PENDING_HR');
+      if (final) await this.issuePasses(tx, id);
       await this.transition(tx, req, {
-        to: NEXT_STATUS[dto.decision]('PENDING_APPROVAL'),
+        to: NEXT_STATUS[dto.decision](final ? 'APPROVED' : 'PENDING_SAFETY'),
         step: 'HR',
         action: dto.decision,
         actorId: user.id,
         comment: dto.comment,
-        // Any of these people may approve; approverId is filled in with whoever actually does.
-        data: dto.decision === 'APPROVE' ? { approver: { disconnect: true }, approverIds: { set: approverIds } } : {},
+        data: final ? { approvedAt: new Date(), groupToken: randomBytes(18).toString('base64url') } : {},
       });
     });
 
-    if (dto.decision === 'APPROVE') {
-      const area = req.approvalDepartmentId
-        ? (await this.prisma.department.findUnique({ where: { id: req.approvalDepartmentId }, select: { name: true } }))?.name
-        : null;
-      const msg = {
+    if (final) {
+      await this.notify.toUsers([req.requesterId], {
         requestId: id,
-        type: 'NEED_APPROVE',
-        title: `คำขอ ${req.requestNo} รอผู้จัดการ${area ? `ฝ่าย${area.replace(/^ฝ่าย/, '')}` : 'ฝ่าย'}อนุมัติเข้าพื้นที่`,
-        message: `${req.applicantOrg} — ${req.visitorCount} คน`,
-      };
-      if (approverIds.length) await this.notify.toUsers(approverIds, msg);
-      else await this.notify.toRole('APPROVER', msg);
-      const heads = approverIds.length
-        ? await this.prisma.user.findMany({ where: { id: { in: approverIds } }, select: { fullName: true }, orderBy: { id: 'asc' } })
-        : [];
-      await this.notifyProgress(
-        req,
-        `คำขอ ${req.requestNo} ผู้จัดการฝ่าย HR อนุมัติแล้ว`,
-        `รอ${heads.length ? ` ${heads.map((h) => h.fullName).join(' หรือ ')}` : 'ผู้จัดการ'}${area ? ` (ฝ่าย${area.replace(/^ฝ่าย/, '')})` : ''} อนุมัติเข้าพื้นที่`,
-      );
+        type: 'APPROVED',
+        title: `คำขอ ${req.requestNo} ได้รับอนุญาตแล้ว`,
+        message: 'ผู้จัดการฝ่าย HR อนุมัติแล้ว — ดาวน์โหลด QR Code ให้ผู้เข้าพื้นที่ใช้แสดงที่ป้อม รปภ.',
+      });
+    } else if (dto.decision === 'APPROVE') {
+      await this.notify.toRole('SAFETY', {
+        requestId: id,
+        type: 'NEED_ASSESS',
+        title: `คำขอ ${req.requestNo} รอประเมินความเสี่ยง`,
+        message: `${req.applicantOrg} — ${req.purpose.slice(0, 80)}`,
+      });
+      await this.notifyProgress(req, `คำขอ ${req.requestNo} ผู้จัดการฝ่าย HR อนุมัติแล้ว`, 'รอ จป. ประเมินความเสี่ยง');
     } else if (dto.decision === 'REJECT') {
       await this.notifyRejected(req, 'ผู้จัดการฝ่าย HR', dto.comment);
     } else {
@@ -187,7 +183,32 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** ขั้นที่ 4: หัวหน้าฝ่ายของผู้ยื่นคำขอ อนุมัติเข้าพื้นที่ → ออก QR ให้ผู้เข้าพื้นที่ทุกคน */
+  /**
+   * After submit: designates who may approve (stored as approverIds), tells them, and returns the
+   * "waiting for …" line for the requester. Called by RequestsService.submit — approval is now step 2.
+   * Risk-level approval rules can no longer match (จป. assesses last), so dept / catch-all rules decide.
+   */
+  async routeToApprovers(req: Request) {
+    const approverIds = await this.pickApprovers(req);
+    await this.prisma.request.update({ where: { id: req.id }, data: { approver: { disconnect: true }, approverIds: { set: approverIds } } });
+    const area = req.approvalDepartmentId
+      ? (await this.prisma.department.findUnique({ where: { id: req.approvalDepartmentId }, select: { name: true } }))?.name
+      : null;
+    const msg = {
+      requestId: req.id,
+      type: 'NEED_APPROVE',
+      title: `คำขอ ${req.requestNo} รอผู้จัดการ${area ? `ฝ่าย${area.replace(/^ฝ่าย/, '')}` : 'ฝ่าย'}อนุมัติ`,
+      message: `${req.applicantOrg} — ${req.visitorCount} คน`,
+    };
+    if (approverIds.length) await this.notify.toUsers(approverIds, msg);
+    else await this.notify.toRole('APPROVER', msg);
+    const heads = approverIds.length
+      ? await this.prisma.user.findMany({ where: { id: { in: approverIds } }, select: { fullName: true }, orderBy: { id: 'asc' } })
+      : [];
+    return `รอ${heads.length ? ` ${heads.map((h) => h.fullName).join(' หรือ ')}` : 'ผู้จัดการ'}${area ? ` (ฝ่าย${area.replace(/^ฝ่าย/, '')})` : ''} อนุมัติ`;
+  }
+
+  /** ขั้นที่ 2: ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่ อนุมัติ → ส่งต่อผู้จัดการฝ่าย HR */
   async approve(user: AuthUser, id: number, dto: ApproveDto) {
     const req = await this.load(id, 'PENDING_APPROVAL');
     // approverIds empty = nobody was designated for this ฝ่าย, so any approver may act.
@@ -199,34 +220,37 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
 
     await this.prisma.$transaction(async (tx) => {
       await this.lock(tx, id, 'PENDING_APPROVAL');
-      if (dto.decision === 'APPROVE') {
-        const visitors = await tx.requestVisitor.findMany({ where: { requestId: id } });
-        for (const v of visitors) {
-          await tx.requestVisitor.update({ where: { id: v.id }, data: { qrToken: randomBytes(18).toString('base64url') } });
-        }
-      }
       await this.transition(tx, req, {
-        to: NEXT_STATUS[dto.decision]('APPROVED'),
+        to: NEXT_STATUS[dto.decision]('PENDING_HR'),
         step: 'APPROVER',
         action: dto.decision,
         actorId: user.id,
         comment: dto.comment,
         // Record who actually decided (one of approverIds, or an admin).
-        data: { approver: { connect: { id: user.id } }, ...(dto.decision === 'APPROVE' && { approvedAt: new Date(), groupToken: randomBytes(18).toString('base64url') }) },
+        data: { approver: { connect: { id: user.id } } },
       });
     });
 
     if (dto.decision === 'APPROVE') {
-      await this.notify.toUsers([req.requesterId], {
+      await this.notify.toRole('HR', {
         requestId: id,
-        type: 'APPROVED',
-        title: `คำขอ ${req.requestNo} ได้รับอนุญาตแล้ว`,
-        message: 'ดาวน์โหลด QR Code ให้ผู้เข้าพื้นที่ใช้แสดงที่ป้อม รปภ.',
+        type: 'NEED_HR',
+        title: `คำขอ ${req.requestNo} รอผู้จัดการฝ่าย HR อนุมัติ`,
+        message: `${req.applicantOrg} — ${req.visitorCount} คน · หัวหน้าฝ่ายอนุมัติแล้ว`,
       });
+      await this.notifyProgress(req, `คำขอ ${req.requestNo} หัวหน้าฝ่ายอนุมัติแล้ว`, 'รอผู้จัดการฝ่าย HR อนุมัติ');
     } else if (dto.decision === 'REJECT') {
       await this.notifyRejected(req, 'หัวหน้าฝ่าย', dto.comment);
     } else {
       await this.notifyReturned(req, 'หัวหน้าฝ่าย', dto.comment);
+    }
+  }
+
+  /** One QR token per visitor, made when the request is finally allowed in. */
+  private async issuePasses(tx: Prisma.TransactionClient, id: number) {
+    const visitors = await tx.requestVisitor.findMany({ where: { requestId: id }, select: { id: true } });
+    for (const v of visitors) {
+      await tx.requestVisitor.update({ where: { id: v.id }, data: { qrToken: randomBytes(18).toString('base64url') } });
     }
   }
 

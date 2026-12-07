@@ -28,6 +28,7 @@ import { divisionLabel, hrmDepartmentCode, syncEmployee } from '../auth/employee
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { HrmService } from '../common/hrm.service';
 import { PrismaService } from '../common/prisma.service';
+import { safetyStepOn, setSafetyStep } from '../common/settings';
 import { activeRiskCriteria } from '../requests/risk';
 
 const ROLE_CODES = Object.values(RoleCode);
@@ -114,6 +115,12 @@ export class MasterController {
    * ฝ่ายที่เลือกเป็นผู้อนุมัติได้ (ฝ่ายจาก CyberHRM) พร้อมชื่อผู้อนุมัติที่ระบบจะส่งให้ —
    * ฝ่ายถูกสร้างในระบบทันทีที่ดึงจาก HR จึงไม่ต้องรอให้ใครในฝ่ายนั้น login ก่อน
    */
+  /** Which steps the approval chain has right now (the จป. step can be switched off). */
+  @Get('workflow')
+  async workflow() {
+    return { safetyStep: await safetyStepOn(this.prisma) };
+  }
+
   @Get('divisions')
   async divisions() {
     let ids = this.divisionsCache && Date.now() - this.divisionsCache.at < 10 * 60_000 ? this.divisionsCache.ids : null;
@@ -173,6 +180,18 @@ export class AdminController {
     private readonly prisma: PrismaService,
     private readonly hrm: HrmService,
   ) {}
+
+  // ----- approval chain switches -----
+
+  @Put('workflow')
+  @Roles('ADMIN')
+  async setWorkflow(@CurrentUser() user: AuthUser, @Body() body: { safetyStep?: unknown }) {
+    if (typeof body.safetyStep !== 'boolean') throw new BadRequestException('safetyStep ต้องเป็น true / false');
+    const before = await safetyStepOn(this.prisma);
+    await setSafetyStep(this.prisma, body.safetyStep);
+    await this.audit(user, 'setting', 0, 'UPDATE', { safetyStep: before }, { safetyStep: body.safetyStep });
+    return { safetyStep: body.safetyStep };
+  }
 
   // ----- master data -----
 

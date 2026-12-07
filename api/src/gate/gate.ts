@@ -5,20 +5,35 @@ import {
   Get,
   HttpCode,
   Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
   NotFoundException,
   Param,
   ParseIntPipe,
   Post,
   Put,
   Query,
+  Res,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
+import { existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { diskStorage } from 'multer';
 import { GateKind, Prisma } from '@prisma/client';
-import { ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { storedPath, UPLOAD_DIR } from '../common/files';
+import { NotificationsService } from '../notifications/notifications';
 import { normalizeIdCard, validIdCard } from '../common/idcard';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { dateOnly, parseDateOnly, timeBkk, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
 import { WorkflowService } from '../requests/workflow.service';
+import { entranceInLog, fmtOver, OVERDUE_HOST_MIN, OVERDUE_HR_MIN, overMinutes, stayDeadline } from './overtime';
 
 class IdCardDto {
   @IsString() @MaxLength(30) idCardNo: string;
@@ -28,7 +43,36 @@ class GroupActionDto {
   @IsIn(['QR', 'MANUAL']) method: 'QR' | 'MANUAL';
   @IsOptional() @IsIn(['ENTRANCE', 'FACTORY']) gate?: GateKind;
   @IsArray() @ArrayMinSize(1) @IsInt({ each: true }) visitorIds: number[];
+  /** Exit only: the guard confirmed the car / bags were checked and found nothing wrong. */
+  @IsOptional() @IsIn(['PASS']) exitCheck?: 'PASS';
 }
+
+/** รปภ. found a problem on the way out — the person is held and HR is told. */
+class IssueDto {
+  @IsString() @MinLength(1) @MaxLength(200) reason: string;
+  @IsOptional() @IsString() @MaxLength(1000) note?: string;
+  @IsOptional() @IsIn(['ENTRANCE', 'FACTORY']) gate?: GateKind;
+}
+
+/** HR's follow-up on an exit problem (หน้า ปัญหาขาออก). */
+const HR_RESULTS = ['NO_PROBLEM', 'RECOVERED', 'POLICE', 'OTHER'] as const;
+class IssueHrDto {
+  @IsIn(HR_RESULTS) result: (typeof HR_RESULTS)[number];
+  @IsOptional() @IsString() @MaxLength(1000) note?: string;
+}
+
+/** Photo from the guard's phone camera: images only, 10 MB. */
+const issuePhotoOptions = {
+  storage: diskStorage({
+    destination: UPLOAD_DIR,
+    filename: (_req, file, cb) => cb(null, 'gate-' + randomUUID() + (path.extname(file.originalname).toLowerCase() || '.jpg')),
+  }),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req: unknown, file: Express.Multer.File, cb: (e: Error | null, ok: boolean) => void) => {
+    if (/^image\/(jpeg|png|webp|heic|heif)$/.test(file.mimetype)) cb(null, true);
+    else cb(new BadRequestException('แนบได้เฉพาะรูปภาพ'), false);
+  },
+};
 
 class GateActionDto {
   @IsIn(['QR', 'MANUAL']) method: 'QR' | 'MANUAL';
@@ -36,6 +80,14 @@ class GateActionDto {
   @IsOptional() @IsIn(['ENTRANCE', 'FACTORY']) gate?: GateKind;
   @IsOptional() @IsString() @MaxLength(30) vehiclePlateChecked?: string;
   @IsOptional() @IsString() @MaxLength(500) note?: string;
+  /** Exit only: the guard confirmed the car / bags were checked and found nothing wrong. */
+  @IsOptional() @IsIn(['PASS']) exitCheck?: 'PASS';
+}
+
+const RELEASED_NOTE = 'ปล่อยออกหลังแจ้งปัญหาขาออก (ตรวจซ้ำแล้ว)';
+
+function holdView(i: { id: number; reason: string; note: string | null; gate: GateKind; createdAt: Date; photo: string | null; guard: { fullName: string } }) {
+  return { id: i.id, reason: i.reason, note: i.note, gate: i.gate, at: i.createdAt, by: i.guard.fullName, hasPhoto: !!i.photo };
 }
 
 export const FACTORY_DENIED = 'คำขอนี้ได้รับอนุญาตเฉพาะโซนออฟฟิศ ไม่อนุญาตให้เข้าโซนโรงงาน';
@@ -45,6 +97,13 @@ export const GATE_LABEL: Record<GateKind, string> = {
   FACTORY: 'ป้อม 2 (โซนโรงงาน)',
 };
 
+/** The open (not yet released) exit problem of a visitor, newest first. */
+const openIssueSelect = {
+  orderBy: { createdAt: 'desc' },
+  take: 1,
+  select: { id: true, reason: true, note: true, gate: true, createdAt: true, photo: true, guard: { select: { fullName: true } } },
+} satisfies Prisma.RequestVisitor$gateIssuesArgs;
+
 const gateRequestInclude = {
   visitorType: { select: { name: true } },
   department: { select: { name: true } },
@@ -52,7 +111,7 @@ const gateRequestInclude = {
   approver: { select: { fullName: true, position: true } },
   approvalDepartment: { select: { name: true } },
   areas: { include: { area: { select: { name: true } } } },
-  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, vehiclePlate: true, gateStatus: true, inFactory: true, idCardNo: true } },
+  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, vehiclePlate: true, gateStatus: true, inFactory: true, idCardNo: true, gateIssues: { where: { releasedAt: null }, ...openIssueSelect } } },
   assessments: {
     where: { isCurrent: true },
     select: { riskLevel: true, result: true, conditions: true, assessedAt: true, assessor: { select: { fullName: true } }, measures: { select: { measure: { select: { name: true } } } } },
@@ -67,13 +126,76 @@ const thaiDate = (d: Date) => {
 };
 
 @Injectable()
-export class GateService {
+export class GateService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger('Gate');
+  private overdueTimer?: NodeJS.Timeout;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly workflow: WorkflowService,
+    private readonly notify: NotificationsService,
   ) {}
 
   /** Outside the allowed hours on an otherwise valid day: a warning for the guard, not a refusal. */
+  onModuleInit() {
+    // Overstay alerts: check every 5 minutes.
+    this.overdueTimer = setInterval(() => void this.notifyOverdue(), 5 * 60 * 1000);
+    setTimeout(() => void this.notifyOverdue(), 20_000);
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.overdueTimer);
+  }
+
+  /**
+   * Visitors still inside past the allowed end time: after OVERDUE_HOST_MIN (15) min tell the host employee, after OVERDUE_HR_MIN (60) min tell HR too.
+   * Once per stay (flags cleared on the next ป้อม 1 entry). One notification per request, listing the people.
+   */
+  async notifyOverdue() {
+    try {
+      const inside = await this.prisma.requestVisitor.findMany({
+        where: { gateStatus: 'INSIDE', OR: [{ overdueNotifiedAt: null }, { overdueHrNotifiedAt: null }] },
+        select: {
+          id: true, fullName: true, overdueNotifiedAt: true, overdueHrNotifiedAt: true,
+          request: { select: { id: true, requestNo: true, applicantOrg: true, timeTo: true, visitDateTo: true, requesterId: true } },
+          gateLogs: entranceInLog,
+        },
+      });
+      const byReq = new Map<number, { req: (typeof inside)[number]['request']; host: { id: number; name: string; min: number }[]; hr: { id: number; name: string; min: number }[] }>();
+      for (const v of inside) {
+        const min = overMinutes(stayDeadline(v.gateLogs[0]?.loggedAt, v.request.visitDateTo, v.request.timeTo));
+        const e = byReq.get(v.request.id) ?? { req: v.request, host: [], hr: [] };
+        if (min >= OVERDUE_HOST_MIN && !v.overdueNotifiedAt) e.host.push({ id: v.id, name: v.fullName, min });
+        if (min >= OVERDUE_HR_MIN && !v.overdueHrNotifiedAt) e.hr.push({ id: v.id, name: v.fullName, min });
+        byReq.set(v.request.id, e);
+      }
+      const now = new Date();
+      for (const { req, host, hr } of byReq.values()) {
+        const list = (xs: { name: string; min: number }[]) => xs.map((x) => `${x.name} (เกิน ${fmtOver(x.min)})`).join(', ');
+        if (host.length) {
+          await this.notify.toUsers([req.requesterId], {
+            requestId: req.id,
+            type: 'OVERDUE',
+            title: `⏰ บุคคลภายนอกอยู่เกินเวลา — คำขอ ${req.requestNo}`,
+            message: `${list(host)} ยังไม่ออก (อนุญาตถึง ${req.timeTo} น.) กรุณาพาออกที่ป้อม 1`,
+          });
+          await this.prisma.requestVisitor.updateMany({ where: { id: { in: host.map((x) => x.id) } }, data: { overdueNotifiedAt: now } });
+        }
+        if (hr.length) {
+          await this.notify.toRole('HR', {
+            requestId: req.id,
+            type: 'OVERDUE',
+            title: `⏰ อยู่เกินเวลาเกิน 1 ชม. — ${req.applicantOrg}`,
+            message: `คำขอ ${req.requestNo}: ${list(hr)} ยังอยู่ในพื้นที่ (อนุญาตถึง ${req.timeTo} น.)`,
+          });
+          await this.prisma.requestVisitor.updateMany({ where: { id: { in: hr.map((x) => x.id) } }, data: { overdueHrNotifiedAt: now } });
+        }
+      }
+    } catch (e) {
+      this.logger.error(`overstay check failed: ${(e as Error).message}`);
+    }
+  }
+
   timeWarning(req: Pick<GateRequest, 'timeFrom' | 'timeTo'>) {
     const now = timeBkk();
     if (now < req.timeFrom) return `ยังไม่ถึงเวลาที่อนุญาต (เริ่ม ${req.timeFrom} น.) ขณะนี้ ${now} น.`;
@@ -147,17 +269,17 @@ export class GateService {
       // The group QR: one scan opens the whole party.
       const group = await this.prisma.request.findUnique({ where: { groupToken: token.trim() }, include: gateRequestInclude });
       if (!group) throw new NotFoundException('ไม่พบ QR Code นี้ในระบบ');
-      return { visitorId: null as number | null, group: true, request: this.present(group) };
+      return { visitorId: null as number | null, group: true, request: await this.present(group) };
     }
     const { request, ...v } = visitor;
-    return { visitorId: v.id as number | null, group: false, request: this.present(request) };
+    return { visitorId: v.id as number | null, group: false, request: await this.present(request) };
   }
 
   /** One request as the gate sees it, whatever its status — used to refresh the open dialog after a check-in/out. */
   async one(id: number) {
     const r = await this.prisma.request.findUnique({ where: { id }, include: gateRequestInclude });
     if (!r) throw new NotFoundException('ไม่พบคำขอ');
-    return this.present(r);
+    return await this.present(r);
   }
 
   /** Requests allowed in today, optionally filtered by name / plate / number. */
@@ -183,7 +305,7 @@ export class GateService {
       include: gateRequestInclude,
       orderBy: { timeFrom: 'asc' },
     });
-    return requests.map((r) => this.present(r));
+    return Promise.all(requests.map((r) => this.present(r)));
   }
 
   async inside() {
@@ -191,10 +313,14 @@ export class GateService {
       where: { gateStatus: 'INSIDE' },
       include: {
         request: { select: { id: true, requestNo: true, applicantOrg: true, timeTo: true, visitDateTo: true } },
-        gateLogs: { where: { direction: 'IN' }, orderBy: { loggedAt: 'desc' }, take: 1, select: { loggedAt: true } },
+        gateLogs: entranceInLog,
+        gateIssues: { where: { releasedAt: null }, ...openIssueSelect },
       },
     });
-    return visitors.map(({ gateLogs, ...v }) => ({ ...v, enteredAt: gateLogs[0]?.loggedAt ?? null }));
+    return visitors.map(({ gateLogs, gateIssues, ...v }) => {
+      const deadline = stayDeadline(gateLogs[0]?.loggedAt, v.request.visitDateTo, v.request.timeTo);
+      return { ...v, enteredAt: gateLogs[0]?.loggedAt ?? null, hold: gateIssues[0] ? holdView(gateIssues[0]) : null, deadline, overdueMin: overMinutes(deadline) };
+    });
   }
 
   async logs(date?: string) {
@@ -252,7 +378,7 @@ export class GateService {
       const reasonNow = this.denyReason(cur.request);
       if (reasonNow) throw new BadRequestException(reasonNow);
       first = cur.request.status === 'APPROVED';
-      await tx.requestVisitor.update({ where: { id: visitorId }, data: { gateStatus: 'INSIDE' } });
+      await tx.requestVisitor.update({ where: { id: visitorId }, data: { gateStatus: 'INSIDE', overdueNotifiedAt: null, overdueHrNotifiedAt: null } });
       await tx.gateLog.create({ data: this.log(user, visitor, 'IN', dto, gate) });
       if (first) {
         await this.workflow.transition(tx, cur.request, {
@@ -287,7 +413,7 @@ export class GateService {
     const failed: { id: number; name: string; reason: string }[] = [];
     for (const v of visitors) {
       try {
-        const body = { method: dto.method, gate: dto.gate } as GateActionDto;
+        const body = { method: dto.method, gate: dto.gate, exitCheck: dto.exitCheck } as GateActionDto;
         if (direction === 'in') await this.checkIn(user, v.id, body);
         else await this.checkOut(user, v.id, body);
         done.push(v.id);
@@ -302,6 +428,8 @@ export class GateService {
     const visitor = await this.visitorWithRequest(visitorId);
     const gate = await this.gateFor(user, dto);
     if (visitor.gateStatus !== 'INSIDE') throw new BadRequestException('บุคคลนี้ยังไม่ได้บันทึกเข้าพื้นที่');
+    // Every exit (both gates) starts with checking the car and bags.
+    if (dto.exitCheck !== 'PASS') throw new BadRequestException('กรุณาตรวจรถและสัมภาระก่อนบันทึกออก');
 
     if (gate === 'FACTORY') {
       // Leaving the factory zone only; the final exit is recorded at ป้อม 1.
@@ -311,7 +439,8 @@ export class GateService {
         if (cur.gateStatus !== 'INSIDE') throw new BadRequestException('บุคคลนี้ยังไม่ได้บันทึกเข้าพื้นที่');
         if (!cur.inFactory) throw new BadRequestException('บุคคลนี้ไม่ได้อยู่ในโซนโรงงาน');
         await tx.requestVisitor.update({ where: { id: visitorId }, data: { inFactory: false } });
-        await tx.gateLog.create({ data: this.log(user, visitor, 'OUT', dto, gate) });
+        const released = await this.release(tx, user, visitorId);
+        await tx.gateLog.create({ data: this.log(user, visitor, 'OUT', released ? { ...dto, note: [dto.note, RELEASED_NOTE].filter(Boolean).join(' · ') } : dto, gate) });
       });
       return;
     }
@@ -322,9 +451,11 @@ export class GateService {
       // Leaving the company at ป้อม 1 while the record still says "in the factory" (ป้อม 2 exit forgotten): allow, and note it.
       const forgotFactoryExit = cur.inFactory;
       await tx.requestVisitor.update({ where: { id: visitorId }, data: { gateStatus: 'LEFT', inFactory: false } });
-      await tx.gateLog.create({
-        data: this.log(user, visitor, 'OUT', forgotFactoryExit ? { ...dto, note: [dto.note, 'ออกที่ป้อม 1 โดยไม่ได้บันทึกออกจากโซนโรงงานที่ป้อม 2'].filter(Boolean).join(' · ') } : dto, gate),
-      });
+      const released = await this.release(tx, user, visitorId);
+      const entered = await tx.gateLog.findFirst({ where: { visitorId, ...entranceInLog.where }, orderBy: { loggedAt: 'desc' }, select: { loggedAt: true } });
+      const overtimeMin = overMinutes(stayDeadline(entered?.loggedAt, cur.request.visitDateTo, cur.request.timeTo)) || null;
+      const note = [dto.note, overtimeMin && `ออกเกินเวลา ${fmtOver(overtimeMin)}`, forgotFactoryExit && 'ออกที่ป้อม 1 โดยไม่ได้บันทึกออกจากโซนโรงงานที่ป้อม 2', released && RELEASED_NOTE].filter(Boolean).join(' · ');
+      await tx.gateLog.create({ data: { ...this.log(user, visitor, 'OUT', { ...dto, note: note || undefined }, gate), overtimeMin } });
       const remaining = await tx.requestVisitor.count({
         where: { requestId: visitor.requestId, gateStatus: { not: 'LEFT' } },
       });
@@ -348,6 +479,92 @@ export class GateService {
         `ผู้เข้าพื้นที่ออกจากโรงงานครบทุกคน เวลา ${timeBkk()} น.`,
       );
     }
+  }
+
+  /**
+   * The guard found something on the way out (company property in the car, refused a search…). The person is NOT checked out:
+   * they stay on the "inside" list marked "รอ HR", and HR + the host employee are notified at once.
+   */
+  async reportIssue(user: AuthUser, visitorId: number, dto: IssueDto, file?: Express.Multer.File) {
+    const visitor = await this.visitorWithRequest(visitorId);
+    const gate = await this.gateFor(user, { gate: dto.gate } as GateActionDto);
+    if (visitor.gateStatus !== 'INSIDE') throw new BadRequestException('บุคคลนี้ไม่ได้อยู่ในพื้นที่');
+    const issue = await this.prisma.gateIssue.create({
+      data: {
+        requestId: visitor.requestId,
+        visitorId,
+        gate,
+        reason: dto.reason.trim(),
+        note: dto.note?.trim() || null,
+        photo: file?.filename ?? null,
+        guardId: user.id,
+      },
+    });
+    const msg = {
+      requestId: visitor.requestId,
+      type: 'GATE_ISSUE',
+      title: `⚠️ รปภ. ตรวจพบปัญหาขาออก — ${visitor.fullName}`,
+      message: `${visitor.request.applicantOrg} (คำขอ ${visitor.request.requestNo}) · ${GATE_LABEL[gate]} · ${dto.reason}${dto.note ? ` — ${dto.note}` : ''} · ยังไม่ให้ออก รอตรวจสอบ`,
+    };
+    await this.notify.toRole('HR', msg);
+    await this.notify.toUsers([visitor.request.requesterId], msg);
+    return { id: issue.id };
+  }
+
+  /** HR's list: open = people still held at a gate; all = history, newest first (filter by text / date). */
+  async listIssues(query: { tab?: string; q?: string; from?: string; to?: string }) {
+    const where: Prisma.GateIssueWhereInput = {};
+    if (query.tab !== 'all') where.releasedAt = null;
+    const q = query.q?.trim();
+    if (q) {
+      where.OR = [
+        { visitor: { fullName: { contains: q, mode: 'insensitive' } } },
+        { visitor: { vehiclePlate: { contains: q, mode: 'insensitive' } } },
+        { request: { applicantOrg: { contains: q, mode: 'insensitive' } } },
+        { request: { requestNo: { contains: q } } },
+        { reason: { contains: q } },
+      ];
+    }
+    const from = query.from && new Date(query.from + 'T00:00:00+07:00');
+    const to = query.to && new Date(query.to + 'T23:59:59.999+07:00');
+    if ((from && !isNaN(+from)) || (to && !isNaN(+to))) where.createdAt = { ...(from && !isNaN(+from) ? { gte: from } : {}), ...(to && !isNaN(+to) ? { lte: to } : {}) };
+    const rows = await this.prisma.gateIssue.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: 300,
+      select: {
+        id: true, reason: true, note: true, gate: true, photo: true, createdAt: true, releasedAt: true,
+        hrResult: true, hrNote: true, hrAt: true, hrBy: { select: { fullName: true } },
+        guard: { select: { fullName: true } },
+        visitor: { select: { id: true, fullName: true, vehiclePlate: true, gateStatus: true } },
+        request: { select: { id: true, requestNo: true, applicantOrg: true, requester: { select: { fullName: true, phone: true } } } },
+      },
+    });
+    const openCount = query.tab === 'all' ? await this.prisma.gateIssue.count({ where: { releasedAt: null } }) : rows.length;
+    return { openCount, rows: rows.map(({ photo, ...r }) => ({ ...r, hasPhoto: !!photo })) };
+  }
+
+  /** HR records what they found / did. Does not let the person out — the guard still presses "ปกติ" at the gate. */
+  async setIssueHr(user: AuthUser, id: number, dto: IssueHrDto) {
+    if (dto.result !== 'NO_PROBLEM' && !dto.note?.trim()) throw new BadRequestException('กรุณาระบุรายละเอียด');
+    const issue = await this.prisma.gateIssue.findUnique({ where: { id }, select: { id: true } });
+    if (!issue) throw new NotFoundException('ไม่พบรายการ');
+    await this.prisma.gateIssue.update({ where: { id }, data: { hrResult: dto.result, hrNote: dto.note?.trim() || null, hrAt: new Date(), hrById: user.id } });
+    await this.prisma.auditLog.create({ data: { userId: user.id, entity: 'gate_issue', entityId: String(id), action: 'HR_RESULT', newData: { result: dto.result, note: dto.note ?? null } } }).catch(() => undefined);
+  }
+
+  /** File path of a problem photo (guards, HR and admin only — see controller). */
+  async issuePhoto(id: number) {
+    const issue = await this.prisma.gateIssue.findUnique({ where: { id }, select: { photo: true } });
+    const file = issue?.photo ? storedPath(issue.photo) : null;
+    if (!file || !existsSync(file)) throw new NotFoundException('ไม่พบรูป');
+    return file;
+  }
+
+  /** Marks the visitor's open problems as released (the guard checked again and let them out). */
+  private async release(tx: Prisma.TransactionClient, user: AuthUser, visitorId: number) {
+    const r = await tx.gateIssue.updateMany({ where: { visitorId, releasedAt: null }, data: { releasedAt: new Date(), releasedById: user.id } });
+    return r.count > 0;
   }
 
   /** Lock the visitor's request row (serialises gate actions on one request) and return fresh visitor + request. */
@@ -375,10 +592,22 @@ export class GateService {
       gateName: GATE_LABEL[gate],
       vehiclePlateChecked: dto.vehiclePlateChecked || null,
       note: dto.note || null,
+      exitChecked: direction === 'OUT' && dto.exitCheck === 'PASS',
     };
   }
 
-  private present(r: GateRequest) {
+  private async present(r: GateRequest) {
+    // Problems found on earlier visits (same ID number, other requests) — a warning for the guard at the door.
+    const ids = r.visitors.map((v) => v.idCardNo).filter((x): x is string => !!x);
+    const past = ids.length
+      ? await this.prisma.gateIssue.groupBy({ by: ['visitorId'], where: { requestId: { not: r.id }, visitor: { idCardNo: { in: ids } } }, _count: true })
+      : [];
+    const pastRows = past.length ? await this.prisma.requestVisitor.findMany({ where: { id: { in: past.map((x) => x.visitorId) } }, select: { id: true, idCardNo: true } }) : [];
+    const pastBy = new Map<string, number>();
+    for (const p of past) {
+      const id = pastRows.find((x) => x.id === p.visitorId)?.idCardNo;
+      if (id) pastBy.set(id, (pastBy.get(id) ?? 0) + p._count);
+    }
     return {
       id: r.id,
       requestNo: r.requestNo,
@@ -406,7 +635,11 @@ export class GateService {
       riskLevel: r.assessments[0]?.riskLevel ?? null,
       measures: r.assessments[0]?.measures.map((m) => m.measure.name) ?? [],
       riskConditions: r.assessments[0]?.result === 'CONDITIONAL' ? r.assessments[0].conditions : null,
-      visitors: r.visitors,
+      visitors: r.visitors.map(({ gateIssues, ...v }) => ({
+        ...v,
+        hold: gateIssues[0] ? holdView(gateIssues[0]) : null,
+        pastIssues: v.idCardNo ? pastBy.get(v.idCardNo) ?? 0 : 0,
+      })),
       denyReason: this.denyReason(r),
     };
   }
@@ -480,5 +713,32 @@ export class GateController {
   @Roles('SECURITY')
   checkOut(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: GateActionDto) {
     return this.gate.checkOut(user, id, dto);
+  }
+
+  /** ตรวจขาออกไม่ผ่าน: multipart (reason, note?, gate?, photo?) */
+  @Post('visitors/:id/issue')
+  @HttpCode(200)
+  @Roles('SECURITY')
+  @UseInterceptors(FileInterceptor('photo', issuePhotoOptions))
+  issue(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: IssueDto, @UploadedFile() photo?: Express.Multer.File) {
+    return this.gate.reportIssue(user, id, dto, photo);
+  }
+
+  @Get('issues')
+  @Roles('HR')
+  issues(@Query() query: { tab?: string; q?: string; from?: string; to?: string }) {
+    return this.gate.listIssues(query);
+  }
+
+  @Put('issues/:id/hr')
+  @HttpCode(204)
+  @Roles('HR')
+  issueHr(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: IssueHrDto) {
+    return this.gate.setIssueHr(user, id, dto);
+  }
+
+  @Get('issues/:id/photo')
+  async issuePhoto(@Param('id', ParseIntPipe) id: number, @Res() res: Response) {
+    res.sendFile(await this.gate.issuePhoto(id));
   }
 }

@@ -105,14 +105,14 @@ enum DocumentCategory {
 // ---------- Users & roles ----------
 
 model Department {
-  id        Int       @id @default(autoincrement())
-  code      String    @unique
-  name      String
-  isActive  Boolean   @default(true)
-  users     User[]
-  requests  Request[]
-  approvalRequests Request[] @relation("ApprovalDepartment")
-  rules     ApprovalRule[]
+  id               Int            @id @default(autoincrement())
+  code             String         @unique
+  name             String
+  isActive         Boolean        @default(true)
+  users            User[]
+  requests         Request[]
+  approvalRequests Request[]      @relation("ApprovalDepartment")
+  rules            ApprovalRule[]
 
   @@map("departments")
 }
@@ -124,31 +124,33 @@ enum GateKind {
 }
 
 model User {
-  id           Int          @id @default(autoincrement())
-  employeeCode String       @unique
-  username     String       @unique
+  id           Int         @id @default(autoincrement())
+  employeeCode String      @unique
+  username     String      @unique
   passwordHash String?
   fullName     String
   position     String?
   departmentId Int?
-  department   Department?  @relation(fields: [departmentId], references: [id])
+  department   Department? @relation(fields: [departmentId], references: [id])
   email        String?
   phone        String?
   lineUserId   String?
   /// ป้อมที่ รปภ. คนนี้ประจำ (ตั้งโดยผู้ดูแลระบบ); ว่าง = เลือกเองหน้างาน
   gate         GateKind?
-  isActive     Boolean      @default(true)
+  isActive     Boolean     @default(true)
   lastLoginAt  DateTime?
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
 
   roles             UserRole[]
   personRecords     PersonRecord[]
-  requests          Request[]          @relation("Requester")
-  approvingRequests Request[]          @relation("Approver")
+  requests          Request[]           @relation("Requester")
+  approvingRequests Request[]           @relation("Approver")
   assessments       RiskAssessment[]
   actions           RequestAction[]
   gateLogs          GateLog[]
+  gateIssues        GateIssue[]         @relation("GateIssueGuard")
+  gateIssuesHr      GateIssue[]         @relation("GateIssueHr")
   notifications     Notification[]
   approvalRules     ApprovalRule[]
   attachments       RequestAttachment[]
@@ -192,9 +194,9 @@ model Area {
 }
 
 model ControlMeasure {
-  id          Int                      @id @default(autoincrement())
+  id          Int                     @id @default(autoincrement())
   name        String
-  isActive    Boolean                  @default(true)
+  isActive    Boolean                 @default(true)
   assessments RiskAssessmentMeasure[]
 
   @@map("control_measures")
@@ -234,70 +236,71 @@ model SystemSetting {
 // ---------- Requests (FM-51110-60) ----------
 
 model Request {
-  id               Int           @id @default(autoincrement())
-  requestNo        String        @unique
-  requesterId      Int
-  requester        User          @relation("Requester", fields: [requesterId], references: [id])
-  departmentId     Int?
-  department       Department?   @relation(fields: [departmentId], references: [id])
+  id                   Int         @id @default(autoincrement())
+  requestNo            String      @unique
+  requesterId          Int
+  requester            User        @relation("Requester", fields: [requesterId], references: [id])
+  departmentId         Int?
+  department           Department? @relation(fields: [departmentId], references: [id])
   /// ฝ่ายที่บุคคลภายนอกจะไปทำงาน — the manager of this ฝ่าย gives the final approval (not necessarily the requester's own ฝ่าย)
   approvalDepartmentId Int?
-  approvalDepartment   Department?   @relation("ApprovalDepartment", fields: [approvalDepartmentId], references: [id])
+  approvalDepartment   Department? @relation("ApprovalDepartment", fields: [approvalDepartmentId], references: [id])
 
   // ส่วนที่ 1
   applicantName    String
   applicantOrg     String
   applicantAddress String?
   applicantPhone   String?
-  visitDateFrom    DateTime      @db.Date
-  visitDateTo      DateTime      @db.Date
+  visitDateFrom    DateTime @db.Date
+  visitDateTo      DateTime @db.Date
   timeFrom         String // HH:mm
   timeTo           String // HH:mm
-  visitorCount     Int           @default(0)
-  hasAttachment    Boolean       @default(false)
+  visitorCount     Int      @default(0)
+  hasAttachment    Boolean  @default(false)
 
   // ส่วนที่ 2
-  purpose          String
-  photoRequested   Boolean       @default(false)
-  photoReason      String?
+  purpose        String
+  photoRequested Boolean @default(false)
+  photoReason    String?
 
   // ส่วนที่ 3
-  visitorTypeId    Int
-  visitorType      VisitorType   @relation(fields: [visitorTypeId], references: [id])
-  visitorTypeOther String?
+  visitorTypeId     Int
+  visitorType       VisitorType  @relation(fields: [visitorTypeId], references: [id])
+  visitorTypeOther  String?
   /// พื้นที่อื่นๆ ที่ไม่อยู่ในรายการพื้นที่ (ผู้ขอพิมพ์ระบุเอง)
-  areaOther        String?
+  areaOther         String?
   /// QR ใบเดียวสำหรับทั้งกลุ่มคณะ (รปภ. สแกนครั้งเดียวเห็นทุกคน); ออกพร้อมบัตรรายคนเมื่ออนุมัติ
-  groupToken       String?         @unique
+  groupToken        String?      @unique
   /// true = ขอเข้าโซนโรงงาน (ผ่านป้อม 2) ด้วย; false = อยู่เฉพาะโซนออฟฟิศ. คำขอเดิมถูกตั้งเป็น true; ร่างที่ยังไม่เลือก = null (บังคับเลือกตอนส่ง)
-  factoryAccess    Boolean?
+  factoryAccess     Boolean?
   /// ชุดอบรมความปลอดภัยที่ผู้เข้าพื้นที่ต้องผ่านก่อนส่งคำขอ (ว่าง = ไม่มีชุดอบรมสำหรับงานนี้); ไม่พิมพ์ลงแบบฟอร์ม FM-51110-60
-  trainingSetId    Int?
-  trainingSet      TrainingSet?  @relation(fields: [trainingSetId], references: [id])
+  trainingSetId     Int?
+  trainingSet       TrainingSet? @relation(fields: [trainingSetId], references: [id])
   /// ลิงก์อบรมที่พนักงานส่งให้ผู้เข้าพื้นที่ทำเองบนมือถือ (/t/<token>); ใช้ได้เฉพาะก่อนส่งคำขอ (DRAFT/RETURNED) และไม่เกินวันเข้างาน
   trainingLinkToken String?      @unique
-  trainingLinkAt   DateTime?
+  trainingLinkAt    DateTime?
 
   // Workflow
-  status           RequestStatus @default(DRAFT)
-  approverId       Int?
-  approver         User?         @relation("Approver", fields: [approverId], references: [id])
+  status       RequestStatus @default(DRAFT)
+  approverId   Int?
+  approver     User?         @relation("Approver", fields: [approverId], references: [id])
   /// ผู้ที่อนุมัติเข้าพื้นที่ได้ (หัวหน้าทุกคนของฝ่ายที่เลือก) ตั้งตอน HR อนุมัติ; ว่าง = ผู้มีสิทธิ์หัวหน้าฝ่ายทุกคนอนุมัติได้
   /// approverId คือคนที่กดอนุมัติจริง
-  approverIds      Int[]         @default([])
-  submittedAt      DateTime?
-  approvedAt       DateTime?
-  cancelReason     String?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  approverIds  Int[]         @default([])
+  submittedAt  DateTime?
+  approvedAt   DateTime?
+  cancelReason String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
 
-  visitors      RequestVisitor[]
-  areas         RequestArea[]
-  attachments   RequestAttachment[]
-  assessments   RiskAssessment[]
-  actions       RequestAction[]
-  gateLogs      GateLog[]
-  notifications Notification[]
+  visitors         RequestVisitor[]
+  areas            RequestArea[]
+  attachments      RequestAttachment[]
+  assessments      RiskAssessment[]
+  actions          RequestAction[]
+  gateLogs         GateLog[]
+  gateIssues       GateIssue[]
+  notifications    Notification[]
   trainingViews    TrainingView[]
   trainingAttempts TrainingAttempt[]
 
@@ -308,22 +311,26 @@ model Request {
 }
 
 model RequestVisitor {
-  id           Int        @id @default(autoincrement())
-  requestId    Int
-  request      Request    @relation(fields: [requestId], references: [id], onDelete: Cascade)
-  seq          Int
-  fullName     String
-  position     String?
-  vehiclePlate String?
-  qrToken      String?    @unique
+  id                  Int         @id @default(autoincrement())
+  requestId           Int
+  request             Request     @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  seq                 Int
+  fullName            String
+  position            String?
+  vehiclePlate        String?
+  qrToken             String?     @unique
   /// เลขบัตรประชาชน (หรือเลขพาสปอร์ตของชาวต่างชาติ) — ผู้พาเข้ากรอก, รปภ. ตรวจ/เติมที่ป้อม; เป็นข้อมูลส่วนบุคคล
-  idCardNo     String?
+  idCardNo            String?
   /// จป. ยืนยันตอนประเมินว่าคนนี้เคยมาแล้วและทำงานประเภทเดิม (ไม่ต้องอบรมซ้ำ)
-  priorVisitChecked Boolean @default(false)
-  gateStatus   GateStatus @default(NOT_ARRIVED)
+  priorVisitChecked   Boolean     @default(false)
+  gateStatus          GateStatus  @default(NOT_ARRIVED)
   /// ผ่านป้อม 2 เข้าโซนโรงงานแล้ว (ยังไม่ออกจากโซนโรงงาน)
-  inFactory    Boolean    @default(false)
-  gateLogs     GateLog[]
+  inFactory           Boolean     @default(false)
+  /// overstay alerts already sent for the current stay (cleared on each ป้อม 1 entry)
+  overdueNotifiedAt   DateTime?
+  overdueHrNotifiedAt DateTime?
+  gateLogs            GateLog[]
+  gateIssues          GateIssue[]
 
   @@index([vehiclePlate])
   @@index([fullName])
@@ -402,17 +409,17 @@ model RiskAssessmentMeasure {
 }
 
 model RequestAction {
-  id         Int           @id @default(autoincrement())
+  id         Int            @id @default(autoincrement())
   requestId  Int
-  request    Request       @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  request    Request        @relation(fields: [requestId], references: [id], onDelete: Cascade)
   step       WorkflowStep
   action     ActionType
   fromStatus RequestStatus?
   toStatus   RequestStatus
   actorId    Int?
-  actor      User?         @relation(fields: [actorId], references: [id])
+  actor      User?          @relation(fields: [actorId], references: [id])
   comment    String?
-  createdAt  DateTime      @default(now())
+  createdAt  DateTime       @default(now())
 
   @@index([requestId, createdAt])
   @@map("request_actions")
@@ -435,9 +442,42 @@ model GateLog {
   vehiclePlateChecked String?
   method              GateMethod
   note                String?
+  /// Exit only: the guard confirmed the car / bags were checked and nothing was wrong.
+  exitChecked         Boolean        @default(false)
+  /// exit at ป้อม 1 later than allowed: minutes over (null = on time)
+  overtimeMin         Int?
 
   @@index([loggedAt])
   @@map("gate_logs")
+}
+
+/// รปภ. found a problem when checking a visitor on the way out (car / bags). The person is held (not checked out),
+/// HR and the host employee are notified. Released when the guard later records the exit (releasedAt).
+model GateIssue {
+  id           Int            @id @default(autoincrement())
+  requestId    Int
+  request      Request        @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  visitorId    Int
+  visitor      RequestVisitor @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  gate         GateKind
+  reason       String
+  note         String?
+  /// stored file name in uploads/ (optional photo from the guard's phone)
+  photo        String?
+  guardId      Int
+  guard        User           @relation("GateIssueGuard", fields: [guardId], references: [id])
+  createdAt    DateTime       @default(now())
+  releasedAt   DateTime?
+  releasedById Int?
+  /// HR follow-up (หน้า ปัญหาขาออก): NO_PROBLEM | RECOVERED | POLICE | OTHER
+  hrResult     String?
+  hrNote       String?
+  hrAt         DateTime?
+  hrById       Int?
+  hrBy         User?          @relation("GateIssueHr", fields: [hrById], references: [id])
+
+  @@index([visitorId])
+  @@map("gate_issues")
 }
 
 model Notification {
