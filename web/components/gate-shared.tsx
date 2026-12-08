@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, BadgeCheck, Ban, Briefcase, MoreHorizontal, Package, Building2, Camera, CameraOff, Car, CheckCircle2, ClipboardCheck, Clock, CreditCard, LogIn, LogOut, MapPin, Pencil, Phone, ShieldAlert, Users, XCircle } from 'lucide-react';
+import { AlertTriangle, BadgeCheck, Ban, Briefcase, MoreHorizontal, Package, Building2, Camera, CameraOff, Car, CheckCircle2, ClipboardCheck, Clock, CreditCard, IdCard, LogIn, LogOut, MapPin, Pencil, Phone, ShieldAlert, Users, XCircle } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState } from 'react';
 import { Button, cx, Modal, RiskBadge } from '@/components/ui';
@@ -9,6 +9,7 @@ import { zoneCard } from '@/components/zone-card';
 import { api } from '@/lib/api';
 import { fmtVisitDate, RESULT_LABEL } from '@/lib/format';
 import { fmtIdCard, normalizeIdCard, validIdCard } from '@/lib/idcard';
+import { idCardCopyUrl } from './idcard-copy';
 import type { GateHold, RiskLevel, Visitor } from '@/lib/types';
 
 /** Pieces shared by the gate page layouts (guard console and the general view). */
@@ -189,6 +190,17 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
           </div>
         </div>
       </div>
+        {/* what they came to do — the guard asks "มาทำอะไร" first */}
+        <div className="flex gap-3 border-t border-slate-100 px-4 py-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-violet-600"><Briefcase className="h-5 w-5" /></span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500">
+              มาทำอะไร
+              {r.visitorType && <span className="rounded-full bg-violet-50 px-2 py-0.5 font-semibold text-violet-700 ring-1 ring-violet-200">{r.visitorType}</span>}
+            </div>
+            <div className="text-base font-bold leading-snug text-navy-800">{r.purpose || '-'}</div>
+          </div>
+        </div>
         {r.areas.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-brand-50/40 px-4 py-3">
             <span className="mr-1 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600"><MapPin className="h-4 w-4 text-brand-600" /> พื้นที่ที่อนุญาตให้เข้า</span>
@@ -232,12 +244,18 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
                     <div className="text-[1.05rem] font-bold leading-tight text-navy-800">{v.fullName}</div>
                     <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
                       {v.position && <span>{v.position}</span>}
+                      {v.age != null && <span>อายุ {v.age} ปี</span>}
                       {plates.length > 1 && v.vehiclePlate && <span className="inline-flex items-center gap-0.5"><Car className="h-3 w-3" />{v.vehiclePlate}</span>}
                     </div>
                   </div>
                   <div className="rounded-xl bg-slate-50 px-3 py-1.5">
                     <div className="flex items-center gap-1 text-[11px] text-slate-500"><CreditCard className="h-3.5 w-3.5" /> เลขบัตรประชาชน</div>
                     <IdCardCell v={v} canEdit={canRecord} onDone={onDone} />
+                    {v.idCardCopyId && (
+                      <a href={idCardCopyUrl(v.idCardCopyId)} target="_blank" rel="noreferrer" className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline">
+                        <IdCard className="h-3.5 w-3.5" /> ดูสำเนาบัตร
+                      </a>
+                    )}
                   </div>
                   <span className={cx('inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold', st.c)}><span className={cx('h-2 w-2 rounded-full', st.dot)} />{st.t}</span>
                   {!group && (
@@ -265,10 +283,8 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
 
       {/* 5. the rest, folded away */}
       <details className="group rounded-2xl bg-slate-50 px-4 py-3 text-sm ring-1 ring-slate-200">
-        <summary className="cursor-pointer select-none font-semibold text-slate-700">รายละเอียดคำขอ (วัตถุประสงค์ · ผู้อนุมัติ)</summary>
+        <summary className="cursor-pointer select-none font-semibold text-slate-700">รายละเอียดเพิ่มเติม (ผู้อนุมัติ)</summary>
         <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-          <div className="sm:col-span-2"><dt className="text-xs text-slate-500">วัตถุประสงค์</dt><dd>{r.purpose}</dd></div>
-          <div><dt className="text-xs text-slate-500">ประเภท</dt><dd>{r.visitorType}</dd></div>
           {r.department && <div><dt className="text-xs text-slate-500">หน่วยงานผู้พาเข้า</dt><dd>{r.department}</dd></div>}
           {r.approval && <div><dt className="text-xs text-slate-500">อนุมัติโดย</dt><dd className="flex items-center gap-1"><BadgeCheck className="h-4 w-4 text-green-600" /> {r.approval.by}{r.approval.position && ` (${r.approval.position})`}</dd></div>}
           {r.assessment && <div><dt className="text-xs text-slate-500">ประเมินความเสี่ยง (จป.)</dt><dd className="flex items-center gap-1"><ClipboardCheck className="h-4 w-4 text-green-600" /> {r.assessment.by} {r.riskLevel && <RiskBadge level={r.riskLevel} />}</dd></div>}

@@ -6,6 +6,7 @@ import {
   Camera,
   CheckCircle2,
   Circle,
+  IdCard,
   Clock,
   Paperclip,
   Pencil,
@@ -26,6 +27,7 @@ import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { ACTION_LABEL, fileSize, fmtDate, fmtDateTime, fmtVisitDate, RESULT_LABEL, STEP_LABEL } from '@/lib/format';
 import { fmtIdCard } from '@/lib/idcard';
+import { idCardCopyUrl } from '@/components/idcard-copy';
 import { fmtOver } from '@/components/gate-shared';
 import type { AssessmentResult, Master, RequestDetail, RequestStatus } from '@/lib/types';
 
@@ -80,22 +82,25 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
             {r.requester.phone && ` · โทร ${r.requester.phone}`} · สร้างเมื่อ {fmtDateTime(r.createdAt)}
           </p>
         </div>
-        <div className="relative flex flex-wrap gap-2 [&_.bg-brand-600]:bg-white [&_.bg-brand-600]:text-brand-700 [&_.bg-brand-600]:hover:bg-blue-50">
+        <div className="relative grid grid-cols-2 gap-2 sm:flex sm:flex-wrap [&>*]:w-full sm:[&>*]:w-auto [&_.bg-brand-600]:bg-white [&_.bg-brand-600]:text-brand-700 [&_.bg-brand-600]:hover:bg-blue-50">
           {editable && <LinkButton href={`/requests/${r.id}/edit`} variant="outline"><Pencil className="h-4 w-4" /> แก้ไข</LinkButton>}
           {editable && <SubmitButton id={r.id} returned={r.status === 'RETURNED'} onDone={after} />}
           {hasPasses && <LinkButton href={`/print/${r.id}/passes`} variant="success"><QrCode className="h-4 w-4" /> บัตรผ่าน QR</LinkButton>}
-          <a href={`/api/requests/${r.id}/pdf`} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 sm:py-2"><Printer className="h-4 w-4" /> พิมพ์แบบฟอร์ม (PDF)</a>
+          <a href={`/api/requests/${r.id}/pdf`} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 sm:py-2"><Printer className="h-4 w-4 shrink-0" /> พิมพ์<span className="max-sm:hidden">แบบ</span>ฟอร์ม (PDF)</a>
           {cancellable && <Button variant="ghost" className="bg-white text-red-600 hover:bg-red-50" onClick={() => setShowCancel(true)}><Ban className="h-4 w-4" /> ยกเลิกคำขอ</Button>}
         </div>
       </div>
 
       {['APPROVED', 'IN_PROGRESS', 'COMPLETED'].includes(r.status) && (
-        <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-green-200 bg-gradient-to-r from-green-50 to-white p-4 shadow-sm sm:p-5">
-          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-leaf-600 text-white shadow">
+        // phones: icon + title on one line, text full width, button full width underneath; wider screens: one row
+        <div className="flex flex-col gap-3 rounded-2xl border border-green-200 bg-gradient-to-r from-green-50 to-white p-4 shadow-sm sm:flex-row sm:items-center sm:gap-4 sm:p-5">
+          <span className="hidden h-14 w-14 shrink-0 items-center justify-center rounded-full bg-leaf-600 text-white shadow sm:flex">
             <CheckCircle2 className="h-8 w-8" />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="text-lg font-bold text-green-800 sm:text-xl">คำขอได้รับการอนุมัติแล้ว</div>
+            <div className="flex items-center gap-2 text-lg font-bold text-green-800 sm:text-xl">
+              <CheckCircle2 className="h-6 w-6 shrink-0 text-leaf-600 sm:hidden" /> คำขอได้รับการอนุมัติแล้ว
+            </div>
             <p className="mt-0.5 text-sm text-slate-600">
               {r.approver && <>อนุมัติโดย <b className="text-slate-800">{r.approver.fullName}</b>{r.approver.position && ` (${r.approver.position})`}</>}
               {r.approvedAt && <> เมื่อ {fmtDateTime(r.approvedAt)}</>}
@@ -107,7 +112,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
             </p>
             {r.status === 'APPROVED' && <p className="mt-1 text-sm font-medium text-green-700">ให้บุคคลภายนอกแสดงบัตรผ่าน QR ที่ป้อม รปภ. ตอนเข้าพื้นที่</p>}
           </div>
-          {hasPasses && <LinkButton href={`/print/${r.id}/passes`} variant="success"><QrCode className="h-4 w-4" /> เปิดบัตรผ่าน QR</LinkButton>}
+          {hasPasses && <LinkButton href={`/print/${r.id}/passes`} variant="success" className="w-full py-3 sm:w-auto sm:py-2"><QrCode className="h-4 w-4" /> เปิดบัตรผ่าน QR</LinkButton>}
         </div>
       )}
       {r.status === 'RETURNED' && isOwner && (
@@ -132,7 +137,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
               <Info label="เบอร์ติดต่อ">{r.applicantPhone || '-'}</Info>
             </dl>
             <h3 className="mb-2 mt-5 font-semibold text-navy-800">รายชื่อผู้เข้าพื้นที่ ({r.visitors.length} คน)</h3>
-            <Table head={['ลำดับ', 'ชื่อ - สกุล', 'เลขบัตรประชาชน', 'ตำแหน่ง', 'ทะเบียนรถ', 'สถานะที่ป้อม']}>
+            <Table head={['ลำดับ', 'ชื่อ - สกุล', 'อายุ', 'เลขบัตรประชาชน', 'สำเนาบัตร', 'ตำแหน่ง', 'ทะเบียนรถ', 'สถานะที่ป้อม']}>
               {r.visitors.map((v) => (
                 <tr key={v.id}>
                   <td className="px-3 py-2">{v.seq}</td>
@@ -140,7 +145,15 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
                     {v.fullName}
                     {v.priorVisitChecked && <span className="ml-2 whitespace-nowrap rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 ring-1 ring-inset ring-blue-200">จป. ยืนยัน: เคยมาแล้ว</span>}
                   </td>
+                  <td className="whitespace-nowrap px-3 py-2">{v.age != null ? `${v.age} ปี` : '-'}</td>
                   <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px]">{fmtIdCard(v.idCardNo) || '-'}</td>
+                  <td className="whitespace-nowrap px-3 py-2">
+                    {v.idCardCopyId ? (
+                      <a href={idCardCopyUrl(v.idCardCopyId)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-brand-700 hover:underline">
+                        <IdCard className="h-4 w-4" /> ดูสำเนา
+                      </a>
+                    ) : '-'}
+                  </td>
                   <td className="px-3 py-2">{v.position || '-'}</td>
                   <td className="px-3 py-2">{v.vehiclePlate || '-'}</td>
                   <td className={cx('px-3 py-2', GATE_STYLE[v.gateStatus])}>{GATE_LABEL[v.gateStatus]}</td>

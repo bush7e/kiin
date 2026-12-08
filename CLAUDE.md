@@ -33,9 +33,9 @@ Note: `brand-200/300/400` exist only in `sky-bright`; in the navy theme classes 
 
 PowerShell blocks `npm.ps1` on this machine — use `npm.cmd` or a Command Prompt / Git Bash terminal.
 Three terminals: `npm.cmd run db` → wait for "PostgreSQL ready" → `npm.cmd run api` → `npm.cmd run web`.
-Open http://localhost:3000 (LAN: http://<this PC's Wi-Fi IP>:3000 — it is DHCP, was 192.168.230.106 on 2 ธ.ค. 2569, 192.168.230.135 on 7 ธ.ค. 2569).
+Open http://localhost:3000 (LAN: http://<this PC's Wi-Fi IP>:3000 — it is DHCP, was 192.168.230.106 on 2 ธ.ค. 2569, 192.168.230.135 on 7 ธ.ค. 2569, 192.168.0.121 later on 7 ธ.ค. 2569, 10.69.16.108 on 8 ธ.ค. 2569 — new network).
 The IP must be listed in `allowedDevOrigins` (`web/next.config.ts`, restart `web` after editing) or pages opened by IP keep running stale JS.
-Phone camera scanning needs HTTPS: `node scripts/https-proxy.mjs` in `web/` → https://<IP>:3443 (self-signed cert in `web/.certs`; it lists only 192.168.22.24 — regenerate it with the current IP in subjectAltName, or iPhone shows a name mismatch).
+Phone camera scanning needs HTTPS: `node scripts/https-proxy.mjs` in `web/` → https://<IP>:3443 (or preview_start "https"; self-signed cert in `web/.certs`, regenerated 8 ธ.ค. 2569 for 10.69.16.108, 192.168.230.135, .230.106, 192.168.0.121, .0.124, valid to 2029 — regenerate with openssl when the IP changes, or the phone shows a name mismatch).
 
 Checks: `cd web && npx tsc --noEmit`, `cd api && npx tsc --noEmit -p .`. There is no automated test suite;
 features were verified with ad-hoc API scripts and the in-app browser.
@@ -140,6 +140,7 @@ The password is shorter than the 8 characters change-password requires — fine 
 - Port 3000 may already be taken by another project (e.g. `ki-expense` in Downloads) after a reboot — check which process owns it
   (`Get-CimInstance Win32_Process`) before assuming the page you see is this app.
 - The scan feed (`GateService.scanSeq`) starts from `Date.now()` so open guard pages keep working after an API restart.
+  Scans are tagged with the scanning screen's gate (`?gate=` on `/gate/qr`): a screen set to ป้อม 1 only pops up ป้อม 1 scans, ป้อม 2 only ป้อม 2 (user, 7 ธ.ค. 2569); a screen with no gate sees all.
 - Admin gets the guard console (`GuardConsole`) on `/gate`; HR gets the general view.
 - Thai text in shell `curl -d` arguments gets mangled on this Windows bash — write JSON via Node scripts instead.
 - New PostgreSQL clusters must be UTF-8 (`initdbFlags` in `scripts/dev-db.mjs`); Thai Windows defaults to WIN874.
@@ -159,6 +160,7 @@ Search by name or part of the ID number over `request_visitors` (drafts excluded
 **training / certificate records** (`PersonRecord`, table `person_records`: kind TRAINING|CERTIFICATE, title, issuedAt, expiresAt, note,
 optional file). Records are keyed by the normalized ID number, not by request, so they carry over to every future visit. HR/ADMIN add,
 edit and delete them on the profile page (SAFETY/ADMIN only). Standing per kind: NONE / VALID / EXPIRING (≤ 30 days) / EXPIRED (`standing()` in people.ts).
+Button "ดาวน์โหลด Excel" in the page header (8 ธ.ค. 2569, user request): `GET /people/export?q=` → everyone (or the search matches, not only the 60 shown): name, position, ID number, company (latest), every car plate, visit count, last visit; audited as entity `person`, action `EXPORT` (it contains ID numbers). Search and export share `PeopleController.collect`.
 URLs carry a visitor row id (`ref`), never the ID number. Every profile view and record change is written to `audit_logs` (entity `person`).
 Records are not yet shown to the approvers/จป./guards and do not block approval — informational only (a possible next step).
 
@@ -205,6 +207,28 @@ Pass colour by zone (customer, 2 ธ.ค. 2569): โซนนอก (`factoryAcc
 wording live only in `web/components/zone-card.tsx` (`zoneCard`, `ZoneCardChip`, `ZoneCardInfo`, `ZoneCardBanner`), used by the QR pass
 (header band + print colour), the gate dialog and waiting list, the request detail, the assess page and the form's zone choice.
 Only the on-screen QR pass is coloured — the FM-51110-60 PDF is unchanged; no physical-card tracking.
+
+## ID card copy + age on the form (user's request 8 ธ.ค. 2569)
+
+Each visitor on the form has a **"สำเนาบัตรประชาชน / พาสปอร์ต"** box (`web/components/idcard-copy.tsx`) and an **อายุ (ปี)** field. Both are **required to submit**
+(user's decision; drafts may leave them empty). Uploading a photo/scan (JPG/PNG/WEBP ≤ 10 MB, no PDF) → `POST /requests/id-card-copies` stores it
+(table `id_card_copies`, file `uploads/idcard-<uuid>`) and reads the card (`api/src/common/idcard-ocr.ts`); the form fills only **empty** name / ID number / age
+fields, highlights them amber until edited, and warns when a typed value differs from the card. `RequestVisitor.age` + `idCardCopyId` (copies live in their own
+table because visitor rows are recreated on every edit; a form may only reference copies its author uploaded or ones already on that request).
+Viewing a copy (`GET /requests/id-card-copies/:id`) = same people who see the full ID number (uploader/host, SECURITY, HR, SAFETY, APPROVER, ADMIN), audited
+(entity `id_card_copy`, VIEW). Shown on the request detail (อายุ + "ดูสำเนา") and in the guard's gate dialog. Not on the FM PDF.
+**Card reading engines:** default = Tesseract on the server (npm `tesseract.js` + `@tesseract.js-data/tha|eng`, copied to `api/.tessdata` on first use; no internet,
+nothing leaves the server). Tested on fake cards (8 ธ.ค. 2569): ID number + birth date read on all 3 (clean, tilted photo, grey copy); the Thai name was
+1 letter off on the tilted photo — the employee checks it.
+**Passports (foreigners, added 8 ธ.ค. 2569):** when no Thai ID number is found, the reader looks for the passport MRZ (2 lines × 44 chars at the bottom
+of the photo page; parser `api/src/common/mrz.ts`, English-only Tesseract worker limited to A-Z0-9<). Line 2 must pass the birth-date AND expiry
+check digits; the name words are confirmed against the printed part of the page (OCR often reads the `<` filler as K/L/C); the passport number is fixed
+with its check digit / the printed number, else returned with `numberUncertain` and the form warns "อาจอ่านผิด (เช่น O กับ 0)". Tested on 6 fake
+specimen passports (country UTO): name, birth date, age all correct on 6/6; number correct on 4/6, the 2 others (a number mixing 0 and O) flagged.
+The Thai ID number must appear as one 13-digit group on a line — digits glued from across the page are not accepted (that used to "find" fake ID
+numbers in passports). Field label is "เลขบัตรประชาชน / พาสปอร์ต". Fake test images live only in the scratchpad, never in the repo. **Optional, IT's choice:** set `ANTHROPIC_API_KEY` in `api/.env` → Claude (`claude-opus-5-5`) reads the card
+instead (more accurate, esp. Thai names) and falls back to Tesseract on any error; `IDCARD_OCR=local` forces local. With the key, card images are sent to
+Anthropic's API — a PDPA decision for the customer. Never test with a real person's card.
 
 ## ID numbers and the group QR (customer decision, 3 พ.ย. 2569)
 

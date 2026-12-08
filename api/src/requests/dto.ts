@@ -7,7 +7,9 @@ import {
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
   ValidateNested,
 } from 'class-validator';
@@ -21,6 +23,10 @@ export class VisitorDto {
   @IsOptional() @IsString() @MaxLength(100) vehiclePlate?: string;
   /** เลขบัตรประชาชน 13 หลัก (หรือเลขพาสปอร์ต) */
   @IsOptional() @IsString() @MaxLength(30) idCardNo?: string;
+  /** อายุ (ปี) */
+  @IsOptional() @IsInt() @Min(0) @Max(120) age?: number | null;
+  /** สำเนาบัตรที่อัปโหลดผ่าน POST /requests/id-card-copies */
+  @IsOptional() @IsInt() idCardCopyId?: number | null;
 }
 
 export class RequestDto {

@@ -19,6 +19,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { PersonRecord, PersonRecordKind, Prisma, RequestStatus } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import ExcelJS from 'exceljs';
 import { Response } from 'express';
 import { unlink } from 'node:fs/promises';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
@@ -92,9 +93,11 @@ export class PeopleController {
     return this.prisma.auditLog.create({ data: { userId: user.id, entity: 'person', entityId, action, newData: data } }).catch(() => undefined);
   }
 
-  /** Search by name or ID number; with no search text, the people who came most recently. */
-  @Get()
-  async search(@Query('q') q?: string) {
+  /**
+   * Visitor rows grouped into people by ID number, newest first: name/position/company from their latest request,
+   * every car they came with, and how many requests actually let them in. Used by the search and the Excel export.
+   */
+  private async collect(q: string | undefined, take?: number) {
     const term = q?.trim();
     const idTerm = term ? normalizeIdCard(term) : '';
     const rows = await this.prisma.requestVisitor.findMany({
@@ -104,7 +107,7 @@ export class PeopleController {
         ...(term && { OR: [{ fullName: { contains: term, mode: 'insensitive' } }, { idCardNo: { contains: idTerm } }] }),
       },
       orderBy: { id: 'desc' },
-      take: 800,
+      ...(take && { take }),
       select: {
         id: true,
         fullName: true,
@@ -136,7 +139,13 @@ export class PeopleController {
       }
     }
 
-    const list = [...people.values()].slice(0, 60);
+    return [...people.values()];
+  }
+
+  /** Search by name or ID number; with no search text, the people who came most recently. */
+  @Get()
+  async search(@Query('q') q?: string) {
+    const list = (await this.collect(q, 800)).slice(0, 60);
     const records = await this.prisma.personRecord.findMany({ where: { idCardNo: { in: list.map((p) => p.idCardNo) } } });
     const today = todayBkk();
     return list.map((p) => {
@@ -155,6 +164,96 @@ export class PeopleController {
         certificate: standing(mine.filter((r) => r.kind === 'CERTIFICATE'), today),
       };
     });
+  }
+
+  /**
+   * Excel list of people (all of them, or those matching the search): name, position, ID number, company,
+   * cars they came with and number of visits. Contains ID numbers, so every export is audited.
+   */
+  @Get('export')
+  async exportXlsx(@CurrentUser() user: AuthUser, @Query('q') q: string | undefined, @Res() res: Response) {
+    const people = await this.collect(q);
+    await this.audit(user, 'export', 'EXPORT', { q: q?.trim() || null, count: people.length });
+
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'ระบบขออนุญาตเข้าพื้นที่';
+    const ws = wb.addWorksheet('รายชื่อบุคคลภายนอก', { views: [{ state: 'frozen', ySplit: 4, xSplit: 2, showGridLines: false }] });
+    const cols: { header: string; key: string; width: number; center?: boolean }[] = [
+      { header: 'ลำดับ', key: 'no', width: 9, center: true },
+      { header: 'ชื่อ - สกุล', key: 'name', width: 28 },
+      { header: 'ตำแหน่ง / หน้าที่', key: 'position', width: 24 },
+      { header: 'เลขบัตรประชาชน / พาสปอร์ต', key: 'id', width: 26, center: true },
+      { header: 'บริษัท / หน่วยงาน', key: 'org', width: 34 },
+      { header: 'ทะเบียนรถที่เคยนำเข้ามา', key: 'plates', width: 28 },
+      { header: 'เคยมา (ครั้ง)', key: 'visits', width: 15, center: true },
+      { header: 'มาล่าสุด', key: 'last', width: 15, center: true },
+    ];
+    ws.columns = cols.map((c) => ({ key: c.key, width: c.width }));
+    const FONT = 'Tahoma';
+    const solid = (argb: string): ExcelJS.Fill => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+    const thDate = (d: Date) => { const iso = dateOnly(d); return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${Number(iso.slice(0, 4)) + 543}`; };
+    const fmtId = (v: string) => (/^\d{13}$/.test(v) ? `${v[0]}-${v.slice(1, 5)}-${v.slice(5, 10)}-${v.slice(10, 12)}-${v[12]}` : v);
+
+    ws.mergeCells(1, 1, 1, cols.length);
+    const t = ws.getCell(1, 1);
+    t.value = 'รายชื่อบุคคลภายนอกที่เคยขออนุญาตเข้าพื้นที่';
+    t.font = { name: FONT, size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
+    t.fill = solid('FF0F2A5C');
+    t.alignment = { vertical: 'middle', indent: 1 };
+    ws.getRow(1).height = 32;
+    ws.mergeCells(2, 1, 2, cols.length);
+    const sub = ws.getCell(2, 1);
+    sub.value = `บริษัท น้ำตาลสุรินทร์ จำกัด  ·  ${q?.trim() ? `ค้นหา “${q.trim()}”` : 'ทุกคน'}  ·  ${people.length} คน  ·  ออกรายงานวันที่ ${thDate(parseDateOnly(todayBkk()))}  ·  มีข้อมูลส่วนบุคคล — ใช้ภายในเท่านั้น`;
+    sub.font = { name: FONT, size: 10, color: { argb: 'FFDBEAFE' } };
+    sub.fill = solid('FF0F2A5C');
+    sub.alignment = { vertical: 'middle', indent: 1 };
+    ws.getRow(2).height = 22;
+    ws.getRow(3).height = 8;
+
+    const head = ws.getRow(4);
+    head.height = 30;
+    cols.forEach((c, n) => {
+      const h = head.getCell(n + 1);
+      h.value = c.header;
+      h.font = { name: FONT, size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+      h.fill = solid('FF0369A1');
+      h.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    });
+
+    people.forEach((p, idx) => {
+      const row = ws.addRow({
+        no: idx + 1,
+        name: p.fullName,
+        position: p.position ?? '-',
+        id: fmtId(p.idCardNo),
+        org: p.org,
+        plates: [...p.plates.values()].join('\n') || '-',
+        visits: p.requests.size,
+        last: p.lastVisit ? thDate(p.lastVisit) : '-',
+      });
+      if (p.plates.size < 2) row.height = 22;
+      row.eachCell({ includeEmpty: true }, (cell, n) => {
+        const c = cols[n - 1];
+        if (!c) return;
+        cell.font = { name: FONT, size: 10, color: { argb: 'FF1E293B' } };
+        cell.fill = solid(idx % 2 ? 'FFF8FAFC' : 'FFFFFFFF');
+        cell.alignment = { vertical: 'middle', horizontal: c.center ? 'center' : 'left', wrapText: true, indent: c.center ? 0 : 1 };
+        cell.border = { bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } } };
+      });
+      row.getCell('name').font = { name: FONT, size: 10, bold: true, color: { argb: 'FF0F2A5C' } };
+      row.getCell('id').font = { name: 'Consolas', size: 10, color: { argb: 'FF334155' } };
+      const visits = row.getCell('visits');
+      visits.font = { name: FONT, size: 11, bold: true, color: { argb: p.requests.size ? 'FF1E40AF' : 'FF94A3B8' } };
+    });
+
+    ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: cols.length } };
+    ws.pageSetup = { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '4:4' };
+    ws.headerFooter = { oddFooter: '&8รายชื่อบุคคลภายนอก — ข้อมูลส่วนบุคคล ใช้ภายในเท่านั้น&Rหน้า &P / &N' };
+
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="people-${todayBkk()}.xlsx"`);
+    res.send(buf);
   }
 
   /**

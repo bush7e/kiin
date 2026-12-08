@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, RequestStatus } from '@prisma/client';
-import { unlink } from 'node:fs/promises';
+import { readFile, unlink } from 'node:fs/promises';
 import { AuthUser, hasRole } from '../common/auth';
 import { parseDateOnly, todayBkk, yearBe } from '../common/dates';
 import { originalName, storedPath } from '../common/files';
@@ -12,6 +12,7 @@ import { entranceInLog, overMinutes, stayDeadline } from '../gate/overtime';
 import { AttachmentMetaDto, ListQuery, RequestDto } from './dto';
 import { randomBytes } from 'node:crypto';
 import { maskIdCard, normalizeIdCard, validIdCard } from '../common/idcard';
+import { readIdCard } from '../common/idcard-ocr';
 
 const EDITABLE: RequestStatus[] = ['DRAFT', 'RETURNED'];
 const CANCELLABLE: RequestStatus[] = ['DRAFT', 'RETURNED', 'PENDING_SAFETY', 'PENDING_APPROVAL', 'PENDING_HR', 'APPROVED'];
@@ -121,7 +122,7 @@ export class RequestsService {
     }
     // ID numbers are personal data: shown in full to the host, guards, HR, จป., department heads (approvers) and admin; masked for everyone else.
     const fullId = req.requesterId === user.id || hasRole(user, 'SECURITY', 'HR', 'SAFETY', 'APPROVER');
-    const visitors = fullId ? req.visitors : req.visitors.map((v) => ({ ...v, idCardNo: maskIdCard(v.idCardNo) }));
+    const visitors = fullId ? req.visitors : req.visitors.map((v) => ({ ...v, idCardNo: maskIdCard(v.idCardNo), idCardCopyId: null }));
     // อยู่เกินเวลา: exits at ป้อม 1 that were late, plus anyone still inside past the allowed time.
     const lateExits = await this.prisma.gateLog.findMany({
       where: { requestId: id, overtimeMin: { not: null } },
@@ -141,6 +142,7 @@ export class RequestsService {
   async create(user: AuthUser, dto: RequestDto) {
     this.validate(dto);
     await this.checkTrainingSet(dto);
+    await this.checkIdCardCopies(user, dto);
     return this.prisma.$transaction(async (tx) => {
       const requestNo = await this.nextRequestNo(tx);
       const req = await tx.request.create({
@@ -164,6 +166,7 @@ export class RequestsService {
     this.validate(dto);
     await this.checkTrainingSet(dto);
     await this.ownedEditable(user, id);
+    await this.checkIdCardCopies(user, dto, id);
     return this.prisma.$transaction(async (tx) => {
       await tx.requestVisitor.deleteMany({ where: { requestId: id } });
       await tx.requestArea.deleteMany({ where: { requestId: id } });
@@ -231,6 +234,8 @@ export class RequestsService {
     if (!r.visitors.length) missing.push('รายชื่อผู้เข้าพื้นที่');
     else if (r.visitors.some((v) => !v.position?.trim())) missing.push('ตำแหน่งของผู้เข้าพื้นที่ทุกคน');
     if (r.visitors.length && r.visitors.some((v) => !v.idCardNo)) missing.push('เลขบัตรประชาชนของผู้เข้าพื้นที่ทุกคน');
+    if (r.visitors.length && r.visitors.some((v) => v.age == null)) missing.push('อายุของผู้เข้าพื้นที่ทุกคน');
+    if (r.visitors.length && r.visitors.some((v) => !v.idCardCopyId)) missing.push('สำเนาบัตรประชาชนของผู้เข้าพื้นที่ทุกคน');
     if (missing.length) throw new BadRequestException(`กรอกข้อมูลไม่ครบ: ${missing.join(', ')}`);
   }
 
@@ -357,7 +362,52 @@ export class RequestsService {
       position: v.position?.trim() || null,
       vehiclePlate: v.vehiclePlate?.trim() || null,
       idCardNo: v.idCardNo?.trim() ? normalizeIdCard(v.idCardNo) : null,
+      age: v.age ?? null,
+      idCardCopyId: v.idCardCopyId || null,
     }));
+  }
+
+  /** A form may only point at ID card copies its author uploaded, or ones already on this request (edits by the owner). */
+  private async checkIdCardCopies(user: AuthUser, dto: RequestDto, requestId?: number) {
+    const ids = [...new Set(dto.visitors.map((v) => v.idCardCopyId).filter((x): x is number => !!x))];
+    if (!ids.length) return;
+    const copies = await this.prisma.idCardCopy.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, uploadedBy: true, visitors: { select: { requestId: true } } },
+    });
+    const ok = (id: number) => {
+      const c = copies.find((x) => x.id === id);
+      return !!c && (c.uploadedBy === user.id || (requestId != null && c.visitors.some((v) => v.requestId === requestId)));
+    };
+    if (ids.some((id) => !ok(id))) throw new BadRequestException('ไม่พบสำเนาบัตรที่แนบ กรุณาแนบใหม่');
+  }
+
+  async uploadIdCardCopy(user: AuthUser, file: Express.Multer.File) {
+    if (!file) throw new BadRequestException('กรุณาเลือกรูปสำเนาบัตร');
+    const copy = await this.prisma.idCardCopy.create({
+      data: { filePath: file.filename, mimeType: file.mimetype, fileSize: file.size, uploadedBy: user.id },
+    });
+    // Reading is best effort: the copy is kept even if nothing could be read, and the employee types the fields.
+    const read = await readIdCard(await readFile(file.path)).catch(() => null);
+    return { id: copy.id, read };
+  }
+
+  /** Same people who may see the full ID number: the uploader / host, guards, HR, จป., department heads, admin. */
+  async idCardCopyFile(user: AuthUser, copyId: number) {
+    const c = await this.prisma.idCardCopy.findUnique({
+      where: { id: copyId },
+      include: { visitors: { select: { id: true, request: { select: { requesterId: true } } } } },
+    });
+    if (!c) throw new NotFoundException('ไม่พบสำเนาบัตร');
+    const allowed =
+      c.uploadedBy === user.id || hasRole(user, 'SECURITY', 'HR', 'SAFETY', 'APPROVER') || c.visitors.some((v) => v.request.requesterId === user.id);
+    if (!allowed) throw new ForbiddenException('คุณไม่มีสิทธิ์ดูสำเนาบัตรนี้');
+    if (c.uploadedBy !== user.id) {
+      await this.prisma.auditLog
+        .create({ data: { userId: user.id, entity: 'id_card_copy', entityId: String(c.id), action: 'VIEW' } })
+        .catch(() => undefined);
+    }
+    return { mimeType: c.mimeType, absolutePath: storedPath(c.filePath) };
   }
 
   /** Running number per Buddhist year, e.g. 2569/0063. Row lock keeps it unique under concurrency. */

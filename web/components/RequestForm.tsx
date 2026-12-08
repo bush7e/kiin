@@ -5,17 +5,24 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { normalizeIdCard, validIdCard } from '@/lib/idcard';
+import { fmtIdCard, normalizeIdCard, validIdCard } from '@/lib/idcard';
 import { fileSize, RISK_LABEL, todayIso } from '@/lib/format';
 import type { Division, Master, RequestDetail } from '@/lib/types';
 import { Alert, Button, cx, Field, Spinner } from './ui';
 import { TrainingFormSection, type TrainingSetOption } from './training';
 import { ZoneCardChip } from './zone-card';
+import { IdCardCopyField, type IdCardRead } from './idcard-copy';
 
 interface VisitorRow {
   fullName: string;
   position: string;
   idCardNo: string;
+  age: string;
+  /** สำเนาบัตรประชาชนที่อัปโหลดแล้ว */
+  copyId: number | null;
+  /** UI only: fields just filled from the card (highlighted until edited) and the note shown under the copy */
+  auto?: ('fullName' | 'idCardNo' | 'age')[];
+  copyNote?: string | null;
   /** รหัสรถใน `vehicles` ที่ผู้เข้าพื้นที่คนนี้นั่งมา, 'none' = ไม่ได้นำรถเข้ามา, '' = ยังไม่ได้เลือก */
   vehicle: string;
 }
@@ -39,7 +46,38 @@ interface PendingFile {
 
 const MAX_FILE = 10 * 1024 * 1024;
 
-const emptyVisitor = (vehicle = ''): VisitorRow => ({ fullName: '', position: '', idCardNo: '', vehicle });
+const emptyVisitor = (vehicle = ''): VisitorRow => ({ fullName: '', position: '', idCardNo: '', age: '', copyId: null, vehicle });
+
+const FIELD_TH = { fullName: 'ชื่อ', idCardNo: 'เลขบัตร', age: 'อายุ' } as const;
+
+/** Fill the empty fields of a visitor from what was read off the card; typed values are never overwritten. */
+function applyRead(row: VisitorRow, copyId: number | null, read: IdCardRead | null): VisitorRow {
+  if (!copyId) return { ...row, copyId: null, auto: [], copyNote: null };
+  const next: VisitorRow = { ...row, copyId, auto: [] };
+  const found = { fullName: read?.fullName ?? null, idCardNo: read?.idCardNo ? fmtIdCard(read.idCardNo) : null, age: read?.age != null ? String(read.age) : null };
+  const filled: (keyof typeof FIELD_TH)[] = [];
+  const kept: (keyof typeof FIELD_TH)[] = [];
+  for (const k of ['fullName', 'idCardNo', 'age'] as const) {
+    const v = found[k];
+    if (!v) continue;
+    if (!(row[k] ?? '').trim()) {
+      next[k] = v;
+      filled.push(k);
+    } else if (normalizeIdCard(row[k]) !== normalizeIdCard(v) && row[k].trim() !== v) kept.push(k); // row[k] is non-empty here
+  }
+  next.auto = filled;
+  const doc = read?.docType === 'passport' ? `พาสปอร์ต${read.nationality ? ` (${read.nationality})` : ''}: ` : '';
+  const numWarn = read?.numberUncertain && filled.includes('idCardNo') ? ' — เลขพาสปอร์ตอาจอ่านผิด (เช่น O กับ 0) ตรวจทีละตัว' : '';
+  const base = filled.length
+    ? `กรอกให้แล้ว: ${filled.map((k) => FIELD_TH[k]).join(', ')} — กรุณาตรวจให้ตรงกับบัตร${kept.length ? ` (${kept.map((k) => FIELD_TH[k]).join(', ')} ที่กรอกไว้ไม่ตรงกับบัตร โปรดตรวจ)` : ''}`
+    : kept.length
+      ? `${kept.map((k) => FIELD_TH[k]).join(', ')} ที่กรอกไว้ไม่ตรงกับที่อ่านได้จากบัตร — โปรดตรวจ`
+      : read && (read.fullName || read.idCardNo || read.age != null)
+        ? null
+        : 'อ่านข้อมูลจากรูปไม่ได้ — กรุณากรอกเอง (หรือถ่ายใหม่ให้ชัดและตรง; พาสปอร์ตให้เห็นแถบตัวอักษร 2 บรรทัดด้านล่างหน้าที่มีรูปครบ)';
+  next.copyNote = base ? (filled.length ? doc : '') + base + numWarn : null;
+  return next;
+}
 
 /** คำขอที่มีอยู่แล้ว (ร่าง/ส่งกลับ): คนที่ทะเบียนเหมือนกันถูกจัดเป็นรถคันเดียวกัน, คนที่ไม่มีทะเบียนคือไม่ได้นำรถเข้ามา */
 function initialCars(existing?: RequestDetail): { vehicles: Vehicle[]; visitors: VisitorRow[] } {
@@ -55,11 +93,14 @@ function initialCars(existing?: RequestDetail): { vehicles: Vehicle[]; visitors:
       }
       vehicle = car.id;
     }
-    return { fullName: v.fullName, position: v.position ?? '', idCardNo: v.idCardNo ?? '', vehicle };
+    return { fullName: v.fullName, position: v.position ?? '', idCardNo: v.idCardNo ?? '', age: v.age != null ? String(v.age) : '', copyId: v.idCardCopyId ?? null, vehicle };
   });
   if (!visitors.length) return { vehicles: [{ id: 'v1', plate: '' }], visitors: [emptyVisitor('v1')] };
   return { vehicles, visitors };
 }
+
+/** Highlight for a field the card reader just filled — until the employee edits it. */
+const autoCls = 'border-amber-300 bg-amber-50 ring-1 ring-amber-200';
 
 function Section({ no, title, hint, children }: { no: number; title: string; hint?: string; children: ReactNode }) {
   return (
@@ -141,8 +182,10 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   useEffect(() => setError(null), [f, areaIds, visitors, vehicles, pending, hostConfirmed]);
 
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
-  const setVisitor = (i: number, k: keyof VisitorRow, v: string) =>
-    setVisitors((rows) => rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  const setVisitor = (i: number, k: 'fullName' | 'position' | 'idCardNo' | 'age' | 'vehicle', v: string) =>
+    setVisitors((rows) => rows.map((r, j) => (j === i ? { ...r, [k]: v, auto: r.auto?.filter((a) => a !== k) } : r)));
+  const setCopy = (i: number, copyId: number | null, read: IdCardRead | null) =>
+    setVisitors((rows) => rows.map((r, j) => (j === i ? applyRead(r, copyId, read) : r)));
 
   const setPlate = (id: string, plate: string) => setVehicles((cs) => cs.map((c) => (c.id === id ? { ...c, plate } : c)));
   const addVehicle = () => setVehicles((cs) => [...cs, { id: newVehicleId(), plate: '' }]);
@@ -177,6 +220,10 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
       if (noId >= 0) return setError(`กรุณากรอกเลขบัตรประชาชนของผู้เข้าพื้นที่คนที่ ${noId + 1} (ชาวต่างชาติกรอกเลขพาสปอร์ต)`);
       const badId = rows.findIndex((v) => !validIdCard(v.idCardNo));
       if (badId >= 0) return setError(`เลขบัตรประชาชนของผู้เข้าพื้นที่คนที่ ${badId + 1} ไม่ถูกต้อง — ตรวจสอบเลข 13 หลักอีกครั้ง`);
+      const noAge = rows.findIndex((v) => !/^\d{1,3}$/.test((v.age ?? '').trim()) || Number(v.age) > 120);
+      if (noAge >= 0) return setError(`กรุณากรอกอายุของผู้เข้าพื้นที่คนที่ ${noAge + 1} (เป็นตัวเลข)`);
+      const noCopy = rows.findIndex((v) => !v.copyId);
+      if (noCopy >= 0) return setError(`กรุณาแนบสำเนาบัตรประชาชนของผู้เข้าพื้นที่คนที่ ${noCopy + 1}`);
       const noPosition = rows.findIndex((v) => !v.position.trim());
       if (noPosition >= 0) return setError(`กรุณากรอกตำแหน่งของผู้เข้าพื้นที่คนที่ ${noPosition + 1}`);
       const noCar = rows.findIndex((v) => !v.vehicle);
@@ -208,7 +255,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   async function persist() {
     const rows = visitors.filter((v) => v.fullName.trim());
     // "เอกสารแนบ มี/ไม่มี" on the FM form follows the files actually attached.
-    const body = { ...f, areaOther: areaOtherOn ? f.areaOther.trim() : '', hasAttachment: attachments.length + pending.length > 0, trainingSetId: f.trainingSetId || null, areaIds, visitors: rows.map((v) => ({ fullName: v.fullName, position: v.position.trim(), idCardNo: v.idCardNo.trim() ? normalizeIdCard(v.idCardNo) : '', vehiclePlate: plateOf(v) })) };
+    const body = { ...f, areaOther: areaOtherOn ? f.areaOther.trim() : '', hasAttachment: attachments.length + pending.length > 0, trainingSetId: f.trainingSetId || null, areaIds, visitors: rows.map((v) => ({ fullName: v.fullName, position: v.position.trim(), idCardNo: v.idCardNo.trim() ? normalizeIdCard(v.idCardNo) : '', age: /^\d{1,3}$/.test((v.age ?? '').trim()) && Number(v.age) <= 120 ? Number(v.age) : null, idCardCopyId: v.copyId, vehiclePlate: plateOf(v) })) };
     const saved = existing
       ? await api<{ id: number }>(`/requests/${existing.id}`, { method: 'PUT', body })
       : await api<{ id: number }>('/requests', { body });
@@ -361,12 +408,20 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
             {visitors.map((v, i) => (
               <li key={i} className="relative rounded-xl border border-slate-200 bg-slate-50/60 p-3 sm:p-4">
                 <div className="grid gap-3 sm:grid-cols-[2rem_1fr_1fr] sm:items-start">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-sm font-semibold text-brand-700 ring-1 ring-slate-200 sm:row-span-2">{i + 1}</span>
-                  <Field label="ชื่อ - สกุล" required><input className="input" value={v.fullName} onChange={(e) => setVisitor(i, 'fullName', e.target.value)} /></Field>
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-sm font-semibold text-brand-700 ring-1 ring-slate-200 sm:row-span-3">{i + 1}</span>
+                  <div className="pr-8 sm:col-span-2">
+                    <IdCardCopyField copyId={v.copyId} filledNote={v.copyNote} onChange={(id, read) => setCopy(i, id, read)} />
+                  </div>
+                  <Field label="ชื่อ - สกุล" required><input className={cx('input', v.auto?.includes('fullName') && autoCls)} value={v.fullName} onChange={(e) => setVisitor(i, 'fullName', e.target.value)} /></Field>
                   <Field label="ตำแหน่ง" required><input className="input" value={v.position} onChange={(e) => setVisitor(i, 'position', e.target.value)} /></Field>
-                  <Field label="เลขบัตรประชาชน" required hint="13 หลัก — ชาวต่างชาติกรอกเลขพาสปอร์ต">
-                    <input className="input" inputMode="numeric" autoComplete="off" maxLength={20} value={v.idCardNo} placeholder="x-xxxx-xxxxx-xx-x" onChange={(e) => setVisitor(i, 'idCardNo', e.target.value)} />
-                  </Field>
+                  <div className="grid min-w-0 grid-cols-[1fr_5.5rem] gap-3">
+                    <Field label="เลขบัตรประชาชน / พาสปอร์ต" required hint="บัตรไทย 13 หลัก — ชาวต่างชาติใส่เลขพาสปอร์ต">
+                      <input className={cx('input', v.auto?.includes('idCardNo') && autoCls)} inputMode="numeric" autoComplete="off" maxLength={20} value={v.idCardNo} placeholder="x-xxxx-xxxxx-xx-x" onChange={(e) => setVisitor(i, 'idCardNo', e.target.value)} />
+                    </Field>
+                    <Field label="อายุ (ปี)" required>
+                      <input className={cx('input', v.auto?.includes('age') && autoCls)} inputMode="numeric" autoComplete="off" maxLength={3} value={v.age ?? ''} placeholder="เช่น 35" onChange={(e) => setVisitor(i, 'age', e.target.value.replace(/\D/g, ''))} />
+                    </Field>
+                  </div>
                   <Field label="นั่งรถคัน" required>
                     <select className="input" value={v.vehicle} onChange={(e) => setVisitor(i, 'vehicle', e.target.value)}>
                       <option value="">— เลือกรถ —</option>

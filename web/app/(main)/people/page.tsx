@@ -1,6 +1,6 @@
 'use client';
 
-import { Car, ChevronRight, Search } from 'lucide-react';
+import { Car, ChevronRight, FileSpreadsheet, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { StandingBadge, type Standing } from '@/components/people';
@@ -42,7 +42,17 @@ export default function PeoplePage() {
 
   return (
     <>
-      <PageHeader title="ค้นหาบุคคล" subtitle="ตรวจประวัติบุคคลภายนอก: เคยมากี่ครั้ง อบรมแล้วหรือยัง ใบรับรองหมดอายุหรือไม่ — ค้นจากชื่อหรือเลขบัตรประชาชน/พาสปอร์ต" />
+      <PageHeader
+        title="ค้นหาบุคคล"
+        subtitle="ตรวจประวัติบุคคลภายนอก: เคยมากี่ครั้ง อบรมแล้วหรือยัง ใบรับรองหมดอายุหรือไม่ — ค้นจากชื่อหรือเลขบัตรประชาชน/พาสปอร์ต"
+        actions={
+          // the server builds the file: everyone (or only the people matching the search), not just the 60 shown here
+          <a href={`/api/people/export${term ? `?q=${encodeURIComponent(term)}` : ''}`}
+            className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-green-700 shadow-sm hover:bg-green-50">
+            <FileSpreadsheet className="h-4 w-4" /> {term ? 'ดาวน์โหลด Excel (ผลค้นหา)' : 'ดาวน์โหลด Excel (ทุกคน)'}
+          </a>
+        }
+      />
       <Card>
         <div className="relative mb-4">
           <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />

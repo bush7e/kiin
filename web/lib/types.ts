@@ -66,6 +66,10 @@ export interface Visitor {
   qrToken?: string | null;
   /** เลขบัตรประชาชน / พาสปอร์ต (ผู้ที่ไม่เกี่ยวข้องเห็นแบบปิดบางส่วน) */
   idCardNo?: string | null;
+  /** อายุ (ปี) */
+  age?: number | null;
+  /** สำเนาบัตรประชาชน — GET /api/requests/id-card-copies/:id (null สำหรับผู้ที่ไม่มีสิทธิ์ดู) */
+  idCardCopyId?: number | null;
   /** จป. ยืนยันว่าเคยมาแล้ว งานประเภทเดิม (ไม่ต้องอบรมซ้ำ) */
   priorVisitChecked?: boolean;
   gateStatus: 'NOT_ARRIVED' | 'INSIDE' | 'LEFT';

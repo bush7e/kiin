@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, Camera, Car, CheckCircle2, Clock, DoorOpen, LogOut, QrCode, ScanLine, Search, ShieldCheck, UserCheck, Users, XCircle } from 'lucide-react';
+import { AlertTriangle, Camera, Car, CheckCircle2, ChevronRight, Clock, DoorOpen, LogOut, QrCode, ScanLine, Search, ShieldCheck, UserCheck, Users, XCircle } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -16,16 +16,25 @@ interface Row { visitor: Visitor; req: GateRequest }
 const thaiNow = (d: Date) =>
   new Intl.DateTimeFormat('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }).format(d);
 
-function Kpi({ icon, label, value, tone, onClick, alert }: { icon: ReactNode; label: string; value: number | string; tone: string; onClick?: () => void; alert?: boolean }) {
-  return (
-    <div onClick={onClick} className={cx('flex items-center gap-3 rounded-3xl p-4 shadow-sm ring-1', tone, onClick && 'cursor-pointer')}>
+/** A count box; when it has onClick it is a button that opens the matching list (active = that list is showing). */
+function Kpi({ icon, label, value, tone, onClick, alert, active, hint }: {
+  icon: ReactNode; label: string; value: number | string; tone: string; onClick?: () => void; alert?: boolean; active?: boolean; hint?: string;
+}) {
+  const body = (
+    <>
       <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/80 shadow-sm">{icon}</span>
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <div className={cx('truncate text-xs font-medium', alert ? 'text-orange-50' : 'text-slate-600')}>{label}</div>
         <div className={cx('text-3xl font-extrabold leading-tight', alert ? 'text-white' : 'text-navy-800')}>{value} <span className={cx('text-sm font-medium', alert ? 'text-orange-50' : 'text-slate-500')}>คน</span></div>
+        {hint && <div className={cx('truncate text-[11px]', alert ? 'text-orange-50' : 'text-slate-500')}>{hint}</div>}
       </div>
-    </div>
+      {onClick && <ChevronRight className={cx('h-5 w-5 shrink-0 transition group-hover:translate-x-0.5', alert ? 'text-white/80' : 'text-slate-400')} />}
+    </>
   );
+  const cls = cx('group flex items-center gap-3 rounded-3xl p-4 text-left shadow-sm ring-1 transition', tone, active && 'ring-2 ring-brand-500 shadow-md');
+  return onClick
+    ? <button type="button" onClick={onClick} aria-pressed={active} className={cx(cls, 'hover:-translate-y-0.5 hover:shadow-md')}>{body}</button>
+    : <div className={cls}>{body}</div>;
 }
 
 /** Home screen for security guards: today's arrivals, who is inside, QR scan and the latest gate records. */
@@ -46,6 +55,12 @@ export function GuardConsole() {
   const inside = useApi<InsideRow[]>('/gate/inside');
   const logs = useApi<LogRow[]>('/gate/logs');
   const [tab, setTab] = useState<Tab>('wait');
+  // tapping a count box switches the list and brings it into view (on a phone the list is below the fold)
+  const listRef = useRef<HTMLElement>(null);
+  const openList = (t: Tab) => {
+    setTab(t);
+    listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const [q, setQ] = useState('');
   const [plateQ, setPlateQ] = useState('');
   const [token, setToken] = useState('');
@@ -57,6 +72,9 @@ export function GuardConsole() {
   // Identifies this screen, so a scan made here is not echoed back to it.
   const clientId = useRef(Math.random().toString(36).slice(2));
   const feedSince = useRef<number | null>(null);
+  // the feed loop reads the gate through a ref, so switching gate takes effect without restarting it
+  const gateRef = useRef(gate);
+  gateRef.current = gate;
   useEffect(() => {
     if (!flash) return;
     const t = setTimeout(() => setFlash(null), 5000);
@@ -81,7 +99,7 @@ export function GuardConsole() {
     let stop = false;
     const tick = async () => {
       try {
-        const feed = await api<{ last: number; scans: { seq: number; token: string; client: string; by: string }[] }>(`/gate/scan-feed?since=${feedSince.current ?? 0}`);
+        const feed = await api<{ last: number; scans: { seq: number; token: string; client: string; by: string }[] }>(`/gate/scan-feed?since=${feedSince.current ?? 0}${gateRef.current ? `&gate=${gateRef.current}` : ''}`);
         if (stop) return;
         const first = feedSince.current === null;
         feedSince.current = feed.last;
@@ -123,7 +141,7 @@ export function GuardConsole() {
     setScanOpen(false);
     setMessage(null);
     try {
-      const res = await api<{ visitorId: number | null; group: boolean; request: GateRequest }>(`/gate/qr/${encodeURIComponent(t)}?client=${clientId.current}`);
+      const res = await api<{ visitorId: number | null; group: boolean; request: GateRequest }>(`/gate/qr/${encodeURIComponent(t)}?client=${clientId.current}${gate ? `&gate=${gate}` : ''}`);
       setSelected({ request: res.request, highlight: res.visitorId ?? undefined, group: res.group, scanned: true });
       setToken('');
     } catch (e) {
@@ -204,11 +222,12 @@ export function GuardConsole() {
 
       {/* KPIs */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Kpi tone="bg-green-50 ring-green-200" icon={<UserCheck className="h-6 w-6 text-green-600" />} label="รอเข้าพื้นที่" value={notArrived} />
-        <Kpi tone="bg-blue-50 ring-blue-200" icon={<Users className="h-6 w-6 text-blue-600" />} label="อยู่ในพื้นที่" value={insideAll.length} />
-        <Kpi tone="bg-red-50 ring-red-200" icon={<DoorOpen className="h-6 w-6 text-red-500" />} label="ออกจากพื้นที่วันนี้" value={leftToday} />
-        <Kpi tone="bg-slate-50 ring-slate-200" icon={<Users className="h-6 w-6 text-slate-600" />} label="ทั้งหมดวันนี้" value={total} />
-        <Kpi alert={overdueCount > 0} tone={overdueCount ? 'bg-orange-500 ring-orange-600 col-span-2 lg:col-span-1' : 'bg-white ring-slate-200 col-span-2 lg:col-span-1'} icon={<Clock className={cx('h-6 w-6', overdueCount ? 'text-orange-600' : 'text-slate-400')} />} label="อยู่เกินเวลา" value={overdueCount} onClick={overdueCount ? () => setTab('inside') : undefined} />
+        {/* colours follow the app's meaning: amber = waiting, blue = inside, green = done/left, orange = needs attention */}
+        <Kpi tone="bg-amber-50 ring-amber-200" icon={<UserCheck className="h-6 w-6 text-amber-600" />} label="รอเข้าพื้นที่" value={notArrived} onClick={() => openList('wait')} active={tab === 'wait'} />
+        <Kpi tone="bg-blue-50 ring-blue-200" icon={<Users className="h-6 w-6 text-blue-600" />} label="อยู่ในพื้นที่" value={insideAll.length} onClick={() => openList('inside')} active={tab === 'inside'} />
+        <Kpi tone="bg-green-50 ring-green-200" icon={<DoorOpen className="h-6 w-6 text-green-600" />} label="ออกจากพื้นที่วันนี้" value={leftToday} onClick={() => openList('left')} active={tab === 'left'} />
+        <Kpi tone="bg-slate-50 ring-slate-200" icon={<Users className="h-6 w-6 text-slate-600" />} label="รวมทั้งหมด" value={total} hint="รอเข้า + อยู่ใน + ออกแล้ว" />
+        <Kpi alert={overdueCount > 0} tone={overdueCount ? 'bg-orange-500 ring-orange-600 col-span-2 lg:col-span-1' : 'bg-white ring-slate-200 col-span-2 lg:col-span-1'} icon={<Clock className={cx('h-6 w-6', overdueCount ? 'text-orange-600' : 'text-slate-400')} />} label="อยู่เกินเวลา" value={overdueCount} onClick={overdueCount ? () => openList('inside') : undefined} />
       </div>
 
       {message && <Alert>{message}</Alert>}
@@ -216,7 +235,7 @@ export function GuardConsole() {
 
       <div className="grid gap-4 sm:gap-5 xl:grid-cols-[1fr_340px]">
         {/* main table */}
-        <section className="min-w-0 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
+        <section ref={listRef} className="min-w-0 scroll-mt-20 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
           <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-3 sm:p-4">
             <div className="flex gap-1 rounded-xl bg-slate-100 p-1 text-sm">
               {tabs.map((t) => (

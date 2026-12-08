@@ -32,3 +32,16 @@ export function originalName(file: Express.Multer.File) {
 export function storedPath(fileName: string) {
   return path.join(UPLOAD_DIR, path.basename(fileName));
 }
+
+/** สำเนาบัตรประชาชน: images only (they are read by OCR), 10 MB. */
+export const idCardCopyOptions = {
+  storage: diskStorage({
+    destination: UPLOAD_DIR,
+    filename: (_req, file, cb) => cb(null, 'idcard-' + randomUUID() + (path.extname(file.originalname).toLowerCase() || '.jpg')),
+  }),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req: unknown, file: Express.Multer.File, cb: (e: Error | null, ok: boolean) => void) => {
+    if (/^image\/(jpeg|png|webp)$/.test(file.mimetype)) cb(null, true);
+    else cb(new BadRequestException('แนบสำเนาบัตรเป็นรูปภาพ (JPG, PNG) — ถ่ายรูปหรือสแกนเป็นรูปได้'), false);
+  },
+};

@@ -16,7 +16,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
-import { uploadOptions } from '../common/files';
+import { idCardCopyOptions, uploadOptions } from '../common/files';
 import { ApproveDto, AssessDto, AttachmentMetaDto, CancelDto, HrReviewDto, ListQuery, RequestDto, SubmitDto } from './dto';
 import { buildFormPdf, FormData } from './form-pdf';
 import { RequestsService } from './requests.service';
@@ -32,6 +32,22 @@ export class RequestsController {
   @Get()
   list(@CurrentUser() user: AuthUser, @Query() q: ListQuery) {
     return this.requests.list(user, q);
+  }
+
+  /** สำเนาบัตรประชาชนของผู้เข้าพื้นที่: เก็บไฟล์ แล้วอ่านเลขบัตร/ชื่อ/วันเกิดให้ฟอร์มเติมเอง (ผู้กรอกตรวจแก้ได้). */
+  @Post('id-card-copies')
+  @Roles('REQUESTER')
+  @UseInterceptors(FileInterceptor('file', idCardCopyOptions))
+  uploadIdCardCopy(@CurrentUser() user: AuthUser, @UploadedFile() file: Express.Multer.File) {
+    return this.requests.uploadIdCardCopy(user, file);
+  }
+
+  @Get('id-card-copies/:copyId')
+  async idCardCopy(@CurrentUser() user: AuthUser, @Param('copyId', ParseIntPipe) copyId: number, @Res() res: Response) {
+    const f = await this.requests.idCardCopyFile(user, copyId);
+    res.setHeader('Content-Type', f.mimeType);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.sendFile(f.absolutePath);
   }
 
   /** FM-51110-60 filled in on the customer's own PDF form. */

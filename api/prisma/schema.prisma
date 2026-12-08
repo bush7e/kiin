@@ -154,6 +154,7 @@ model User {
   notifications     Notification[]
   approvalRules     ApprovalRule[]
   attachments       RequestAttachment[]
+  idCardCopies      IdCardCopy[]        @relation("IdCardCopyUploader")
   news              News[]
   trainingViews     TrainingView[]
   trainingAttempts  TrainingAttempt[]
@@ -321,6 +322,11 @@ model RequestVisitor {
   qrToken             String?     @unique
   /// เลขบัตรประชาชน (หรือเลขพาสปอร์ตของชาวต่างชาติ) — ผู้พาเข้ากรอก, รปภ. ตรวจ/เติมที่ป้อม; เป็นข้อมูลส่วนบุคคล
   idCardNo            String?
+  /// อายุ (ปี) — อ่านจากวันเกิดบนสำเนาบัตร หรือผู้พาเข้ากรอกเอง
+  age                 Int?
+  /// สำเนาบัตรประชาชน/พาสปอร์ต (ข้อมูลส่วนบุคคล) — แถวผู้เข้าพื้นที่ถูกสร้างใหม่ทุกครั้งที่แก้คำขอ ไฟล์จึงแยกเป็นตารางของตัวเอง
+  idCardCopyId        Int?
+  idCardCopy          IdCardCopy? @relation(fields: [idCardCopyId], references: [id])
   /// จป. ยืนยันตอนประเมินว่าคนนี้เคยมาแล้วและทำงานประเภทเดิม (ไม่ต้องอบรมซ้ำ)
   priorVisitChecked   Boolean     @default(false)
   gateStatus          GateStatus  @default(NOT_ARRIVED)
@@ -336,6 +342,20 @@ model RequestVisitor {
   @@index([fullName])
   @@index([gateStatus])
   @@map("request_visitors")
+}
+
+/// สำเนาบัตรประชาชนที่ผู้พาเข้าอัปโหลดในฟอร์ม (ไฟล์อยู่ใน uploads/) — ผูกกับผู้เข้าพื้นที่ผ่าน RequestVisitor.idCardCopyId
+model IdCardCopy {
+  id         Int              @id @default(autoincrement())
+  filePath   String
+  mimeType   String
+  fileSize   Int
+  uploadedBy Int
+  uploader   User             @relation("IdCardCopyUploader", fields: [uploadedBy], references: [id])
+  uploadedAt DateTime         @default(now())
+  visitors   RequestVisitor[]
+
+  @@map("id_card_copies")
 }
 
 model RequestArea {

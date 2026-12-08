@@ -111,7 +111,7 @@ const gateRequestInclude = {
   approver: { select: { fullName: true, position: true } },
   approvalDepartment: { select: { name: true } },
   areas: { include: { area: { select: { name: true } } } },
-  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, vehiclePlate: true, gateStatus: true, inFactory: true, idCardNo: true, gateIssues: { where: { releasedAt: null }, ...openIssueSelect } } },
+  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, vehiclePlate: true, gateStatus: true, inFactory: true, idCardNo: true, age: true, idCardCopyId: true, gateIssues: { where: { releasedAt: null }, ...openIssueSelect } } },
   assessments: {
     where: { isCurrent: true },
     select: { riskLevel: true, result: true, conditions: true, assessedAt: true, assessor: { select: { fullName: true } }, measures: { select: { measure: { select: { name: true } } } } },
@@ -219,15 +219,16 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
   /** Recent QR scans, so a guard's PC can show what the phone just scanned. Kept in memory: it only needs to live a minute. */
   // Starts from the clock so numbers keep increasing across API restarts (open pages remember the last one they saw).
   private scanSeq = Date.now();
-  private scans: { seq: number; at: number; token: string; client: string; by: string }[] = [];
+  private scans: { seq: number; at: number; token: string; client: string; by: string; gate: GateKind | null }[] = [];
 
-  scanFeed(since: number) {
+  /** A screen set to a gate sees only scans made at that same gate (ป้อม 1 never pops up ป้อม 2's scans); a screen with no gate sees all. */
+  scanFeed(since: number, gate?: GateKind) {
     const cutoff = Date.now() - 60_000;
     this.scans = this.scans.filter((x) => x.at >= cutoff);
-    return { last: this.scanSeq, scans: this.scans.filter((x) => x.seq > since) };
+    return { last: this.scanSeq, scans: this.scans.filter((x) => x.seq > since && (!gate || x.gate === gate)) };
   }
 
-  async lookupQr(token: string, scanned?: { client: string; by: string }) {
+  async lookupQr(token: string, scanned?: { client: string; by: string; gate: GateKind | null }) {
     const res = await this.findQr(token);
     if (scanned) this.scans.push({ seq: ++this.scanSeq, at: Date.now(), token: token.trim(), ...scanned });
     return res;
@@ -664,19 +665,21 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
+const asGate = (g?: string): GateKind | null => (g === 'ENTRANCE' || g === 'FACTORY' ? g : null);
+
 @Controller('gate')
 @Roles('SECURITY', 'HR')
 export class GateController {
   constructor(private readonly gate: GateService) {}
 
   @Get('qr/:token')
-  lookup(@CurrentUser() user: AuthUser, @Param('token') token: string, @Query('client') client?: string) {
-    return this.gate.lookupQr(token, client ? { client, by: user.fullName } : undefined);
+  lookup(@CurrentUser() user: AuthUser, @Param('token') token: string, @Query('client') client?: string, @Query('gate') gate?: string) {
+    return this.gate.lookupQr(token, client ? { client, by: user.fullName, gate: asGate(gate) } : undefined);
   }
 
   @Get('scan-feed')
-  scanFeed(@Query('since') since?: string) {
-    return this.gate.scanFeed(Number(since) || 0);
+  scanFeed(@Query('since') since?: string, @Query('gate') gate?: string) {
+    return this.gate.scanFeed(Number(since) || 0, asGate(gate) ?? undefined);
   }
 
   @Get('today')
