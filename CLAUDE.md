@@ -33,8 +33,8 @@ Note: `brand-200/300/400` exist only in `sky-bright`; in the navy theme classes 
 
 PowerShell blocks `npm.ps1` on this machine — use `npm.cmd` or a Command Prompt / Git Bash terminal.
 Three terminals: `npm.cmd run db` → wait for "PostgreSQL ready" → `npm.cmd run api` → `npm.cmd run web`.
-Open http://localhost:3000 (LAN: http://<this PC's Wi-Fi IP>:3000 — it is DHCP, was 192.168.230.106 on 2 ธ.ค. 2569, 192.168.230.135 on 7 ธ.ค. 2569, 192.168.0.121 later on 7 ธ.ค. 2569, 10.69.16.108 on 8 ธ.ค. 2569 — new network, back to 192.168.230.135 on 9 ธ.ค. 2569).
-The IP must be listed in `allowedDevOrigins` (`web/next.config.ts`, restart `web` after editing) or pages opened by IP keep running stale JS.
+Open http://localhost:3000 (LAN: http://<this PC's Wi-Fi IP>:3000 — it is DHCP, was 192.168.230.106 on 2 ธ.ค. 2569, 192.168.230.135 on 7 ธ.ค. 2569, 192.168.0.121 later on 7 ธ.ค. 2569, 10.69.16.108 on 8 ธ.ค. 2569 — new network, back to 192.168.230.135 on 9 ธ.ค. 2569, 192.168.0.124 later on 9 ธ.ค. 2569).
+The IP must be listed in `allowedDevOrigins` (127.0.0.1 is listed too, for testing in the in-app browser) (`web/next.config.ts`, restart `web` after editing) or pages opened by IP keep running stale JS.
 Phone camera scanning needs HTTPS: `node scripts/https-proxy.mjs` in `web/` → https://<IP>:3443 (or preview_start "https"; self-signed cert in `web/.certs`, regenerated 8 ธ.ค. 2569 for 10.69.16.108, 192.168.230.135, .230.106, 192.168.0.121, .0.124, valid to 2029 — regenerate with openssl when the IP changes, or the phone shows a name mismatch).
 
 Checks: `cd web && npx tsc --noEmit`, `cd api && npx tsc --noEmit -p .`. There is no automated test suite;
@@ -103,7 +103,7 @@ News (`/news`, home card, settings tab with delete): titles open a dialog with t
 
 Done and committed: full workflow, risk assessment page (mockup-style), editable risk criteria, QR passes,
 gate page, reports + CSV export, printable FM form, notifications, attachments dropzone, HR login.
-Request data was cleared at the customer's request (numbering restarts at `<ปีพ.ศ.>/0001`).
+Request data was cleared at the customer's request (numbering restarts at `<ปีพ.ศ.>/0001`). **Demo data wiped again 9 ธ.ค. 2569 (user request):** all requests, visitors, gate logs/issues, notifications, training sittings, ID card copies, person records and audit logs; users, roles, ฝ่าย heads, master data, settings, training sets/quizzes and documents kept; upload files kept only for documents + quiz pictures. Backup (JSON of every table + uploads) in `handover/backup-before-demo-wipe-20261209/` (gitignored, contains personal test data — do not hand over).
 
 Verified: HR connection, HR search, wrong-password rejection, and **a successful login with a real employee account**
 (tested by the user with their own credentials, 5 ธ.ค. 2569). Never read anyone's `Pws` to log in.
@@ -203,7 +203,7 @@ HR has no separate "release" button — HR/the host go to the gate and the guard
 (`PUT /gate/issues/:id/hr`: `hrResult` NO_PROBLEM / RECOVERED / POLICE / OTHER — note required except NO_PROBLEM; `hrNote/hrAt/hrById`; audit entity `gate_issue`).
 Recording a result does NOT release the person. The request detail shows a red card of all issues (with HR's result);
 the photo (`GET /gate/issues/:id/photo`) is for HR/SECURITY/ADMIN only. Gate detail warns "มาครั้งก่อนเคยตรวจขาออกไม่ผ่าน N ครั้ง" by ID number (`pastIssues`).
-Test data: one open issue on simulated visitor นายอำนาจ ศรีสุข (2569/0041) and one released on 2569/0042.
+(The test issues on 2569/0041–0042 were removed with the demo-data wipe of 9 ธ.ค. 2569.)
 
 **อยู่เกินเวลา (overstay, user's request 7 ธ.ค. 2569)** — logic in `api/src/gate/overtime.ts`. Deadline of a stay = `timeTo` on the day of the
 last ป้อม 1 entry, capped at `visitDateTo` (multi-day visits have a daily window). Entering outside the time is still only a warning (not blocked).
@@ -212,6 +212,16 @@ with an orange `OverdueTag`. `GateService.notifyOverdue` runs every 5 min: ≥15
 (type `OVERDUE`, one notification per request, once per stay via `RequestVisitor.overdueNotifiedAt/overdueHrNotifiedAt`, cleared on each ป้อม 1 entry).
 Exit is always allowed; a late exit at ป้อม 1 stores `GateLog.overtimeMin` and the note "ออกเกินเวลา …". Request detail returns `overtime`
 (still inside + late exits) shown as an orange card. Thresholds are constants `OVERDUE_HOST_MIN` / `OVERDUE_HR_MIN`.
+
+**พื้นที่ป้อม (geofence, user's request 9 ธ.ค. 2569)** — logic `api/src/gate/geofence.ts`, web `lib/geo.ts`, `components/gate-geo.tsx` (guard banner),
+`components/geofence-admin.tsx` + `gate-map.tsx` (Leaflet + OpenStreetMap tiles; tab "ป้อม รปภ. (พื้นที่ป้อม)" in /admin, **ADMIN only**, `GET/PUT /admin/geofence`).
+Each gate = centre + radius (20–2000 m), stored as JSON in `system_settings` key `gate.geofence` with an on/off switch (can't switch on until both gates are pinned; changes audited, entity `setting`).
+Pins are set by "ใช้ตำแหน่งที่ฉันยืนอยู่ตอนนี้" (best of 10 s GPS), clicking/dragging on the map (edge handle = radius) or pasting Google Maps coordinates.
+**While on:** any guard may work either gate (shift swaps) — the gate of every in/out/group/issue action is decided **on the server** from the phone's
+lat/lng/accuracy sent with it (`GeoDto`), nearest circle containing it; no position / outside every circle / accuracy > 150 m → refused. `User.gate` and the
+on-screen gate picker are ignored (used again when off). ADMIN is not checked. `GateLog.geoChecked/geoLat/geoLng/geoAccuracyM/geoDistanceM`; the request
+detail now has a "บันทึกเข้า-ออกที่ป้อม" card (gate, guard, distance). GPS needs HTTPS and a phone; a desktop PC in a booth can't be located (not handled — user said phones).
+GPS can be faked — deters use from elsewhere, not a determined cheat. Tested 9 ธ.ค. 2569 with simulated positions (API + UI); **currently OFF with no pins** — admin pins the real gates on site, then switches on.
 
 Pass colour by zone (customer, 2 ธ.ค. 2569): โซนนอก (`factoryAccess = false`) = **บัตรเขียว**, โซนใน (`true`) = **บัตรเหลือง**. Colours, names and
 wording live only in `web/components/zone-card.tsx` (`zoneCard`, `ZoneCardChip`, `ZoneCardInfo`, `ZoneCardBanner`), used by the QR pass
@@ -302,4 +312,4 @@ Plan and the customer's 5 Google Forms: see memory `safety-training-plan.md`. On
   (key = stop and walk to the nearest assembly point) — จป. must confirm it with the other keys. All 5 forms were re-compared item by item
   (5 ธ.ค. 2569): every question, choice and clip is in; the 41 contractor rules are all there (wording lightly tidied, same meaning).
   The VISITOR set is switched on (it was off in the seed). พัสดุ clip: youtube uAQsn181oDo.
-- Test requests 2569/0015 (draft) and 2569/0016 were created by the submit-gate API test — delete before go-live, with the mockups in `web/public/mockups/` (training.html and the 3 home-page samples home.html, home-classic.html, home-news.html).
+- Delete before go-live: the mockups in `web/public/mockups/` (training.html and the 3 home-page samples home.html, home-classic.html, home-news.html).

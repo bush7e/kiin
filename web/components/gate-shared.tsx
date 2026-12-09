@@ -7,6 +7,7 @@ import { Button, cx, Modal, RiskBadge } from '@/components/ui';
 import { TrainingGateInfo } from '@/components/training';
 import { zoneCard } from '@/components/zone-card';
 import { api } from '@/lib/api';
+import { geoBody } from '@/lib/geo';
 import { fmtVisitDate, RESULT_LABEL } from '@/lib/format';
 import { fmtIdCard, normalizeIdCard, validIdCard } from '@/lib/idcard';
 import { IdCardCopyLink } from './idcard-copy';
@@ -64,6 +65,8 @@ export interface LogRow {
   loggedAt: string;
   method: 'QR' | 'MANUAL';
   gateName: string | null;
+  geoChecked?: boolean;
+  geoDistanceM?: number | null;
   visitor: { fullName: string; vehiclePlate: string | null };
   request: { requestNo: string; applicantOrg: string };
   guard: { fullName: string };
@@ -98,7 +101,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
     setGroupBusy(direction);
     setGroupErrors([]);
     try {
-      const res = await api<{ done: number; failed: { name: string; reason: string }[] }>(`/gate/requests/${r.id}/${direction}`, { body: { method: 'QR', gate: gate ?? undefined, visitorIds: ids } });
+      const res = await api<{ done: number; failed: { name: string; reason: string }[] }>(`/gate/requests/${r.id}/${direction}`, { body: { method: 'QR', gate: gate ?? undefined, visitorIds: ids, ...geoBody() } });
       setGroupErrors(res.failed);
       onDone(res.done ? `${direction === 'in' ? 'บันทึกเข้า' : 'บันทึกออก'}เรียบร้อย ${res.done} คน` : undefined);
     } catch (e) {
@@ -411,7 +414,7 @@ export function GateButton({ visitorId, direction, gate, method, plate, who, hol
         }
         setBusy(true);
         try {
-          await api(`/gate/visitors/${visitorId}/${direction}`, { body: { method, gate: gate ?? undefined, vehiclePlateChecked } });
+          await api(`/gate/visitors/${visitorId}/${direction}`, { body: { method, gate: gate ?? undefined, vehiclePlateChecked, ...geoBody() } });
           const time = new Intl.DateTimeFormat('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }).format(new Date());
           const verb = gate === 'FACTORY' ? (direction === 'in' ? 'บันทึกเข้าโซนโรงงาน' : 'บันทึกออกจากโซนโรงงาน') : direction === 'in' ? 'บันทึกเข้า' : 'บันทึกออก';
           onDone(`${verb}เรียบร้อย${who ? ' · ' + who : ''} · ${time} น.`);
@@ -478,11 +481,11 @@ export function ExitCheckDialog({ people, gate, method, requestId, onClose, onDo
     setBusy(true); setError('');
     try {
       if (requestId) {
-        const res = await api<{ done: number; failed: { name: string; reason: string }[] }>(`/gate/requests/${requestId}/out`, { body: { method, gate, exitCheck: 'PASS', visitorIds: people.map((p) => p.id) } });
+        const res = await api<{ done: number; failed: { name: string; reason: string }[] }>(`/gate/requests/${requestId}/out`, { body: { method, gate, exitCheck: 'PASS', visitorIds: people.map((p) => p.id), ...geoBody() } });
         if (res.failed.length) { setError(res.failed.map((f) => `${f.name}: ${f.reason}`).join('\n')); if (!res.done) return; }
         onDone(`ตรวจแล้ว ปกติ · บันทึก${zone}เรียบร้อย ${res.done} คน · ${timeOf(new Date())} น.`);
       } else {
-        await api(`/gate/visitors/${people[0].id}/out`, { body: { method, gate, exitCheck: 'PASS' } });
+        await api(`/gate/visitors/${people[0].id}/out`, { body: { method, gate, exitCheck: 'PASS', ...geoBody() } });
         onDone(`ตรวจแล้ว ปกติ · บันทึก${zone}เรียบร้อย · ${who} · ${timeOf(new Date())} น.`);
       }
     } catch (e) {
@@ -502,6 +505,7 @@ export function ExitCheckDialog({ people, gate, method, requestId, onClose, onDo
         fd.append('reason', reason);
         if (note.trim()) fd.append('note', note.trim());
         fd.append('gate', gate);
+        for (const [k, val] of Object.entries(geoBody())) fd.append(k, String(val));
         if (photo) fd.append('photo', photo);
         await api(`/gate/visitors/${p.id}/issue`, { body: fd });
       }

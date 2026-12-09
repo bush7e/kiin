@@ -33,13 +33,14 @@ import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { dateOnly, parseDateOnly, timeBkk, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
 import { WorkflowService } from '../requests/workflow.service';
+import { GeoDto, GateLocation, loadGeofence, MAX_ACCURACY_M, resolveGate } from './geofence';
 import { entranceInLog, fmtOver, OVERDUE_HOST_MIN, OVERDUE_HR_MIN, overMinutes, stayDeadline } from './overtime';
 
 class IdCardDto {
   @IsString() @MaxLength(30) idCardNo: string;
 }
 
-class GroupActionDto {
+class GroupActionDto extends GeoDto {
   @IsIn(['QR', 'MANUAL']) method: 'QR' | 'MANUAL';
   @IsOptional() @IsIn(['ENTRANCE', 'FACTORY']) gate?: GateKind;
   @IsArray() @ArrayMinSize(1) @IsInt({ each: true }) visitorIds: number[];
@@ -48,7 +49,7 @@ class GroupActionDto {
 }
 
 /** รปภ. found a problem on the way out — the person is held and HR is told. */
-class IssueDto {
+class IssueDto extends GeoDto {
   @IsString() @MinLength(1) @MaxLength(200) reason: string;
   @IsOptional() @IsString() @MaxLength(1000) note?: string;
   @IsOptional() @IsIn(['ENTRANCE', 'FACTORY']) gate?: GateKind;
@@ -74,7 +75,7 @@ const issuePhotoOptions = {
   },
 };
 
-class GateActionDto {
+class GateActionDto extends GeoDto {
   @IsIn(['QR', 'MANUAL']) method: 'QR' | 'MANUAL';
   /** ป้อมที่บันทึก — ใช้เมื่อ รปภ. ยังไม่ถูกกำหนดป้อมประจำ; ถ้ามีป้อมประจำ ระบบใช้ป้อมนั้นเสมอ */
   @IsOptional() @IsIn(['ENTRANCE', 'FACTORY']) gate?: GateKind;
@@ -354,17 +355,21 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** The guard's own gate if the admin assigned one, otherwise the one chosen on screen. */
-  private async gateFor(user: AuthUser, dto: GateActionDto): Promise<GateKind> {
-    const me = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { gate: true } });
-    const gate = me.gate ?? dto.gate;
-    if (!gate) throw new BadRequestException('กรุณาเลือกป้อมที่ประจำอยู่ก่อนบันทึก');
-    return gate;
+  /** Which gate this action is recorded at — from the phone's position when พื้นที่ป้อม is on (see geofence.ts). */
+  private gateFor(user: AuthUser, dto: GeoDto & { gate?: GateKind }): Promise<GateLocation> {
+    return resolveGate(this.prisma, user, dto.gate, dto);
   }
 
-  async checkIn(user: AuthUser, visitorId: number, dto: GateActionDto) {
+  /** What the gate page needs: the switch, both pins, and whether this user is checked. */
+  async geofence(user: AuthUser) {
+    const fence = await loadGeofence(this.prisma);
+    return { ...fence, checked: fence.enabled && !user.roles.includes('ADMIN'), maxAccuracy: MAX_ACCURACY_M };
+  }
+
+  async checkIn(user: AuthUser, visitorId: number, dto: GateActionDto, preset?: GateLocation) {
     const visitor = await this.visitorWithRequest(visitorId);
-    const gate = await this.gateFor(user, dto);
+    const loc = preset ?? (await this.gateFor(user, dto));
+    const gate = loc.gate;
     const reason = this.denyReason(visitor.request);
     if (reason) throw new BadRequestException(reason);
 
@@ -379,7 +384,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
         if (cur.gateStatus !== 'INSIDE') throw new BadRequestException('ต้องผ่านป้อม 1 (โซนออฟฟิศ) และบันทึกเข้าก่อน จึงจะเข้าโซนโรงงานได้');
         if (cur.inFactory) throw new BadRequestException('บุคคลนี้บันทึกเข้าโซนโรงงานแล้ว');
         await tx.requestVisitor.update({ where: { id: visitorId }, data: { inFactory: true } });
-        await tx.gateLog.create({ data: this.log(user, visitor, 'IN', dto, gate) });
+        await tx.gateLog.create({ data: this.log(user, visitor, 'IN', dto, loc) });
       });
       return;
     }
@@ -395,7 +400,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       if (reasonNow) throw new BadRequestException(reasonNow);
       first = cur.request.status === 'APPROVED';
       await tx.requestVisitor.update({ where: { id: visitorId }, data: { gateStatus: 'INSIDE', overdueNotifiedAt: null, overdueHrNotifiedAt: null } });
-      await tx.gateLog.create({ data: this.log(user, visitor, 'IN', dto, gate) });
+      await tx.gateLog.create({ data: this.log(user, visitor, 'IN', dto, loc) });
       if (first) {
         await this.workflow.transition(tx, cur.request, {
           to: 'IN_PROGRESS',
@@ -427,11 +432,13 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     const visitors = await this.prisma.requestVisitor.findMany({ where: { requestId, id: { in: dto.visitorIds } }, orderBy: { seq: 'asc' } });
     const done: number[] = [];
     const failed: { id: number; name: string; reason: string }[] = [];
+    // Position checked once for the whole group (outside every gate → nothing is recorded).
+    const loc = await this.gateFor(user, dto);
     for (const v of visitors) {
       try {
         const body = { method: dto.method, gate: dto.gate, exitCheck: dto.exitCheck } as GateActionDto;
-        if (direction === 'in') await this.checkIn(user, v.id, body);
-        else await this.checkOut(user, v.id, body);
+        if (direction === 'in') await this.checkIn(user, v.id, body, loc);
+        else await this.checkOut(user, v.id, body, loc);
         done.push(v.id);
       } catch (e) {
         failed.push({ id: v.id, name: v.fullName, reason: (e as Error).message });
@@ -440,9 +447,10 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     return { done: done.length, failed };
   }
 
-  async checkOut(user: AuthUser, visitorId: number, dto: GateActionDto) {
+  async checkOut(user: AuthUser, visitorId: number, dto: GateActionDto, preset?: GateLocation) {
     const visitor = await this.visitorWithRequest(visitorId);
-    const gate = await this.gateFor(user, dto);
+    const loc = preset ?? (await this.gateFor(user, dto));
+    const gate = loc.gate;
     if (visitor.gateStatus !== 'INSIDE') throw new BadRequestException('บุคคลนี้ยังไม่ได้บันทึกเข้าพื้นที่');
     if (gate === 'FACTORY') {
       // Leaving the factory zone only — no car/bag check here (customer, 7 ธ.ค. 2569): everyone is checked once, at ป้อม 1.
@@ -452,7 +460,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
         if (cur.gateStatus !== 'INSIDE') throw new BadRequestException('บุคคลนี้ยังไม่ได้บันทึกเข้าพื้นที่');
         if (!cur.inFactory) throw new BadRequestException('บุคคลนี้ไม่ได้อยู่ในโซนโรงงาน');
         await tx.requestVisitor.update({ where: { id: visitorId }, data: { inFactory: false } });
-        await tx.gateLog.create({ data: this.log(user, visitor, 'OUT', { ...dto, exitCheck: undefined }, gate) });
+        await tx.gateLog.create({ data: this.log(user, visitor, 'OUT', { ...dto, exitCheck: undefined }, loc) });
       });
       return;
     }
@@ -470,7 +478,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       const entered = await tx.gateLog.findFirst({ where: { visitorId, ...entranceInLog.where }, orderBy: { loggedAt: 'desc' }, select: { loggedAt: true } });
       const overtimeMin = overMinutes(stayDeadline(entered?.loggedAt, cur.request.visitDateTo, cur.request.timeTo)) || null;
       const note = [dto.note, overtimeMin && `ออกเกินเวลา ${fmtOver(overtimeMin)}`, forgotFactoryExit && 'ออกที่ป้อม 1 โดยไม่ได้บันทึกออกจากโซนโรงงานที่ป้อม 2', released && RELEASED_NOTE].filter(Boolean).join(' · ');
-      await tx.gateLog.create({ data: { ...this.log(user, visitor, 'OUT', { ...dto, note: note || undefined }, gate), overtimeMin } });
+      await tx.gateLog.create({ data: { ...this.log(user, visitor, 'OUT', { ...dto, note: note || undefined }, loc), overtimeMin } });
       const remaining = await tx.requestVisitor.count({
         where: { requestId: visitor.requestId, gateStatus: { not: 'LEFT' } },
       });
@@ -502,7 +510,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
    */
   async reportIssue(user: AuthUser, visitorId: number, dto: IssueDto, file?: Express.Multer.File) {
     const visitor = await this.visitorWithRequest(visitorId);
-    const gate = await this.gateFor(user, { gate: dto.gate } as GateActionDto);
+    const { gate } = await this.gateFor(user, dto);
     if (visitor.gateStatus !== 'INSIDE') throw new BadRequestException('บุคคลนี้ไม่ได้อยู่ในพื้นที่');
     const issue = await this.prisma.gateIssue.create({
       data: {
@@ -601,8 +609,10 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     return v;
   }
 
-  private log(user: AuthUser, v: { id: number; requestId: number }, direction: 'IN' | 'OUT', dto: GateActionDto, gate: GateKind) {
+  private log(user: AuthUser, v: { id: number; requestId: number }, direction: 'IN' | 'OUT', dto: GateActionDto, loc: GateLocation) {
+    const { gate, ...geo } = loc;
     return {
+      ...geo,
       requestId: v.requestId,
       visitorId: v.id,
       direction,
@@ -675,6 +685,11 @@ export class GateController {
   @Get('qr/:token')
   lookup(@CurrentUser() user: AuthUser, @Param('token') token: string, @Query('client') client?: string, @Query('gate') gate?: string) {
     return this.gate.lookupQr(token, client ? { client, by: user.fullName, gate: asGate(gate) } : undefined);
+  }
+
+  @Get('geofence')
+  geofence(@CurrentUser() user: AuthUser) {
+    return this.gate.geofence(user);
   }
 
   @Get('scan-feed')

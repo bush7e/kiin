@@ -119,6 +119,11 @@ export interface Person {
 export interface RequestDetail extends RequestSummary {
   /** อยู่เกินเวลา: still inside past the allowed time (inside) or left late at ป้อม 1 (at = exit time) */
   overtime?: { fullName: string; minutes: number; at: string | null; inside: boolean }[];
+  gateLogs?: {
+    id: number; direction: 'IN' | 'OUT'; loggedAt: string; gate: 'ENTRANCE' | 'FACTORY' | null; gateName: string | null; method: 'QR' | 'MANUAL';
+    note: string | null; exitChecked: boolean; geoChecked: boolean; geoDistanceM: number | null; geoAccuracyM: number | null;
+    visitor: { fullName: string }; guard: { fullName: string };
+  }[];
   /** ผลตรวจขาออกที่ รปภ. พบปัญหา (releasedAt = ปล่อยออกแล้ว) */
   gateIssues?: { id: number; reason: string; note: string | null; gate: 'ENTRANCE' | 'FACTORY'; photo: string | null; createdAt: string; releasedAt: string | null; hrResult?: string | null; hrNote?: string | null; hrAt?: string | null; hrBy?: { fullName: string } | null; visitor: { fullName: string; vehiclePlate: string | null }; guard: { fullName: string } }[];
   requesterId: number;

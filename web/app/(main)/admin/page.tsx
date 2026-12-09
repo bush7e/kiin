@@ -5,6 +5,7 @@ import {
   Network, Plus, Search, Settings, Shield, Tag, Trash2, UserPlus, Users, X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { GeofenceTab } from '@/components/geofence-admin';
 import { Alert, Button, Card, cx, Empty, Field, Modal, PageHeader, Spinner, Table } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -16,6 +17,7 @@ import type { Division, RiskLevel, RoleCode } from '@/lib/types';
 const TABS = [
   { key: 'users', label: 'ผู้ใช้งานและสิทธิ์', icon: Users, group: 'ผู้ใช้และการอนุมัติ' },
   { key: 'rules', label: 'หัวหน้าฝ่าย (สายอนุมัติ)', icon: Network, group: 'ผู้ใช้และการอนุมัติ' },
+  { key: 'gates', label: 'ป้อม รปภ. (พื้นที่ป้อม)', icon: Shield, group: 'ผู้ใช้และการอนุมัติ' },
   { key: 'departments', label: 'หน่วยงาน', icon: Building2, group: 'ตัวเลือกในแบบฟอร์ม' },
   { key: 'visitor-types', label: 'ประเภทบุคคลภายนอก', icon: Tag, group: 'ตัวเลือกในแบบฟอร์ม' },
   { key: 'areas', label: 'พื้นที่', icon: MapPin, group: 'ตัวเลือกในแบบฟอร์ม' },
@@ -27,6 +29,9 @@ type Tab = (typeof TABS)[number]['key'];
 const isTab = (k: string): k is Tab => TABS.some((t) => t.key === k);
 
 export default function AdminPage() {
+  const isAdmin = useAuth().user.roles.includes('ADMIN');
+  // พื้นที่ป้อม is ADMIN only (HR opens this page too)
+  const tabs = TABS.filter((t) => t.key !== 'gates' || isAdmin);
   const [tab, setTabState] = useState<Tab>('users');
   // Remember the open tab in the address (#areas) so a reload or the back button keeps it.
   useEffect(() => {
@@ -37,7 +42,7 @@ export default function AdminPage() {
     setTabState(k);
     window.history.replaceState(null, '', `#${k}`);
   };
-  const groups = [...new Set(TABS.map((t) => t.group))];
+  const groups = [...new Set(tabs.map((t) => t.group))];
 
   return (
     <>
@@ -48,7 +53,7 @@ export default function AdminPage() {
             <div key={g} className={cx('flex flex-col gap-1', gi > 0 && 'border-l border-slate-200 pl-3')}>
               <span className="px-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{g}</span>
               <div className="flex gap-1">
-                {TABS.filter((t) => t.group === g).map(({ key, label, icon: Icon }) => (
+                {tabs.filter((t) => t.group === g).map(({ key, label, icon: Icon }) => (
                   <button key={key} onClick={() => setTab(key)}
                     className={cx('flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium transition',
                       tab === key ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100')}>
@@ -83,6 +88,7 @@ export default function AdminPage() {
           intro="หัวข้อที่ จป. ต้องให้ระดับความเสี่ยงในหน้าประเมินความเสี่ยง เรียงตามลำดับ — ใช้ “ปิดใช้งาน” แทนการลบ คำขอที่ประเมินไปแล้วจะยังแสดงชื่อหัวข้อเดิม" />
       )}
       {tab === 'news' && <NewsTab />}
+      {tab === 'gates' && isAdmin && <GeofenceTab />}
     </>
   );
 }

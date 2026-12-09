@@ -136,7 +136,17 @@ export class RequestsService {
         .filter((o) => o.minutes > 0),
       ...lateExits.map((l) => ({ fullName: l.visitor.fullName, minutes: l.overtimeMin!, at: l.loggedAt as Date | null, inside: false })),
     ];
-    return { ...req, groupToken, visitors, pendingApprovers, canApprove, overtime };
+    // Every gate record: which gate, who scanned, and how far the phone was from that gate (พื้นที่ป้อม).
+    const gateLogs = await this.prisma.gateLog.findMany({
+      where: { requestId: id },
+      orderBy: { loggedAt: 'asc' },
+      select: {
+        id: true, direction: true, loggedAt: true, gate: true, gateName: true, method: true, note: true, exitChecked: true,
+        geoChecked: true, geoDistanceM: true, geoAccuracyM: true,
+        visitor: { select: { fullName: true } }, guard: { select: { fullName: true } },
+      },
+    });
+    return { ...req, groupToken, visitors, pendingApprovers, canApprove, overtime, gateLogs };
   }
 
   async create(user: AuthUser, dto: RequestDto) {

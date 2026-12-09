@@ -466,6 +466,14 @@ model GateLog {
   exitChecked         Boolean        @default(false)
   /// exit at ป้อม 1 later than allowed: minutes over (null = on time)
   overtimeMin         Int?
+  /// พื้นที่ป้อม: true = the phone was inside this gate's circle (server-checked); false = not checked (switch off / admin / older logs)
+  geoChecked          Boolean        @default(false)
+  geoLat              Float?
+  geoLng              Float?
+  /// GPS accuracy reported by the phone, metres
+  geoAccuracyM        Int?
+  /// distance from the gate's pin, metres
+  geoDistanceM        Int?
 
   @@index([loggedAt])
   @@map("gate_logs")

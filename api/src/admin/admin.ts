@@ -29,6 +29,7 @@ import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { HrmService } from '../common/hrm.service';
 import { PrismaService } from '../common/prisma.service';
 import { safetyStepOn, setSafetyStep } from '../common/settings';
+import { loadGeofence, saveGeofence } from '../gate/geofence';
 import { activeRiskCriteria } from '../requests/risk';
 
 const ROLE_CODES = Object.values(RoleCode);
@@ -191,6 +192,33 @@ export class AdminController {
     await setSafetyStep(this.prisma, body.safetyStep);
     await this.audit(user, 'setting', 0, 'UPDATE', { safetyStep: before }, { safetyStep: body.safetyStep });
     return { safetyStep: body.safetyStep };
+  }
+
+  // ----- พื้นที่ป้อม (geofence) -----
+
+  @Get('geofence')
+  @Roles('ADMIN')
+  async geofence() {
+    const fence = await loadGeofence(this.prisma);
+    // Who changed the pins / switch, newest first.
+    const logs = await this.prisma.auditLog.findMany({ where: { entity: 'setting', action: 'UPDATE' }, orderBy: { createdAt: 'desc' }, take: 100 });
+    const mine = logs.filter((l) => l.newData && typeof l.newData === 'object' && 'geofence' in l.newData).slice(0, 10);
+    const users = await this.prisma.user.findMany({ where: { id: { in: mine.map((l) => l.userId).filter((x): x is number => x != null) } }, select: { id: true, fullName: true } });
+    const history = mine.map((l) => {
+      const n = (l.newData as { geofence: { enabled: boolean } }).geofence;
+      const o = (l.oldData as { geofence?: { enabled: boolean } } | null)?.geofence;
+      return { at: l.createdAt, by: users.find((u) => u.id === l.userId)?.fullName ?? '-', enabled: n.enabled, switched: o ? o.enabled !== n.enabled : false };
+    });
+    return { ...fence, history };
+  }
+
+  @Put('geofence')
+  @Roles('ADMIN')
+  async setGeofence(@CurrentUser() user: AuthUser, @Body() body: { enabled?: unknown; gates?: Record<string, unknown> }) {
+    const before = await loadGeofence(this.prisma);
+    const after = await saveGeofence(this.prisma, body ?? {});
+    await this.audit(user, 'setting', 0, 'UPDATE', { geofence: before }, { geofence: after });
+    return after;
   }
 
   // ----- master data -----

@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Circle,
   IdCard,
+  MapPin,
   Clock,
   Paperclip,
   Pencil,
@@ -27,6 +28,7 @@ import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { ACTION_LABEL, fileSize, fmtDate, fmtDateTime, fmtVisitDate, RESULT_LABEL, STEP_LABEL } from '@/lib/format';
 import { fmtIdCard } from '@/lib/idcard';
+import { GATE_SHORT } from '@/lib/geo';
 import { IdCardCopyLink } from '@/components/idcard-copy';
 import { PhotoLink } from '@/components/photo-viewer';
 import { fmtOver } from '@/components/gate-shared';
@@ -277,6 +279,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
           )}
           {/* The จป. row is left out while that step is switched off, unless this request already went through จป. */}
           <Progress status={r.status} skipSafety={flow.data?.safetyStep === false && r.status !== 'PENDING_SAFETY' && !r.actions.some((a) => a.step === 'SAFETY')} />
+          {!!r.gateLogs?.length && <GateLogs rows={r.gateLogs} />}
           <Card title="ประวัติการดำเนินการ" icon={<Clock className="h-5 w-5 text-brand-600" />}>
             <ol className="relative space-y-4 border-l border-slate-200 pl-5">
               {r.actions.map((a) => (
@@ -500,6 +503,30 @@ function GateIssues({ issues }: { issues: NonNullable<RequestDetail['gateIssues'
         ))}
       </ul>
     </div>
+  );
+}
+
+/** บันทึกเข้า-ออก — every gate record: which gate, who scanned, how far the guard's phone was from that gate. */
+function GateLogs({ rows }: { rows: NonNullable<RequestDetail['gateLogs']> }) {
+  return (
+    <Card title="บันทึกเข้า-ออกที่ป้อม" icon={<MapPin className="h-5 w-5 text-brand-600" />}>
+      <ul className="divide-y divide-slate-100 text-sm">
+        {rows.map((l) => (
+          <li key={l.id} className="py-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <span><b className={l.direction === 'IN' ? 'text-blue-700' : 'text-green-700'}>{l.direction === 'IN' ? 'เข้า' : 'ออก'}</b> {l.gate ? GATE_SHORT[l.gate] : l.gateName ?? '-'} · {l.visitor.fullName}</span>
+              <span className="text-xs text-slate-500">{fmtDateTime(l.loggedAt)}</span>
+            </div>
+            <div className="text-xs text-slate-500">
+              โดย {l.guard.fullName}
+              {l.geoChecked ? ` · ตรวจตำแหน่งแล้ว ห่างป้อม ${l.geoDistanceM ?? '-'} ม.` : ''}
+              {l.direction === 'OUT' && l.exitChecked ? ' · ตรวจก่อนออก: ปกติ' : ''}
+              {l.note ? ` · ${l.note}` : ''}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 

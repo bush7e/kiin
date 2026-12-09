@@ -9,6 +9,7 @@ import type { Visitor } from '@/lib/types';
 import { GATE_KEY, GATE_NAME, GateButton, GateDetail, HoldTag, OverdueTag, QrScanner, type GateKind, type GateRequest, type InsideRow, type LogRow } from './gate-shared';
 import { Alert, Button, cx, Empty, Modal, Spinner } from './ui';
 import { ZoneCardChip } from './zone-card';
+import { GateHereBanner, useGateHere } from './gate-geo';
 
 type Tab = 'wait' | 'inside' | 'left';
 interface Row { visitor: Visitor; req: GateRequest }
@@ -49,7 +50,9 @@ export function GuardConsole() {
       return null;
     }
   });
-  const gate: GateKind | null = assigned ?? pickedGate;
+  // พื้นที่ป้อม on: the gate is wherever the phone is (any guard may work either gate); off: assigned / picked as before.
+  const here = useGateHere();
+  const gate: GateKind | null = here.checked ? here.gate : assigned ?? pickedGate;
 
   const today = useApi<GateRequest[]>('/gate/today');
   const inside = useApi<InsideRow[]>('/gate/inside');
@@ -189,7 +192,9 @@ export function GuardConsole() {
             “ตรวจสอบทุกครั้ง เพื่อความปลอดภัยของทุกคนในโรงงาน”
           </div>
           <div className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-sm lg:w-auto lg:flex-col lg:items-end lg:justify-start">
-            {assigned ? (
+            {here.checked ? (
+              <span className={cx('rounded-full px-3.5 py-1 font-semibold shadow', gate ? 'bg-white text-brand-700' : 'bg-red-100 text-red-700')}>{gate ? GATE_NAME[gate] : 'นอกพื้นที่ป้อม'}</span>
+            ) : assigned ? (
               <span className="rounded-full bg-white px-3.5 py-1 font-semibold text-brand-700 shadow">{GATE_NAME[assigned]}</span>
             ) : (
               <select
@@ -211,6 +216,8 @@ export function GuardConsole() {
         </div>
       </div>
 
+      <GateHereBanner here={here} />
+
       {/* phones: the scanner comes first, right under the header */}
       <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:hidden">
         <Button className="w-full py-4 text-lg" onClick={() => setScanOpen(true)}><ScanLine className="h-6 w-6" /> สแกน QR Code</Button>
@@ -231,7 +238,7 @@ export function GuardConsole() {
       </div>
 
       {message && <Alert>{message}</Alert>}
-      {!gate && <Alert kind="warning">กรุณาเลือกป้อมที่ประจำอยู่ (มุมขวาบนของหัวหน้านี้) ก่อนบันทึกเข้า-ออก</Alert>}
+      {!here.checked && !gate && <Alert kind="warning">กรุณาเลือกป้อมที่ประจำอยู่ (มุมขวาบนของหัวหน้านี้) ก่อนบันทึกเข้า-ออก</Alert>}
 
       <div className="grid gap-4 sm:gap-5 xl:grid-cols-[1fr_340px]">
         {/* main table */}
@@ -401,7 +408,7 @@ export function GuardConsole() {
                           <td className="px-2.5 py-3 font-medium text-slate-800">{l.visitor.fullName}</td>
                           <td className="px-2.5 py-3">{l.request.applicantOrg}<div className="text-xs text-slate-500">{l.request.requestNo}</div></td>
                           <td className="px-2.5 py-3">{l.visitor.vehiclePlate ?? '-'}</td>
-                          <td className="px-2.5 py-3">{l.gateName ?? '-'}<div className="text-xs text-slate-500">{l.guard.fullName}</div></td>
+                          <td className="px-2.5 py-3">{l.gateName ?? '-'}<div className="text-xs text-slate-500">{l.guard.fullName}{l.geoChecked ? ` · ห่างป้อม ${l.geoDistanceM ?? '-'} ม.` : ''}</div></td>
                         </tr>
                       ))}
                     </tbody>
