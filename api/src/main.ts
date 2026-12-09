@@ -14,7 +14,9 @@ async function bootstrap() {
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
 
   const port = Number(process.env.PORT ?? 4000);
-  await app.listen(port);
+  // HOST=127.0.0.1 on the server: only the web front end (same machine) may reach the API; unset = all interfaces (dev/LAN).
+  if (process.env.HOST) await app.listen(port, process.env.HOST);
+  else await app.listen(port);
   console.log(`API listening on http://localhost:${port}/api`);
 }
 bootstrap();

@@ -110,6 +110,12 @@ Verified: HR connection, HR search, wrong-password rejection, and **a successful
 
 ## Open items / next steps
 
+- **Deployment guide for IT: `DEPLOY.md`** (Thai, 9 ธ.ค. 2569): domain + HTTPS via nginx/IIS, services (systemd/NSSM), `NODE_ENV=production`, `HOST=127.0.0.1`
+  (API listen host, added to `main.ts`), backups, post-install checklist. Production builds of api + web verified in a scratch copy (web build once failed
+  fetching Google Fonts, passed on retry). Source zips go to `handover/` (gitignored), made with `git archive`.
+- **User's decisions 9 ธ.ค. 2569:** keep the demo users in the seed for now (IT changes their passwords after install — DEPLOY.md §9);
+  **login lockout after repeated wrong passwords is deferred** ("ค่อยทำทีหลัง") — DEPLOY.md tells IT to rate-limit `POST /api/auth/login` at the proxy meanwhile.
+
 - Divisions with no APPROVER/rule yet fall back to "every approver (company-wide) can act" — consider restricting to admin only — grant the manager role per ฝ่าย (admin → เพิ่มพนักงานจาก HR).
 - **Position → role mapping** (proposed, awaiting go-ahead): table in settings mapping exact `PositionNameT`
   values to roles, applied on every login. Relevant HR positions found: พนักงานรักษาความปลอดภัย (64),
