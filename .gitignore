@@ -6,3 +6,6 @@ web/.certs/
 
 # address of the temporary public tunnel (web/scripts/public-tunnel.mjs)
 api/.public-url
+
+# source zips made for handover (not part of the code)
+handover/
