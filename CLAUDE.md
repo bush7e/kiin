@@ -33,7 +33,7 @@ Note: `brand-200/300/400` exist only in `sky-bright`; in the navy theme classes 
 
 PowerShell blocks `npm.ps1` on this machine — use `npm.cmd` or a Command Prompt / Git Bash terminal.
 Three terminals: `npm.cmd run db` → wait for "PostgreSQL ready" → `npm.cmd run api` → `npm.cmd run web`.
-Open http://localhost:3000 (LAN: http://<this PC's Wi-Fi IP>:3000 — it is DHCP, was 192.168.230.106 on 2 ธ.ค. 2569, 192.168.230.135 on 7 ธ.ค. 2569, 192.168.0.121 later on 7 ธ.ค. 2569, 10.69.16.108 on 8 ธ.ค. 2569 — new network).
+Open http://localhost:3000 (LAN: http://<this PC's Wi-Fi IP>:3000 — it is DHCP, was 192.168.230.106 on 2 ธ.ค. 2569, 192.168.230.135 on 7 ธ.ค. 2569, 192.168.0.121 later on 7 ธ.ค. 2569, 10.69.16.108 on 8 ธ.ค. 2569 — new network, back to 192.168.230.135 on 9 ธ.ค. 2569).
 The IP must be listed in `allowedDevOrigins` (`web/next.config.ts`, restart `web` after editing) or pages opened by IP keep running stale JS.
 Phone camera scanning needs HTTPS: `node scripts/https-proxy.mjs` in `web/` → https://<IP>:3443 (or preview_start "https"; self-signed cert in `web/.certs`, regenerated 8 ธ.ค. 2569 for 10.69.16.108, 192.168.230.135, .230.106, 192.168.0.121, .0.124, valid to 2029 — regenerate with openssl when the IP changes, or the phone shows a name mismatch).
 
@@ -46,7 +46,9 @@ features were verified with ad-hoc API scripts and the in-app browser.
 Status names are unchanged, only the transitions moved; requests already mid-flow on that day simply continue from their status under the new order.
 **Everything จป.-related is ON HOLD (user, 7 ธ.ค. 2569)**: the จป. approval step, safety training sets, and confirming the quiz answer keys —
 do not raise them as next steps until the user brings them back.
-**The จป. step can be switched off** (user asked 7 ธ.ค. 2569 to skip it for now — **currently OFF**): ตั้งค่าระบบ → หัวหน้าฝ่าย (สายอนุมัติ) →
+**Agreed process (presented to and accepted by the customer, confirmed by the user 9 ธ.ค. 2569): ผู้ขออนุญาต → หัวหน้าฝ่าย → HR → รปภ.**
+จป. is not an approval step; จป. takes the visitors to safety training themselves, outside the system's approval chain.
+**The จป. step can be switched off** (user asked 7 ธ.ค. 2569 to skip it for now — **currently OFF**, keep it off): ตั้งค่าระบบ → หัวหน้าฝ่าย (สายอนุมัติ) →
 "ข้ามขั้นตอน จป. / เปิดขั้นตอน จป." (ADMIN only; `PUT /admin/workflow`, read by everyone via `GET /master/workflow`; stored in `system_settings`
 key `workflow.safetyStep`, helper `api/src/common/settings.ts`; each change audited, entity `setting`). While off, HR approval is final
 (`hrReview` → `APPROVED` + QR); requests already in `PENDING_SAFETY` still wait for จป. The home steps and the request's ขั้นตอน card drop the จป. row.

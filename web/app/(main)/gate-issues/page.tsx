@@ -4,6 +4,7 @@ import { AlertTriangle, Building2, Camera, Car, CheckCircle2, ClipboardPen, Cloc
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ThaiPlate } from '@/components/gate-shared';
+import { PhotoLink } from '@/components/photo-viewer';
 import { Alert, Button, Card, cx, Empty, Modal, PageHeader, Spinner } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -124,9 +125,12 @@ export default function GateIssuesPage() {
                     <span className="font-semibold text-red-800">{i.reason}</span>
                     {i.note && <span className="text-red-800">— {i.note}</span>}
                     {i.hasPhoto && (
-                      <a onClick={(e) => e.stopPropagation()} href={`/api/gate/issues/${i.id}/photo`} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-brand-700 underline">
-                        <Camera className="h-4 w-4" /> ดูรูป
-                      </a>
+                      <PhotoLink src={`/api/gate/issues/${i.id}/photo`} title="รูปที่ รปภ. ถ่าย" icon={<Camera className="h-5 w-5" />}
+                        className="group relative ml-auto shrink-0 overflow-hidden rounded-lg ring-2 ring-red-200 transition hover:ring-red-400">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={`/api/gate/issues/${i.id}/photo`} alt="รูปที่ รปภ. ถ่าย" className="h-20 w-28 object-cover" />
+                        <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-black/60 py-0.5 text-xs font-medium text-white"><Camera className="h-3.5 w-3.5" /> ดูรูป</span>
+                      </PhotoLink>
                     )}
                   </div>
 
@@ -253,11 +257,11 @@ function IssueDetail({ issue: i, onClose, onEdit }: { issue: Issue; onClose: () 
               <p className="mt-1 text-red-900">{i.note || '—'}</p>
             </div>
             {i.hasPhoto && (
-              <a href={`/api/gate/issues/${i.id}/photo`} target="_blank" rel="noreferrer" className="group relative block">
+              <PhotoLink src={`/api/gate/issues/${i.id}/photo`} title="รูปที่ รปภ. ถ่าย" icon={<Camera className="h-5 w-5" />} className="group relative block">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={`/api/gate/issues/${i.id}/photo`} alt="รูปที่ รปภ. ถ่าย" className="h-40 w-56 rounded-xl object-cover ring-1 ring-red-200" />
                 <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-xs text-white"><Camera className="h-3.5 w-3.5" /> ขยาย</span>
-              </a>
+              </PhotoLink>
             )}
           </div>
         )}

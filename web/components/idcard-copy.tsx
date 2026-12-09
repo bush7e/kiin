@@ -1,7 +1,8 @@
 'use client';
 
-import { Eye, IdCard, Loader2, RefreshCw, ScanText, Trash2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Eye, IdCard, Loader2, RefreshCw, ScanText, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { PhotoViewer } from './photo-viewer';
 import { api } from '@/lib/api';
 import { cx } from './ui';
 
@@ -22,31 +23,9 @@ export interface IdCardRead {
 const MAX = 10 * 1024 * 1024;
 export const idCardCopyUrl = (id: number) => `/api/requests/id-card-copies/${id}`;
 
-/** Full-size card copy over the page — big ปิด button, tap outside or Esc closes (no new tab to get lost in). */
+/** Full-size card copy over the page (see PhotoViewer). */
 export function IdCardCopyViewer({ copyId, onClose }: { copyId: number | null; onClose: () => void }) {
-  useEffect(() => {
-    if (!copyId) return;
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [copyId, onClose]);
-  if (!copyId) return null;
-  return (
-    <div className="fixed inset-0 z-[70] flex flex-col bg-slate-950/85 p-3 sm:p-6" onClick={onClose} role="dialog" aria-label="สำเนาบัตร">
-      <div className="mb-3 flex items-center justify-between gap-3 text-white">
-        <span className="flex items-center gap-2 text-sm font-medium"><IdCard className="h-5 w-5" /> สำเนาบัตรประชาชน / พาสปอร์ต</span>
-        <button type="button" onClick={onClose} className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-semibold text-slate-800 shadow-lg hover:bg-slate-100">
-          <X className="h-5 w-5" /> ปิด
-        </button>
-      </div>
-      <div className="flex min-h-0 flex-1 items-center justify-center">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={idCardCopyUrl(copyId)} alt="สำเนาบัตร" onClick={(e) => e.stopPropagation()}
-          className="max-h-full max-w-full rounded-lg bg-white object-contain shadow-2xl" />
-      </div>
-      <p className="mt-3 text-center text-xs text-slate-300">แตะที่ว่างด้านนอก หรือกดปุ่ม ปิด เพื่อกลับ</p>
-    </div>
-  );
+  return <PhotoViewer src={copyId ? idCardCopyUrl(copyId) : null} title="สำเนาบัตรประชาชน / พาสปอร์ต" icon={<IdCard className="h-5 w-5" />} onClose={onClose} />;
 }
 
 /** "ดูสำเนา" link-style button that opens the viewer. */

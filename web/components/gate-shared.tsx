@@ -10,6 +10,7 @@ import { api } from '@/lib/api';
 import { fmtVisitDate, RESULT_LABEL } from '@/lib/format';
 import { fmtIdCard, normalizeIdCard, validIdCard } from '@/lib/idcard';
 import { IdCardCopyLink } from './idcard-copy';
+import { PhotoLink } from './photo-viewer';
 import type { GateHold, RiskLevel, Visitor } from '@/lib/types';
 
 /** Pieces shared by the gate page layouts (guard console and the general view). */
@@ -442,7 +443,7 @@ export function HoldBox({ hold }: { hold: GateHold }) {
     <div className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-left text-sm text-red-800 ring-1 ring-red-200">
       <div className="flex items-center gap-1.5 font-bold"><AlertTriangle className="h-4 w-4 shrink-0" /> รอ HR ตรวจสอบ — ยังไม่ให้ออก</div>
       <div className="mt-0.5">{hold.reason}{hold.note && ` — ${hold.note}`}</div>
-      <div className="mt-0.5 text-xs text-red-600">แจ้งโดย {hold.by} · {timeOf(hold.at)} น.{hold.hasPhoto && <> · <a className="underline" href={`/api/gate/issues/${hold.id}/photo`} target="_blank" rel="noreferrer">ดูรูป</a></>}</div>
+      <div className="mt-0.5 text-xs text-red-600">แจ้งโดย {hold.by} · {timeOf(hold.at)} น.{hold.hasPhoto && <> · <PhotoLink src={`/api/gate/issues/${hold.id}/photo`} title="รูปที่ รปภ. ถ่าย" className="font-semibold underline">ดูรูป</PhotoLink></>}</div>
     </div>
   );
 }

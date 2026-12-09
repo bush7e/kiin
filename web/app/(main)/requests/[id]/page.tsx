@@ -28,6 +28,7 @@ import { useAuth } from '@/lib/auth';
 import { ACTION_LABEL, fileSize, fmtDate, fmtDateTime, fmtVisitDate, RESULT_LABEL, STEP_LABEL } from '@/lib/format';
 import { fmtIdCard } from '@/lib/idcard';
 import { IdCardCopyLink } from '@/components/idcard-copy';
+import { PhotoLink } from '@/components/photo-viewer';
 import { fmtOver } from '@/components/gate-shared';
 import type { AssessmentResult, Master, RequestDetail, RequestStatus } from '@/lib/types';
 
@@ -488,7 +489,7 @@ function GateIssues({ issues }: { issues: NonNullable<RequestDetail['gateIssues'
             <div className="mt-1 text-red-800">{i.reason}{i.note && ` — ${i.note}`}</div>
             <div className="mt-1 text-xs text-slate-500">
               {i.gate === 'FACTORY' ? 'ป้อม 2' : 'ป้อม 1'} · {i.guard.fullName} · {fmtDateTime(i.createdAt)}
-              {i.photo && canPhoto && <> · <a className="font-medium text-brand-700 underline" href={`/api/gate/issues/${i.id}/photo`} target="_blank" rel="noreferrer">ดูรูป</a></>}
+              {i.photo && canPhoto && <> · <PhotoLink src={`/api/gate/issues/${i.id}/photo`} title="รูปที่ รปภ. ถ่าย" className="font-medium text-brand-700 underline">ดูรูป</PhotoLink></>}
             </div>
             {i.hrResult && (
               <div className="mt-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700">
