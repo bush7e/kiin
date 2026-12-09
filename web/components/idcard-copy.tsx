@@ -1,7 +1,7 @@
 'use client';
 
-import { Eye, IdCard, Loader2, RefreshCw, ScanText, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { Eye, IdCard, Loader2, RefreshCw, ScanText, Trash2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { cx } from './ui';
 
@@ -22,6 +22,44 @@ export interface IdCardRead {
 const MAX = 10 * 1024 * 1024;
 export const idCardCopyUrl = (id: number) => `/api/requests/id-card-copies/${id}`;
 
+/** Full-size card copy over the page — big ปิด button, tap outside or Esc closes (no new tab to get lost in). */
+export function IdCardCopyViewer({ copyId, onClose }: { copyId: number | null; onClose: () => void }) {
+  useEffect(() => {
+    if (!copyId) return;
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [copyId, onClose]);
+  if (!copyId) return null;
+  return (
+    <div className="fixed inset-0 z-[70] flex flex-col bg-slate-950/85 p-3 sm:p-6" onClick={onClose} role="dialog" aria-label="สำเนาบัตร">
+      <div className="mb-3 flex items-center justify-between gap-3 text-white">
+        <span className="flex items-center gap-2 text-sm font-medium"><IdCard className="h-5 w-5" /> สำเนาบัตรประชาชน / พาสปอร์ต</span>
+        <button type="button" onClick={onClose} className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-semibold text-slate-800 shadow-lg hover:bg-slate-100">
+          <X className="h-5 w-5" /> ปิด
+        </button>
+      </div>
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={idCardCopyUrl(copyId)} alt="สำเนาบัตร" onClick={(e) => e.stopPropagation()}
+          className="max-h-full max-w-full rounded-lg bg-white object-contain shadow-2xl" />
+      </div>
+      <p className="mt-3 text-center text-xs text-slate-300">แตะที่ว่างด้านนอก หรือกดปุ่ม ปิด เพื่อกลับ</p>
+    </div>
+  );
+}
+
+/** "ดูสำเนา" link-style button that opens the viewer. */
+export function IdCardCopyLink({ copyId, children, className }: { copyId: number; children: React.ReactNode; className?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className={className}>{children}</button>
+      <IdCardCopyViewer copyId={open ? copyId : null} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
 /**
  * "สำเนาบัตรประชาชน" box on each visitor of the request form: take a photo or pick a scan, the server keeps the file
  * and reads the card; the form then fills the empty fields (name / ID number / age) for the employee to check.
@@ -34,6 +72,7 @@ export function IdCardCopyField({ copyId, onChange, filledNote }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState(false);
 
   async function upload(file?: File | null) {
     if (!file) return;
@@ -73,18 +112,18 @@ export function IdCardCopyField({ copyId, onChange, filledNote }: {
         </div>
       ) : copyId ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-2.5">
-          <a href={idCardCopyUrl(copyId)} target="_blank" rel="noreferrer" className="shrink-0" title="ดูสำเนาบัตร">
+          <button type="button" onClick={() => setView(true)} className="shrink-0" title="ดูสำเนาบัตร">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={idCardCopyUrl(copyId)} alt="สำเนาบัตร" className="h-14 w-[5.5rem] rounded-md border border-white object-cover shadow-sm" />
-          </a>
+          </button>
           <div className="min-w-0 flex-1 basis-40">
             <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-800"><IdCard className="h-4 w-4" /> แนบสำเนาบัตรแล้ว</p>
             {filledNote && <p className="mt-0.5 text-xs text-amber-700">{filledNote}</p>}
           </div>
           <div className="flex gap-1">
-            <a href={idCardCopyUrl(copyId)} target="_blank" rel="noreferrer" className="rounded-full p-2 text-slate-600 hover:bg-white" aria-label="ดูสำเนาบัตร" title="ดูรูปเต็ม">
+            <button type="button" onClick={() => setView(true)} className="rounded-full p-2 text-slate-600 hover:bg-white" aria-label="ดูสำเนาบัตร" title="ดูรูปเต็ม">
               <Eye className="h-4 w-4" />
-            </a>
+            </button>
             {picker(<RefreshCw className="h-4 w-4" />, 'cursor-pointer rounded-full p-2 text-slate-600 hover:bg-white')}
             <button type="button" onClick={() => onChange(null, null)} className="rounded-full p-2 text-red-500 hover:bg-white" aria-label="ลบสำเนาบัตร" title="ลบ">
               <Trash2 className="h-4 w-4" />
@@ -104,6 +143,7 @@ export function IdCardCopyField({ copyId, onChange, filledNote }: {
         )
       )}
       {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+      <IdCardCopyViewer copyId={view ? copyId : null} onClose={() => setView(false)} />
     </div>
   );
 }

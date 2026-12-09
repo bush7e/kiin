@@ -23,6 +23,8 @@ interface VisitorRow {
   /** UI only: fields just filled from the card (highlighted until edited) and the note shown under the copy */
   auto?: ('fullName' | 'idCardNo' | 'age')[];
   copyNote?: string | null;
+  /** a card was attached before and removed — the next card replaces the values it filled */
+  hadCopy?: boolean;
   /** รหัสรถใน `vehicles` ที่ผู้เข้าพื้นที่คนนี้นั่งมา, 'none' = ไม่ได้นำรถเข้ามา, '' = ยังไม่ได้เลือก */
   vehicle: string;
 }
@@ -50,17 +52,22 @@ const emptyVisitor = (vehicle = ''): VisitorRow => ({ fullName: '', position: ''
 
 const FIELD_TH = { fullName: 'ชื่อ', idCardNo: 'เลขบัตร', age: 'อายุ' } as const;
 
-/** Fill the empty fields of a visitor from what was read off the card; typed values are never overwritten. */
+/**
+ * Fill a visitor from what was read off the card. First card: only empty fields (or ones filled from a card before)
+ * are filled, typed values are kept with a warning. Replacing the card: the new card wins — its values replace the old ones.
+ */
 function applyRead(row: VisitorRow, copyId: number | null, read: IdCardRead | null): VisitorRow {
-  if (!copyId) return { ...row, copyId: null, auto: [], copyNote: null };
-  const next: VisitorRow = { ...row, copyId, auto: [] };
+  if (!copyId) return { ...row, copyId: null, copyNote: null, hadCopy: row.hadCopy || !!row.copyId };
+  const replacing = (!!row.copyId && row.copyId !== copyId) || !!row.hadCopy;
+  const next: VisitorRow = { ...row, copyId, auto: [], hadCopy: false };
   const found = { fullName: read?.fullName ?? null, idCardNo: read?.idCardNo ? fmtIdCard(read.idCardNo) : null, age: read?.age != null ? String(read.age) : null };
   const filled: (keyof typeof FIELD_TH)[] = [];
   const kept: (keyof typeof FIELD_TH)[] = [];
   for (const k of ['fullName', 'idCardNo', 'age'] as const) {
     const v = found[k];
     if (!v) continue;
-    if (!(row[k] ?? '').trim()) {
+    if (!(row[k] ?? '').trim() || replacing || row.auto?.includes(k)) {
+      if ((row[k] ?? '').trim() === v) continue;
       next[k] = v;
       filled.push(k);
     } else if (normalizeIdCard(row[k]) !== normalizeIdCard(v) && row[k].trim() !== v) kept.push(k); // row[k] is non-empty here

@@ -9,7 +9,7 @@ import { zoneCard } from '@/components/zone-card';
 import { api } from '@/lib/api';
 import { fmtVisitDate, RESULT_LABEL } from '@/lib/format';
 import { fmtIdCard, normalizeIdCard, validIdCard } from '@/lib/idcard';
-import { idCardCopyUrl } from './idcard-copy';
+import { IdCardCopyLink } from './idcard-copy';
 import type { GateHold, RiskLevel, Visitor } from '@/lib/types';
 
 /** Pieces shared by the gate page layouts (guard console and the general view). */
@@ -252,9 +252,9 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
                     <div className="flex items-center gap-1 text-[11px] text-slate-500"><CreditCard className="h-3.5 w-3.5" /> เลขบัตรประชาชน</div>
                     <IdCardCell v={v} canEdit={canRecord} onDone={onDone} />
                     {v.idCardCopyId && (
-                      <a href={idCardCopyUrl(v.idCardCopyId)} target="_blank" rel="noreferrer" className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline">
+                      <IdCardCopyLink copyId={v.idCardCopyId} className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline">
                         <IdCard className="h-3.5 w-3.5" /> ดูสำเนาบัตร
-                      </a>
+                      </IdCardCopyLink>
                     )}
                   </div>
                   <span className={cx('inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold', st.c)}><span className={cx('h-2 w-2 rounded-full', st.dot)} />{st.t}</span>

@@ -161,6 +161,8 @@ Search by name or part of the ID number over `request_visitors` (drafts excluded
 optional file). Records are keyed by the normalized ID number, not by request, so they carry over to every future visit. HR/ADMIN add,
 edit and delete them on the profile page (SAFETY/ADMIN only). Standing per kind: NONE / VALID / EXPIRING (≤ 30 days) / EXPIRED (`standing()` in people.ts).
 Button "ดาวน์โหลด Excel" in the page header (8 ธ.ค. 2569, user request): `GET /people/export?q=` → everyone (or the search matches, not only the 60 shown): name, position, ID number, company (latest), every car plate, visit count, last visit; audited as entity `person`, action `EXPORT` (it contains ID numbers). Search and export share `PeopleController.collect`.
+The profile has a "ดูสำเนาบัตร (ล่าสุด)" button (newest copy) and a "สำเนาบัตร" column per visit (9 ธ.ค. 2569); copies open in the in-page viewer
+(`IdCardCopyViewer` / `IdCardCopyLink` in `web/components/idcard-copy.tsx`, big ปิด button — never a new tab) and every view is audited.
 URLs carry a visitor row id (`ref`), never the ID number. Every profile view and record change is written to `audit_logs` (entity `person`).
 Records are not yet shown to the approvers/จป./guards and do not block approval — informational only (a possible next step).
 

@@ -27,7 +27,7 @@ import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { ACTION_LABEL, fileSize, fmtDate, fmtDateTime, fmtVisitDate, RESULT_LABEL, STEP_LABEL } from '@/lib/format';
 import { fmtIdCard } from '@/lib/idcard';
-import { idCardCopyUrl } from '@/components/idcard-copy';
+import { IdCardCopyLink } from '@/components/idcard-copy';
 import { fmtOver } from '@/components/gate-shared';
 import type { AssessmentResult, Master, RequestDetail, RequestStatus } from '@/lib/types';
 
@@ -149,9 +149,9 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
                   <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px]">{fmtIdCard(v.idCardNo) || '-'}</td>
                   <td className="whitespace-nowrap px-3 py-2">
                     {v.idCardCopyId ? (
-                      <a href={idCardCopyUrl(v.idCardCopyId)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-brand-700 hover:underline">
+                      <IdCardCopyLink copyId={v.idCardCopyId} className="inline-flex items-center gap-1 text-brand-700 hover:underline">
                         <IdCard className="h-4 w-4" /> ดูสำเนา
-                      </a>
+                      </IdCardCopyLink>
                     ) : '-'}
                   </td>
                   <td className="px-3 py-2">{v.position || '-'}</td>

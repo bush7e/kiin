@@ -345,6 +345,8 @@ export class PeopleController {
         factoryAccess: v.request.factoryAccess,
         position: v.position,
         vehiclePlate: v.vehiclePlate,
+        /** สำเนาบัตร/พาสปอร์ตที่แนบมากับคำขอนี้ — GET /requests/id-card-copies/:id (ดูแล้วถูกบันทึก) */
+        idCardCopyId: v.idCardCopyId,
         entries: ins.length,
         firstIn: ins[0]?.loggedAt ?? null,
         lastOut: outs.length ? outs[outs.length - 1].loggedAt : null,
@@ -359,6 +361,7 @@ export class PeopleController {
         continue;
       }
       cur.entries += v.entries;
+      cur.idCardCopyId ??= v.idCardCopyId;
       if (v.firstIn && (!cur.firstIn || v.firstIn < cur.firstIn)) cur.firstIn = v.firstIn;
       if (v.lastOut && (!cur.lastOut || v.lastOut > cur.lastOut)) cur.lastOut = v.lastOut;
     }
@@ -387,6 +390,8 @@ export class PeopleController {
       idCardNo,
       fullName: latest.fullName,
       position: latest.position,
+      /** สำเนาบัตรล่าสุดที่มี (ใหม่สุดก่อน) */
+      idCardCopyId: visitors.find((v) => v.idCardCopyId)?.idCardCopyId ?? null,
       names: [...new Set(visitors.map((v) => v.fullName))],
       orgs: [...new Set(visits.map((v) => v.org))],
       summary: {

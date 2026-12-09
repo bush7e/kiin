@@ -1,9 +1,10 @@
 'use client';
 
-import { AlertTriangle, ArrowLeft, Award, Car, CheckCircle2, FileText, GraduationCap, HelpCircle, History, Pencil, Plus, Trash2, UserRound, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Award, Car, CheckCircle2, FileText, GraduationCap, HelpCircle, History, IdCard, Pencil, Plus, Trash2, UserRound, XCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState, type FormEvent, type ReactNode } from 'react';
+import { IdCardCopyLink } from '@/components/idcard-copy';
 import { KIND_LABEL, RecordStateBadge, type RecordState, type Standing } from '@/components/people';
 import { Alert, Button, Card, cx, Empty, Field, LinkButton, Modal, PageHeader, Spinner, StatusBadge, Table } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
@@ -31,6 +32,8 @@ interface Profile {
   idCardNo: string;
   fullName: string;
   position: string | null;
+  /** สำเนาบัตร/พาสปอร์ตล่าสุด (กดดูแล้วระบบบันทึกว่าใครดู) */
+  idCardCopyId: number | null;
   names: string[];
   orgs: string[];
   summary: { visitCount: number; enteredDays: number; firstVisit: string | null; lastVisit: string | null; lastEntry: string | null };
@@ -49,6 +52,7 @@ interface Profile {
     dateTo: string;
     position: string | null;
     vehiclePlate: string | null;
+    idCardCopyId: number | null;
     entries: number;
     firstIn: string | null;
     lastOut: string | null;
@@ -88,7 +92,16 @@ export default function PersonPage() {
         <div className="flex items-start gap-4">
           <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-700"><UserRound className="h-7 w-7" /></div>
           <div className="min-w-0 flex-1">
-            <h2 className="text-xl font-extrabold text-navy-800">{data.fullName}</h2>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <h2 className="text-xl font-extrabold text-navy-800">{data.fullName}</h2>
+              {data.idCardCopyId ? (
+                <IdCardCopyLink copyId={data.idCardCopyId} className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-700 ring-1 ring-inset ring-brand-200 hover:bg-brand-100">
+                  <IdCard className="h-4 w-4" /> ดูสำเนาบัตร (ล่าสุด)
+                </IdCardCopyLink>
+              ) : (
+                <span className="text-xs text-slate-400">ไม่มีสำเนาบัตรในระบบ</span>
+              )}
+            </div>
             <dl className="mt-2 grid grid-cols-1 gap-x-8 gap-y-1.5 text-sm sm:grid-cols-2">
               <Info label="เลขบัตรประชาชน / พาสปอร์ต" value={fmtIdCard(data.idCardNo)} mono />
               <Info label="ตำแหน่ง / หน้าที่" value={data.position ?? '-'} />
@@ -180,7 +193,7 @@ export default function PersonPage() {
         {!data.visits.length ? (
           <Empty>ยังไม่มีประวัติ</Empty>
         ) : (
-          <Table head={['เลขที่คำขอ', 'บริษัท / วัตถุประสงค์', 'วันที่', 'ทะเบียนรถ', 'สถานะ', 'ผ่านป้อม (ครั้ง)', 'เข้าครั้งแรก', 'ออกล่าสุด']}>
+          <Table head={['เลขที่คำขอ', 'บริษัท / วัตถุประสงค์', 'วันที่', 'ทะเบียนรถ', 'สำเนาบัตร', 'สถานะ', 'ผ่านป้อม (ครั้ง)', 'เข้าครั้งแรก', 'ออกล่าสุด']}>
             {data.visits.map((v) => (
               <tr key={`${v.requestId}`}>
                 <td className="whitespace-nowrap px-3 py-2.5"><Link href={`/requests/${v.requestId}`} className="font-medium text-brand-700 hover:underline">{v.requestNo}</Link></td>
@@ -190,6 +203,13 @@ export default function PersonPage() {
                 </td>
                 <td className="whitespace-nowrap px-3 py-2.5">{fmtDate(v.dateFrom)}{v.dateTo !== v.dateFrom && ` – ${fmtDate(v.dateTo)}`}</td>
                 <td className="whitespace-nowrap px-3 py-2.5">{v.vehiclePlate || <span className="text-slate-400">ไม่มีรถ</span>}</td>
+                <td className="whitespace-nowrap px-3 py-2.5">
+                  {v.idCardCopyId ? (
+                    <IdCardCopyLink copyId={v.idCardCopyId} className="inline-flex items-center gap-1 text-brand-700 hover:underline">
+                      <IdCard className="h-4 w-4" /> ดูสำเนา
+                    </IdCardCopyLink>
+                  ) : <span className="text-slate-400">-</span>}
+                </td>
                 <td className="px-3 py-2.5"><StatusBadge status={v.status} /></td>
                 <td className="px-3 py-2.5 text-center">{v.entries}</td>
                 <td className="whitespace-nowrap px-3 py-2.5">{v.firstIn ? fmtDateTime(v.firstIn) : '-'}</td>
