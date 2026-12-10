@@ -1,5 +1,5 @@
 /**
- * Development seed: master data, one demo user per role, and sample requests.
+ * Seed: master data and one demo user per role. Sample news + requests only with SEED_SAMPLES=1.
  * Every demo account uses the password below — change or remove them before going live.
  */
 import { PrismaClient, RequestStatus, RoleCode } from '@prisma/client';
@@ -109,7 +109,9 @@ async function main() {
   // หัวหน้าฝ่ายของผู้ยื่นคำขอ: requests from ENG go to the ENG manager.
   await prisma.approvalRule.create({ data: { departmentId: engDept.id, approverUserId: approver.id } });
 
-  await prisma.news.createMany({
+  // Sample news + sample requests only on request (SEED_SAMPLES=1): a real install starts with no demo data, only the demo users.
+  const withSamples = process.env.SEED_SAMPLES === '1';
+  if (withSamples) await prisma.news.createMany({
     data: [
       { title: 'ประกาศปรับปรุงระเบียบการเข้าพื้นที่โรงงาน ฉบับปรับปรุง พ.ศ. 2569', category: 'ANNOUNCE', createdBy: hr.id, publishedAt: day(-3) },
       { title: 'แนวทางการประเมินความเสี่ยง (จป.)', category: 'GUIDELINE', createdBy: safety.id, publishedAt: day(-6) },
@@ -135,7 +137,7 @@ async function main() {
 
   const yearBe = day(0).getUTCFullYear() + 543;
   let n = 0;
-  for (const s of samples) {
+  for (const s of withSamples ? samples : []) {
     n++;
     const visitDate = day(s.offset);
     const created = new Date(visitDate.getTime() - 3 * 86400000);
@@ -224,7 +226,7 @@ async function main() {
       from = a.to;
     }
   }
-  await prisma.requestNoSequence.create({ data: { yearBe, lastNo: n } });
+  if (withSamples) await prisma.requestNoSequence.create({ data: { yearBe, lastNo: n } });
 
   console.log(`Seeded. Demo users (password "${DEMO_PASSWORD}"): ad, h, s, ap, r, g1 (ป้อม 1), g2 (ป้อม 2)`);
 }
