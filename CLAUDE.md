@@ -95,7 +95,7 @@ The request detail API returns `pendingApprovers` and `canApprove` for the viewe
   A ฝ่าย may have several heads (customer decision: either may approve); removing APPROVER clears that person's ฝ่าย.
   Rules with a risk level are untouched.
   HR-sourced profiles are read-only there; only roles and active flag change.
-- Org levels in HR: Cmb1 = ฝ่าย (17), Cmb2 = ส่วน, Cmb3 = แผนก, Cmb4 = หน่วย. Customer chose ฝ่าย for approval.
+- Org levels in HR: Cmb1 = ฝ่าย (10 ฝ่ายที่มีพนักงานทำงานอยู่ ตรวจสดจาก HR 10 ธ.ค. 2569; "17" ที่เคยบันทึกไว้นับรวมฝ่ายที่ไม่มีคนแล้ว), Cmb2 = ส่วน, Cmb3 = แผนก, Cmb4 = หน่วย. Customer chose ฝ่าย for approval.
 
 ## Status (as of 30 ต.ค. 2569)
 
@@ -120,7 +120,7 @@ Verified: HR connection, HR search, wrong-password rejection, and **a successful
 - **Position → role mapping** (proposed, awaiting go-ahead): table in settings mapping exact `PositionNameT`
   values to roles, applied on every login. Relevant HR positions found: พนักงานรักษาความปลอดภัย (64),
   รองหัวหน้ากะรักษาความปลอดภัย (3) → รปภ.; หัวหน้าแผนกความปลอดภัยและอาชีวอนามัย (6) → จป.;
-  ผู้จัดการฝ่ายบริหารทรัพยากรมนุษย์และธุรการ → HR; ผู้จัดการฝ่าย… exists for only 5 of 17 ฝ่าย.
+  ผู้จัดการฝ่ายบริหารทรัพยากรมนุษย์และธุรการ → HR; ผู้จัดการฝ่าย… exists for only some ฝ่าย (counted earlier out of the older "17").
   Do not match on keywords ("ความปลอดภัย" also matches guards).
 - Before go-live: deploy to a company server (production build, real PostgreSQL + backups, run as service),
   HTTPS (phone camera QR scanning needs it), assign real roles + ฝ่าย heads, disable demo accounts and change
