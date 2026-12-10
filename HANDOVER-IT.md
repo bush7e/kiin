@@ -18,8 +18,13 @@
 | อินเทอร์เน็ตตอนติดตั้ง/build | npm + ฟอนต์ Google; แอดมินที่ปักหมุดป้อมต้องโหลดแผนที่ OpenStreetMap ได้ |
 
 ## 3. ลำดับติดตั้ง (ย่อ)
+
+**Windows — ทางลัด:** เตรียม Node.js 22+ และ PostgreSQL (ฐานข้อมูล UTF-8) แล้วรันตามลำดับ `install\1-setup.bat` → `install\2-services.bat` (Run as administrator, ต้องมี nssm.exe) → ตั้ง HTTPS ที่ IIS → `install\3-check.bat` (ตรวจความพร้อมทั้งหมด) รายละเอียดอยู่ต้น `DEPLOY.md`
+
+หรือทำเองทีละขั้น:
+
 1. สร้างฐานข้อมูล UTF-8 → คัดลอก `api/.env.example` เป็น `api/.env` แล้วใส่ค่า: `DATABASE_URL`, `JWT_SECRET` (สุ่มใหม่), `NODE_ENV=production`, `HOST=127.0.0.1`, `PUBLIC_URL=https://<โดเมน>`, `HRM_*`
-2. ใน `api/`: `npm ci` → `npx prisma migrate deploy` → `npm run seed` → `npm run handover-data` → `npm run build`
+2. ใน `api/`: `npm ci` → `npx prisma generate` → `npx prisma migrate deploy` → `npm run seed` → `npm run handover-data` → `npm run build`
 3. ใน `web/`: `npm ci` → `npm run build` (ถ้าฟอนต์ล้มเหลว รันซ้ำ)
 4. รัน api (พอร์ต 4000) และ web (พอร์ต 3000) เป็น service → reverse proxy + HTTPS (`DEPLOY.md` ข้อ 6–7)
 

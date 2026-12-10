@@ -59,6 +59,17 @@ CREATE USER visitor WITH PASSWORD 'ตั้งรหัสยาวๆ';
 CREATE DATABASE visitor_permit OWNER visitor ENCODING 'UTF8' TEMPLATE template0;
 ```
 
+## ทางลัดบน Windows (แนะนำ) — 3 ไฟล์ในโฟลเดอร์ `install\`
+
+แทนที่จะทำข้อ 4–6 ด้วยมือ ใช้ 3 ไฟล์นี้ตามลำดับ (ดับเบิลคลิก หรือรันใน Command Prompt) — ต้องมี Node.js 22+ และ PostgreSQL (สร้างฐานข้อมูล UTF-8 ไว้แล้วตามข้อ 3) ก่อน
+
+1. `install\1-setup.bat` — ถามค่า (ฐานข้อมูล, https://โดเมน, รหัส CyberHRM) แล้วสร้าง `api/.env` (สุ่ม `JWT_SECRET` ให้เอง) → ติดตั้ง → สร้างตาราง → seed → นำเข้าแบบฟอร์มและชุดอบรม → build ทำซ้ำได้ ไม่ทับข้อมูลเดิม
+2. `install\2-services.bat` — รัน "ในฐานะผู้ดูแล (Run as administrator)" ลงทะเบียน api + web เป็น service ด้วย NSSM (ต้องมี `nssm.exe` ในโฟลเดอร์ `install\` หรือใน PATH)
+3. ตั้ง HTTPS ที่ IIS ตามข้อ 7 แล้วรัน `install\3-check.bat` — ตรวจ `.env`, ฐานข้อมูล, CyberHRM, service ทั้งสองตัว, HTTPS และบัญชีทดลองที่ยังใช้รหัส 0000 (✔ ผ่าน / ⚠ เตือน / ✖ ต้องแก้)
+
+> สคริปต์ทดสอบบน Windows แล้ว (ติดตั้งจาก zip บนฐานข้อมูลเปล่า) ยกเว้นส่วน service (NSSM) และ HTTPS ซึ่งขึ้นกับเซิร์ฟเวอร์จริง
+> ถ้าใช้ Linux ทำตามข้อ 4–6 ด้านล่างแทน
+
 ## 4. วางโค้ดและตั้งค่า
 
 แตกไฟล์ zip ซอร์สโค้ดไว้ เช่น `/opt/visitor-permit` (Linux) หรือ `D:\visitor-permit` (Windows) — จะได้โฟลเดอร์ `api/` และ `web/`
@@ -98,6 +109,7 @@ node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```bash
 cd api
 npm ci
+npx prisma generate            # สร้างตัวเชื่อมฐานข้อมูล (ต้องทำก่อน seed / build)
 npx prisma migrate deploy      # สร้างตารางทั้งหมด
 npm run seed                   # ครั้งแรกครั้งเดียว: ข้อมูลตั้งต้น + บัญชีทดลอง (ถ้ามีผู้ใช้แล้วจะข้ามเอง) — ไม่สร้างคำขอตัวอย่าง
 npm run handover-data          # ครั้งแรกครั้งเดียว: ไฟล์ PDF แบบฟอร์ม FM-51110-60 / SD-50000-100 + ชุดอบรมและข้อสอบพร้อมรูป (ต้องรันหลัง seed)
