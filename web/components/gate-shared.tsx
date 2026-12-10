@@ -307,7 +307,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
       )}
 
       {group && canRecord && (
-        <div className="sticky bottom-0 -mx-5 -mb-5 rounded-b-3xl border-t border-slate-200 bg-white/95 p-4 backdrop-blur">
+        <div className="sticky bottom-0 -mx-4 -mb-4 sm:-mx-5 sm:-mb-5 rounded-b-3xl border-t border-slate-200 bg-white/95 p-4 backdrop-blur">
           {groupErrors.length > 0 && (
             <ul className="mb-3 space-y-1 rounded-xl bg-red-50 p-3 text-sm text-red-700">
               {groupErrors.map((e, i) => <li key={i}>{e.name && <b>{e.name}: </b>}{e.reason}</li>)}

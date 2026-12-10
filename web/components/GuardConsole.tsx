@@ -10,6 +10,7 @@ import { GATE_KEY, GATE_NAME, GateButton, GateDetail, HoldTag, OverdueTag, QrSca
 import { Alert, Button, cx, Empty, Modal, Spinner } from './ui';
 import { ZoneCardChip } from './zone-card';
 import { GateHereBanner, useGateHere } from './gate-geo';
+import { geoBody } from '@/lib/geo';
 
 type Tab = 'wait' | 'inside' | 'left';
 interface Row { visitor: Visitor; req: GateRequest }
@@ -52,6 +53,8 @@ export function GuardConsole() {
   });
   // พื้นที่ป้อม on: the gate is wherever the phone is (any guard may work either gate); off: assigned / picked as before.
   const here = useGateHere();
+  // พื้นที่ป้อม on and the phone is not inside a gate's circle: no scanning, no typing (the server refuses too).
+  const locked = here.checked && !here.gate;
   const gate: GateKind | null = here.checked ? here.gate : assigned ?? pickedGate;
 
   const today = useApi<GateRequest[]>('/gate/today');
@@ -109,7 +112,7 @@ export function GuardConsole() {
         if (first) return; // do not replay scans from before this screen was opened
         const fresh = feed.scans.filter((x) => x.client !== clientId.current).pop();
         if (!fresh) return;
-        const res = await api<{ visitorId: number | null; group: boolean; request: GateRequest }>(`/gate/qr/${encodeURIComponent(fresh.token)}`);
+        const res = await api<{ visitorId: number | null; group: boolean; request: GateRequest }>(`/gate/qr/${encodeURIComponent(fresh.token)}?echo=1`);
         if (stop) return;
         setSelected({ request: res.request, highlight: res.visitorId ?? undefined, group: res.group, scanned: true });
         setFlash({ text: `สแกนจากอุปกรณ์อื่น · ${fresh.by}`, id: Date.now() });
@@ -143,8 +146,13 @@ export function GuardConsole() {
     if (!t) return;
     setScanOpen(false);
     setMessage(null);
+    if (locked) {
+      setMessage('อยู่นอกพื้นที่ป้อม — สแกนและพิมพ์ค้นหาไม่ได้ ให้เดินไปที่ป้อม 1 หรือป้อม 2 ก่อน');
+      return;
+    }
     try {
-      const res = await api<{ visitorId: number | null; group: boolean; request: GateRequest }>(`/gate/qr/${encodeURIComponent(t)}?client=${clientId.current}${gate ? `&gate=${gate}` : ''}`);
+      const geo = new URLSearchParams(Object.entries(geoBody()).map(([k, v]) => [k, String(v)])).toString();
+      const res = await api<{ visitorId: number | null; group: boolean; request: GateRequest }>(`/gate/qr/${encodeURIComponent(t)}?client=${clientId.current}${gate ? `&gate=${gate}` : ''}${geo ? `&${geo}` : ''}`);
       setSelected({ request: res.request, highlight: res.visitorId ?? undefined, group: res.group, scanned: true });
       setToken('');
     } catch (e) {
@@ -220,10 +228,10 @@ export function GuardConsole() {
 
       {/* phones: the scanner comes first, right under the header */}
       <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:hidden">
-        <Button className="w-full py-4 text-lg" onClick={() => setScanOpen(true)}><ScanLine className="h-6 w-6" /> สแกน QR Code</Button>
+        <Button className="w-full py-4 text-lg" disabled={locked} onClick={() => setScanOpen(true)}><ScanLine className="h-6 w-6" /> สแกน QR Code</Button>
         <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); void lookup(token); }}>
-          <input className="input" placeholder="หรือพิมพ์เลขที่บนบัตร เช่น 0044" inputMode="numeric" value={token} onChange={(e) => setToken(e.target.value)} />
-          <Button type="submit" variant="outline">ตรวจสอบ</Button>
+          <input className="input disabled:bg-slate-100" disabled={locked} placeholder="หรือพิมพ์เลขที่บนบัตร เช่น 0044" inputMode="numeric" value={token} onChange={(e) => setToken(e.target.value)} />
+          <Button type="submit" variant="outline" disabled={locked}>ตรวจสอบ</Button>
         </form>
       </section>
 
@@ -424,24 +432,25 @@ export function GuardConsole() {
         <div className="space-y-4 sm:space-y-5">
           <section className="hidden rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:block">
             <h2 className="mb-3 flex items-center gap-2 font-semibold text-navy-800"><QrCode className="h-5 w-5 text-brand-600" /> สแกน QR Code / บัตรผ่าน</h2>
-            <button onClick={() => setScanOpen(true)} className="group relative mx-auto flex h-44 w-full max-w-64 flex-col items-center justify-center gap-2 rounded-2xl bg-brand-50/60 transition hover:bg-brand-50">
+            <button disabled={locked} onClick={() => setScanOpen(true)} className={cx(locked && 'cursor-not-allowed opacity-40 grayscale', 'group relative mx-auto flex h-44 w-full max-w-64 flex-col items-center justify-center gap-2 rounded-2xl bg-brand-50/60 transition hover:bg-brand-50')}>
               {['left-2 top-2 border-l-4 border-t-4 rounded-tl-xl', 'right-2 top-2 border-r-4 border-t-4 rounded-tr-xl', 'bottom-2 left-2 border-b-4 border-l-4 rounded-bl-xl', 'bottom-2 right-2 border-b-4 border-r-4 rounded-br-xl'].map((c) => (
                 <span key={c} className={cx('absolute h-8 w-8 border-brand-600', c)} />
               ))}
               <ScanLine className="h-14 w-14 text-brand-600 transition group-hover:scale-110" />
               <span className="text-sm font-semibold text-brand-700">แตะเพื่อเปิดกล้องสแกน</span>
             </button>
-            <Button className="mt-3 w-full py-3 text-base" onClick={() => setScanOpen(true)}><Camera className="h-5 w-5" /> สแกน QR Code</Button>
+            <Button className="mt-3 w-full py-3 text-base" disabled={locked} onClick={() => setScanOpen(true)}><Camera className="h-5 w-5" /> สแกน QR Code</Button>
             <div className="my-3 flex items-center gap-3 text-xs text-slate-400"><span className="h-px flex-1 bg-slate-200" />หรือ<span className="h-px flex-1 bg-slate-200" /></div>
             <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void lookup(token); }}>
-              <input className="input" placeholder="พิมพ์เลขที่บนบัตร เช่น 0044" inputMode="numeric" value={token} onChange={(e) => setToken(e.target.value)} />
-              <Button type="submit" variant="outline">ตรวจสอบ</Button>
+              <input className="input disabled:bg-slate-100" disabled={locked} placeholder="พิมพ์เลขที่บนบัตร เช่น 0044" inputMode="numeric" value={token} onChange={(e) => setToken(e.target.value)} />
+              <Button type="submit" variant="outline" disabled={locked}>ตรวจสอบ</Button>
             </form>
           </section>
 
           <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm">
             <h2 className="mb-3 flex items-center gap-2 font-semibold text-navy-800"><Car className="h-5 w-5 text-brand-600" /> ตรวจสอบทะเบียนรถ</h2>
-            <input className="input" placeholder="พิมพ์ทะเบียนรถ เช่น กข 1234" value={plateQ} onChange={(e) => setPlateQ(e.target.value)} />
+            <input className="input disabled:bg-slate-100" disabled={locked} placeholder="พิมพ์ทะเบียนรถ เช่น กข 1234" value={plateQ} onChange={(e) => setPlateQ(e.target.value)} />
+            {locked && <p className="mt-2 text-sm font-medium text-red-600">อยู่นอกพื้นที่ป้อม — ใช้ไม่ได้จนกว่าจะเดินเข้าไปที่ป้อม 1 หรือป้อม 2</p>}
             {plateQ.trim() && (
               <ul className="mt-3 space-y-2">
                 {!plateMatches.length && <li className="flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"><XCircle className="h-4 w-4 shrink-0" /> ไม่พบทะเบียนนี้ในรายการที่ได้รับอนุญาตวันนี้</li>}

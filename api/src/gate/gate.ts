@@ -229,9 +229,21 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     return { last: this.scanSeq, scans: this.scans.filter((x) => x.seq > since && (!gate || x.gate === gate)) };
   }
 
-  async lookupQr(token: string, scanned?: { client: string; by: string; gate: GateKind | null }) {
+  /**
+   * Scanning a pass or typing a request number. With พื้นที่ป้อม on, a guard (not ADMIN) must be inside a gate's circle for this too
+   * (user, 10 ธ.ค. 2569: outside the area they may not scan or type). The one exception: a guard console on a desktop PC showing a scan that
+   * a phone just made and the server already checked (`echo`, only for a token scanned within the last minute).
+   */
+  async lookupQr(user: AuthUser, token: string, geo: GeoDto, scanned?: { client: string; by: string; gate: GateKind | null }, echo = false) {
+    let gateAt: GateKind | null = null;
+    const guard = user.roles.includes('SECURITY') && !user.roles.includes('ADMIN');
+    if (guard && (await loadGeofence(this.prisma)).enabled) {
+      const t = token.trim();
+      const shown = echo && this.scans.some((x) => x.token === t && Date.now() - x.at < 60_000);
+      if (!shown) gateAt = (await resolveGate(this.prisma, user, undefined, geo)).gate;
+    }
     const res = await this.findQr(token);
-    if (scanned) this.scans.push({ seq: ++this.scanSeq, at: Date.now(), token: token.trim(), ...scanned });
+    if (scanned) this.scans.push({ seq: ++this.scanSeq, at: Date.now(), token: token.trim(), ...scanned, gate: gateAt ?? scanned.gate });
     return res;
   }
 
@@ -683,8 +695,8 @@ export class GateController {
   constructor(private readonly gate: GateService) {}
 
   @Get('qr/:token')
-  lookup(@CurrentUser() user: AuthUser, @Param('token') token: string, @Query('client') client?: string, @Query('gate') gate?: string) {
-    return this.gate.lookupQr(token, client ? { client, by: user.fullName, gate: asGate(gate) } : undefined);
+  lookup(@CurrentUser() user: AuthUser, @Param('token') token: string, @Query() geo: GeoDto, @Query('client') client?: string, @Query('gate') gate?: string, @Query('echo') echo?: string) {
+    return this.gate.lookupQr(user, token, geo, client ? { client, by: user.fullName, gate: asGate(gate) } : undefined, echo === '1');
   }
 
   @Get('geofence')

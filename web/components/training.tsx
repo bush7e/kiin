@@ -398,6 +398,7 @@ interface LinkInfo {
   open: boolean;
   closedReason: string | null;
   baseUrl: string | null;
+  lanUrl?: string | null;
 }
 
 /** Copy that also works on plain http (LAN address), where navigator.clipboard is not available. */
@@ -441,7 +442,9 @@ export function TrainingLinkDialog({ requestId, setName, passed, total, onClose 
   );
   useEffect(() => void make(false), [make]);
 
-  const url = info?.token ? `${info.baseUrl ?? window.location.origin}/t/${info.token}` : '';
+  // On localhost nobody else can open the link, so use this PC's office-network address instead (when known).
+  const here = typeof window !== 'undefined' && /^(localhost|127.)/.test(window.location.hostname) ? (info?.lanUrl ?? null) : null;
+  const url = info?.token ? `${info.baseUrl ?? here ?? window.location.origin}/t/${info.token}` : '';
   const message = `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด (${setName})\nเปิดลิงก์แล้วกรอกเลขบัตรประชาชนของคุณ ดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}`;
   const lan = /^http:\/\/(localhost|127\.|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url);
 

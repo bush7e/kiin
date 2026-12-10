@@ -19,7 +19,7 @@ const RISK_CHIP = {
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex gap-3 py-1.5 text-sm">
+    <div className="flex gap-3 py-1 text-[13px]">
       <dt className="w-20 shrink-0 text-slate-500">{label}</dt>
       <dd className="min-w-0 flex-1 font-medium text-slate-800">{children}</dd>
     </div>
@@ -106,7 +106,7 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
       <div className="grid grid-cols-1 justify-items-center gap-5 print:grid-cols-2 print:gap-4">
         <div className="flex w-full flex-col items-center gap-2 break-inside-avoid">
           <article id="pass-group" className={cx('w-full max-w-sm overflow-hidden rounded-3xl bg-white print:shadow-none', card ? card.frame : 'shadow-lg ring-1 ring-slate-200 print:ring-slate-400')}>
-            <header className={cx('relative overflow-hidden px-5 pb-9 pt-5', card ? card.header : 'bg-gradient-to-br from-navy-800 via-brand-700 to-brand-600 text-white')}>
+            <header className={cx('relative overflow-hidden px-4 pb-7 pt-3.5', card ? card.header : 'bg-gradient-to-br from-navy-800 via-brand-700 to-brand-600 text-white')}>
               {/* decoration: soft circles + fine diagonal lines */}
               <div className="absolute -right-10 -top-12 h-36 w-36 rounded-full bg-white/15" />
               <div className="absolute -bottom-12 right-16 h-28 w-28 rounded-full bg-white/10" />
@@ -115,15 +115,15 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
               <div className="relative flex items-center gap-3">
                 <span className="rounded-xl bg-white p-1 shadow-md"><Brand className="h-9" nameFrom="none" /></span>
                 <div className="leading-tight">
-                  <div className="text-base font-bold">บัตรผ่านเข้าพื้นที่</div>
+                  <div className="whitespace-nowrap text-base font-bold">บัตรผ่านเข้าพื้นที่</div>
                   <div className={cx('text-[11px]', card?.solidSub ?? 'text-blue-100')}>บริษัท น้ำตาลสุรินทร์ จำกัด</div>
                 </div>
-                <span className={cx('ml-auto text-[10px] font-semibold tracking-[0.2em]', card?.solidSub ?? 'text-blue-100')}>VISITOR PASS</span>
+                <span className={cx('ml-auto whitespace-nowrap text-[10px] font-semibold tracking-[0.2em] max-[400px]:hidden', card?.solidSub ?? 'text-blue-100')}>VISITOR PASS</span>
               </div>
               {card && (
-                <div className="relative mt-5 flex items-end justify-between gap-3">
+                <div className="relative mt-3 flex items-end justify-between gap-3">
                   <div className="leading-none">
-                    <div className="text-[2.6rem] font-black leading-none tracking-tight drop-shadow-sm">{card.name}</div>
+                    <div className="text-[2.2rem] font-black leading-none tracking-tight drop-shadow-sm">{card.name}</div>
                     <div className={cx('mt-1.5 text-[11px] font-bold tracking-[0.3em]', card.solidSub)}>{card.en}</div>
                   </div>
                   <div className="flex flex-col items-end gap-1.5">
@@ -134,34 +134,37 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
               )}
             </header>
 
-            <div className="-mt-5 rounded-t-3xl bg-white px-5 pt-6">
+            <div className="-mt-4 rounded-t-3xl bg-white px-4 pt-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2.5 py-1 text-xs font-semibold text-green-700 ring-1 ring-inset ring-green-200">
                   <CheckCircle2 className="h-3.5 w-3.5" /> อนุมัติแล้ว
                 </span>
                 <span className="text-xs text-slate-500">เลขที่ {r.requestNo}</span>
               </div>
-              <h2 className="mt-3 break-words text-2xl font-bold leading-tight text-navy-800">{r.applicantOrg}</h2>
-              <p className="text-sm text-slate-600">ผู้เข้าพื้นที่ {visitors.length} คน · สแกน QR ครั้งเดียวทั้งคณะ</p>
+              <h2 className="mt-2 break-words text-lg font-bold leading-snug text-navy-800">{r.applicantOrg}</h2>
+              <p className="text-xs text-slate-600">ผู้เข้าพื้นที่ {visitors.length} คน · สแกน QR ครั้งเดียวทั้งคณะ</p>
 
-              <div className="my-4 flex justify-center">
-                <div className={cx('rounded-2xl border-2 border-dashed p-3', card ? card.qr : 'border-brand-200 bg-white')}>
+              <div className="my-2.5 flex justify-center">
+                <div className={cx('rounded-2xl border-2 border-dashed p-2', card ? card.qr : 'border-brand-200 bg-white')}>
                   <div className="rounded-lg bg-white p-1.5">
-                  <QRCodeSVG value={r.groupToken!} size={168} level="M" />
+                  <QRCodeSVG value={r.groupToken!} size={148} level="M" />
                   </div>
                 </div>
               </div>
-              <p className="text-center text-xs text-slate-500">แสดง QR นี้ที่ป้อม รปภ. ตอนเข้าและออกจากพื้นที่</p>
+              <div className="mx-auto max-w-[16rem] rounded-2xl border-2 border-navy-800 bg-slate-50 px-3 py-1 text-center">
+                <div className="text-[11px] font-semibold text-slate-500">เลขที่บัตร · สแกนไม่ได้ ให้บอก รปภ. เลขนี้</div>
+                <div className="text-3xl font-black leading-tight tracking-wider text-navy-800 tabular-nums">{r.requestNo}</div>
+              </div>
+              <p className="mt-1 text-center text-[11px] text-slate-500">แสดง QR นี้ที่ป้อม รปภ. ตอนเข้าและออกจากพื้นที่</p>
 
-              <div className="mt-3 border-t border-slate-100 pt-2">
-                <div className="mb-1 text-xs font-medium text-slate-500">รายชื่อผู้เข้าพื้นที่</div>
+              <div className="mt-2 border-t border-slate-100 pt-1.5">
+                <div className="mb-0.5 text-[11px] font-medium text-slate-500">รายชื่อผู้เข้าพื้นที่</div>
                 <ol className="divide-y divide-slate-100 text-sm">
                   {visitors.map((v, i) => (
-                    <li key={v.id} className="flex items-start gap-2 py-1.5">
+                    <li key={v.id} className="flex items-start gap-2 py-1">
                       <span className="w-5 shrink-0 pt-0.5 text-xs text-slate-400">{i + 1}</span>
                       <span className="min-w-0 flex-1">
-                        <span className="block font-medium text-slate-800">{v.fullName}</span>
-                        {v.position && <span className="block text-xs text-slate-500">{v.position}</span>}
+                        <span className="block text-[13px] font-medium leading-tight text-slate-800">{v.fullName}{v.position && <span className="text-[11px] font-normal text-slate-500"> · {v.position}</span>}</span>
                       </span>
                       {v.vehiclePlate && <span className="shrink-0 text-xs text-slate-600">{v.vehiclePlate}</span>}
                     </li>
@@ -170,11 +173,9 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
               </div>
 
               <dl className="mt-1 divide-y divide-slate-100 border-t border-slate-100">
-                <Row label="วันที่">{fmtVisitDate(r)}</Row>
-                <Row label="เวลา">{r.timeFrom} – {r.timeTo} น.</Row>
+                <Row label="วัน-เวลา">{fmtVisitDate(r)} · {r.timeFrom}–{r.timeTo} น.</Row>
                 <Row label="ผู้พาเข้า">{r.requester.fullName}{r.requester.phone && <span className="font-normal text-slate-500"> · โทร {r.requester.phone}</span>}</Row>
-                <Row label="โซน"><span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1"><ZoneCardChip factoryAccess={r.factoryAccess} /><span>{r.factoryAccess === false ? 'เฉพาะโซนออฟฟิศ' : 'ออฟฟิศ + โรงงาน'}</span></span></Row>
-                <Row label="พื้นที่">
+                                <Row label="พื้นที่">
                   <span className="flex flex-wrap gap-1">
                     {r.areas.map((a) => <span key={a.area.id} className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">{a.area.name}</span>)}
                     {r.areaOther && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">อื่นๆ: {r.areaOther}</span>}
@@ -183,7 +184,7 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
               </dl>
             </div>
 
-            <footer className="mt-3 flex items-center justify-between gap-2 border-t border-dashed border-slate-300 bg-slate-50 px-5 py-3">
+            <footer className="mt-3 flex items-center justify-between gap-2 border-t border-dashed border-slate-300 bg-slate-50 px-4 py-2">
               <span className={cx('inline-flex items-center gap-1 text-xs font-medium', r.photoRequested ? 'text-green-700' : 'text-red-600')}>
                 {r.photoRequested ? <Camera className="h-4 w-4" /> : <CameraOff className="h-4 w-4" />}
                 {r.photoRequested ? 'อนุญาตถ่ายภาพ' : 'ห้ามถ่ายภาพ'}

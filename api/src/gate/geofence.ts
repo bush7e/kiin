@@ -123,7 +123,7 @@ export async function resolveGate(
   const { inside, nearest } = locate(fence, at);
   if (!inside) {
     const where = nearest ? ` (ห่าง${GATE_SHORT[nearest.gate]} ${fmtDistance(nearest.distance)})` : '';
-    throw new BadRequestException(`คุณอยู่นอกพื้นที่ป้อม${where} — บันทึกเข้า/ออกได้เฉพาะเมื่ออยู่ที่ป้อม 1 หรือป้อม 2`);
+    throw new BadRequestException(`คุณอยู่นอกพื้นที่ป้อม${where} — สแกน / พิมพ์ค้นหา / บันทึกเข้า-ออกได้เฉพาะเมื่ออยู่ที่ป้อม 1 หรือป้อม 2`);
   }
   return {
     gate: inside.gate,

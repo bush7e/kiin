@@ -30,6 +30,7 @@ import { AuthProvider, isGuardOnly, useAuth, type Tasks } from '@/lib/auth';
 import { fmtDateTime, ROLE_LABEL } from '@/lib/format';
 import type { RoleCode } from '@/lib/types';
 import { Brand } from './Brand';
+import { InstallApp } from './InstallApp';
 import { cx, Spinner } from './ui';
 
 const NAV_KEY = 'svp_nav_collapsed';
@@ -146,6 +147,8 @@ function Shell({ children }: { children: ReactNode }) {
               );
             })}
           </nav>
+          {/* phones only: put an icon of the site on the home screen */}
+          <div className="px-3 pb-3 lg:hidden"><InstallApp /></div>
           <div className={cx('hidden px-3 pb-3 lg:block', collapsed && 'lg:px-2')}>
             <div className="mb-3 h-px bg-gradient-to-r from-transparent via-white/20 to-transparent" />
             <button

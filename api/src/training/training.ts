@@ -1,3 +1,4 @@
+import { networkInterfaces } from 'os';
 import {
   BadRequestException,
   Body,
@@ -70,6 +71,17 @@ function publicUrl() {
     }
   }
   return url && /^https?:\/\/[\w.-]+(:\d+)?\/?$/.test(url) ? url.replace(/\/+$/, '') : null;
+}
+
+/** This PC's office-network address (dev / LAN use only): lets a link made on localhost still open on other phones. */
+function lanUrl() {
+  if (process.env.NODE_ENV === 'production') return null;
+  for (const list of Object.values(networkInterfaces())) {
+    for (const n of list ?? []) {
+      if (n.family === 'IPv4' && !n.internal && /^(192.168.|10.|172.(1[6-9]|2d|3[01]).)/.test(n.address)) return `http://${n.address}:3000`;
+    }
+  }
+  return null;
 }
 
 /** Quiz pictures: stored as <uuid>.<ext> in UPLOAD_DIR; only names of this shape are ever served. */
@@ -322,6 +334,8 @@ export class TrainingService {
       closedReason: closed,
       /** Address the visitors use (set PUBLIC_URL in api/.env when IT puts the site online); null = the browser's own address. */
       baseUrl: publicUrl(),
+      /** Fallback when the host opened the form on localhost (nobody else can open that). */
+      lanUrl: lanUrl(),
     };
   }
 

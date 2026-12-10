@@ -32,10 +32,10 @@ Note: `brand-200/300/400` exist only in `sky-bright`; in the navy theme classes 
 ## Running (Windows)
 
 PowerShell blocks `npm.ps1` on this machine — use `npm.cmd` or a Command Prompt / Git Bash terminal.
-Three terminals: `npm.cmd run db` → wait for "PostgreSQL ready" → `npm.cmd run api` → `npm.cmd run web`.
-Open http://localhost:3000 (LAN: http://<this PC's Wi-Fi IP>:3000 — it is DHCP, was 192.168.230.106 on 2 ธ.ค. 2569, 192.168.230.135 on 7 ธ.ค. 2569, 192.168.0.121 later on 7 ธ.ค. 2569, 10.69.16.108 on 8 ธ.ค. 2569 — new network, back to 192.168.230.135 on 9 ธ.ค. 2569, 192.168.0.124 later on 9 ธ.ค. 2569, 172.16.1.119 on 10 ธ.ค. 2569).
+Three terminals: `npm.cmd run db` (in `api/`) → wait for "PostgreSQL ready" → `npm.cmd run dev` in `api/` → `npm.cmd run dev` in `web/` (there are no `api` / `web` scripts).
+Open http://localhost:3000 (LAN: http://<this PC's Wi-Fi IP>:3000 — it is DHCP, was 192.168.230.106 on 2 ธ.ค. 2569, 192.168.230.135 on 7 ธ.ค. 2569, 192.168.0.121 later on 7 ธ.ค. 2569, 10.69.16.108 on 8 ธ.ค. 2569 — new network, back to 192.168.230.135 on 9 ธ.ค. 2569, 192.168.0.124 later on 9 ธ.ค. 2569, 172.16.1.119 on 10 ธ.ค. 2569, 10.248.116.108 later on 10 ธ.ค. 2569).
 The IP must be listed in `allowedDevOrigins` (127.0.0.1 is listed too, for testing in the in-app browser) (`web/next.config.ts`, restart `web` after editing) or pages opened by IP keep running stale JS.
-Phone camera scanning needs HTTPS: `node scripts/https-proxy.mjs` in `web/` → https://<IP>:3443 (or preview_start "https"; self-signed cert in `web/.certs`, regenerated 10 ธ.ค. 2569 for 172.16.1.119, 192.168.0.124, 192.168.230.135, 10.69.16.108, .230.106, 192.168.0.121 + localhost, valid to Dec 2029 — regenerate with openssl when the IP changes, or the phone shows a name mismatch).
+Phone camera scanning needs HTTPS: `node scripts/https-proxy.mjs` in `web/` → https://<IP>:3443 (or preview_start "https"; self-signed cert in `web/.certs`, regenerated 10 ธ.ค. 2569 for 10.248.116.108, 172.16.1.119, 192.168.0.124, 192.168.230.135, 10.69.16.108, .230.106, 192.168.0.121 + localhost, valid to Dec 2029 — regenerate with openssl when the IP changes, or the phone shows a name mismatch).
 
 Checks: `cd web && npx tsc --noEmit`, `cd api && npx tsc --noEmit -p .`. There is no automated test suite;
 features were verified with ad-hoc API scripts and the in-app browser.
@@ -141,6 +141,11 @@ The password is shorter than the 8 characters change-password requires — fine 
 
 ## Gotchas
 
+- Rows inserted straight into the DB (demo data) must also bump `request_no_sequences.lastNo`, or the next real request collides on `requestNo` (unique) and saving fails.
+- Training link dialog: when the form is opened on localhost the link uses this PC's LAN address (`lanUrl` from the API, dev only); `PUBLIC_URL` wins when set. Dev servers are slow on first open of a page (compile) — do not click twice, each save creates a draft.
+- QR pass (`web/app/print/[id]/passes/page.tsx`) is compact (~790 px tall, fits a phone) and shows the request number in a big box under the QR — the number guards type when the camera fails.
+- Never put `overflow-x` on `<html>` (globals.css): it makes `<body>` a scroll box and breaks the sticky side menu.
+
 - Prisma `generate` fails with EPERM while the API is running (engine DLL locked). Types still regenerate and
   `nest start --watch` reloads fine; restart the API if runtime client errors appear.
 - `prisma migrate reset` requires explicit user consent (`PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION`); ask first,
@@ -182,6 +187,10 @@ one `vehiclePlate` per visitor (the form copies the car's plate to each rider on
 ignoring spacing/case). The PDF layout was deliberately left unchanged (customer). The people search (`/people`) and profile show the cars a
 person has come with (`vehicles` in `api/src/people/people.ts`: distinct plates, newest first; the profile also has a plate column in the visit history).
 
+## ไอคอนบนมือถือ (PWA, 10 ธ.ค. 2569)
+
+`web/app/manifest.ts` + `public/icons/icon-192|512.png` + `appleWebApp` in layout.tsx (added by another session) make the site installable; `components/InstallApp.tsx` is the "ติดตั้งแอปบนมือถือ" button in the phone drawer (AppShell): Android Chrome = one tap via `beforeinstallprompt`, iPhone Safari = 3-step help dialog; hidden once running standalone. No service worker (not needed for install, avoids stale caches). Real install needs HTTPS the phone trusts — the self-signed dev cert only gives a plain shortcut.
+
 ## Gates (ป้อม รปภ.)
 
 Two gates: `GateKind.ENTRANCE` = ป้อม 1 (โซนออฟฟิศ, everyone must pass first) and `FACTORY` = ป้อม 2 (โซนโรงงาน).
@@ -218,7 +227,7 @@ Exit is always allowed; a late exit at ป้อม 1 stores `GateLog.overtimeMi
 Each gate = centre + radius (20–2000 m), stored as JSON in `system_settings` key `gate.geofence` with an on/off switch (can't switch on until both gates are pinned; changes audited, entity `setting`).
 Pins are set by "ใช้ตำแหน่งที่ฉันยืนอยู่ตอนนี้" (best of 10 s GPS), clicking/dragging on the map (edge handle = radius) or pasting Google Maps coordinates.
 **While on:** any guard may work either gate (shift swaps) — the gate of every in/out/group/issue action is decided **on the server** from the phone's
-lat/lng/accuracy sent with it (`GeoDto`), nearest circle containing it; no position / outside every circle / accuracy > 150 m → refused. `User.gate` and the
+lat/lng/accuracy sent with it (`GeoDto`), nearest circle containing it; no position / outside every circle / accuracy > 150 m → refused. **10 ธ.ค. 2569 (user): the same rule now also covers scanning a pass and typing a request number — `GET /gate/qr/:token` takes lat/lng/accuracy for guards (not ADMIN/HR), the guard UI disables scan, typed-number and plate boxes when outside (`locked` in GuardConsole); the desktop echo of a phone scan passes `echo=1` and is allowed only for a token scanned in the last minute. Lists (today/inside/logs) stay viewable.** `User.gate` and the
 on-screen gate picker are ignored (used again when off). ADMIN is not checked. `GateLog.geoChecked/geoLat/geoLng/geoAccuracyM/geoDistanceM`; the request
 detail now has a "บันทึกเข้า-ออกที่ป้อม" card (gate, guard, distance). GPS needs HTTPS and a phone; a desktop PC in a booth can't be located (not handled — user said phones).
 GPS can be faked — deters use from elsewhere, not a determined cheat. Tested 9 ธ.ค. 2569 with simulated positions (API + UI); **currently OFF with no pins** — admin pins the real gates on site, then switches on.

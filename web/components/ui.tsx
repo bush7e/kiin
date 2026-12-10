@@ -176,7 +176,7 @@ export function Modal({ open, title, onClose, children, wide }: {
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onClick={onClose}>
       <div
-        className={cx('max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-white shadow-2xl sm:max-h-[90vh] sm:rounded-3xl', wide ? 'max-w-3xl' : 'max-w-lg')}
+        className={cx('max-h-[92vh] w-full overflow-y-auto overflow-x-hidden overscroll-contain rounded-t-3xl bg-white shadow-2xl sm:max-h-[90vh] sm:rounded-3xl', wide ? 'max-w-3xl' : 'max-w-lg')}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="sticky top-0 flex items-center justify-between border-b bg-white px-4 py-3 sm:px-5">

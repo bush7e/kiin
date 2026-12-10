@@ -39,11 +39,11 @@ export function GateHereBanner({ here }: { here: GateHere }) {
   let tone = 'bg-slate-50 text-slate-700 ring-slate-200';
   let icon = <LocateFixed className="h-6 w-6 animate-pulse" />;
   let title = 'กำลังหาตำแหน่งของคุณ…';
-  let sub = 'ต้องอยู่ในรัศมีป้อม 1 หรือป้อม 2 จึงบันทึกเข้า-ออกได้';
+  let sub = 'ต้องอยู่ในรัศมีป้อม 1 หรือป้อม 2 จึงสแกนและบันทึกเข้า-ออกได้';
   if (geo.status === 'denied' || geo.status === 'unsupported' || (geo.status === 'error' && !geo.fix)) {
     tone = 'bg-red-50 text-red-700 ring-red-200';
     icon = <MapPinOff className="h-6 w-6" />;
-    title = 'ไม่ได้รับตำแหน่ง — บันทึกเข้า-ออกไม่ได้';
+    title = 'ไม่ได้รับตำแหน่ง — สแกนและบันทึกเข้า-ออกไม่ได้';
     sub = geo.message ?? '';
   } else if (here.rough) {
     tone = 'bg-amber-50 text-amber-800 ring-amber-200';
@@ -57,7 +57,7 @@ export function GateHereBanner({ here }: { here: GateHere }) {
   } else if (geo.fix) {
     tone = 'bg-red-50 text-red-700 ring-red-200';
     icon = <MapPinOff className="h-6 w-6" />;
-    title = 'อยู่นอกพื้นที่ป้อม — บันทึกเข้า-ออกไม่ได้';
+    title = 'อยู่นอกพื้นที่ป้อม — สแกน พิมพ์ค้นหา และบันทึกเข้า-ออกไม่ได้';
     sub = here.nearest ? `ห่าง${GATE_SHORT[here.nearest.gate]} ${fmtDistance(here.nearest.distance)} · เดินไปที่ป้อม 1 หรือป้อม 2` : 'ยังไม่ได้ตั้งพื้นที่ป้อม';
   }
   return (

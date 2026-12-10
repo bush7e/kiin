@@ -28,8 +28,14 @@ input[type='radio'] {
   flex-shrink: 0;
 }
 
+/* Phones: never let the page sway sideways (rubber-band / drag left-right); tables still scroll inside their own box. */
+html {
+  overscroll-behavior-x: none; /* no overflow here: it would make body a scroll box and break the sticky side menu */
+}
+
 body {
   overflow-x: hidden;
+  overscroll-behavior-x: none;
   background: #eef6fb;
   color: #0f172a;
 }
