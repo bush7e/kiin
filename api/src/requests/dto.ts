@@ -122,5 +122,7 @@ export class ListQuery {
   @IsOptional() @IsString() q?: string;
   @IsOptional() @Matches(DATE) from?: string;
   @IsOptional() @Matches(DATE) to?: string;
+  /** "2026-12" (ค.ศ.): requests whose visit starts in that month. */
+  @IsOptional() @Matches(/^\d{4}-(0[1-9]|1[0-2])$/) month?: string;
   @IsOptional() @Type(() => Number) @IsInt() page?: number;
 }

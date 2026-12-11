@@ -18,6 +18,13 @@ const EDITABLE: RequestStatus[] = ['DRAFT', 'RETURNED'];
 const CANCELLABLE: RequestStatus[] = ['DRAFT', 'RETURNED', 'PENDING_SAFETY', 'PENDING_APPROVAL', 'PENDING_HR', 'APPROVED'];
 const PAGE_SIZE = 20;
 
+/** "2026-12" → first and last day of that month (date-only, same convention as parseDateOnly). */
+function monthRange(month: string) {
+  const [y, m] = month.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return { gte: parseDateOnly(`${month}-01`), lte: parseDateOnly(`${month}-${String(last).padStart(2, '0')}`) };
+}
+
 export const requestDetailInclude = {
   requester: { select: { id: true, fullName: true, position: true, phone: true, email: true } },
   department: true,
@@ -76,6 +83,7 @@ export class RequestsService {
           ...(q.to && { lte: parseDateOnly(q.to) }),
         },
       }),
+      ...(q.month && !q.from && !q.to && { visitDateFrom: monthRange(q.month) }),
       ...(q.q && {
         OR: [
           { requestNo: { contains: q.q } },
@@ -87,7 +95,7 @@ export class RequestsService {
       }),
     };
     const page = Math.max(1, q.page ?? 1);
-    const [items, total] = await Promise.all([
+    const [items, total, visitors] = await Promise.all([
       this.prisma.request.findMany({
         where,
         include: requestListInclude,
@@ -96,8 +104,10 @@ export class RequestsService {
         take: PAGE_SIZE,
       }),
       this.prisma.request.count({ where }),
+      // How many people those requests bring in (e.g. "ธ.ค. 100 คน") — shown above the list.
+      this.prisma.requestVisitor.count({ where: { request: where } }),
     ]);
-    return { items, total, page, pageSize: PAGE_SIZE };
+    return { items, total, visitors, page, pageSize: PAGE_SIZE };
   }
 
   async get(user: AuthUser, id: number) {
@@ -307,6 +317,46 @@ export class RequestsService {
     if (!att) throw new NotFoundException('ไม่พบไฟล์แนบ');
     await this.prisma.requestAttachment.delete({ where: { id: attachmentId } });
     await unlink(storedPath(att.filePath)).catch(() => undefined);
+  }
+
+  /**
+   * ADMIN only: delete a request for good (test data typed by hand, mistakes). Everything hanging off it goes with it
+   * (visitors, gate logs/issues, notifications, actions — cascades); its files in uploads/ are removed too, and ID card
+   * copies no other request uses. The request number is not reused. Written to the audit log.
+   */
+  async remove(user: AuthUser, id: number) {
+    if (!user.roles.includes('ADMIN')) throw new ForbiddenException('เฉพาะผู้ดูแลระบบที่ลบคำขอได้');
+    const req = await this.prisma.request.findUnique({
+      where: { id },
+      select: {
+        requestNo: true,
+        status: true,
+        applicantOrg: true,
+        attachments: { select: { filePath: true } },
+        gateIssues: { select: { photo: true } },
+        visitors: { select: { idCardCopyId: true } },
+      },
+    });
+    if (!req) throw new NotFoundException('ไม่พบคำขอ');
+    const copyIds = [...new Set(req.visitors.map((v) => v.idCardCopyId).filter((x): x is number => !!x))];
+    const files = [...req.attachments.map((a) => a.filePath), ...req.gateIssues.map((g) => g.photo).filter((p): p is string => !!p)];
+    await this.prisma.$transaction(async (tx) => {
+      await tx.request.delete({ where: { id } });
+      // Copies left with no visitor row (only this request used them) are deleted with their files.
+      const orphans = await tx.idCardCopy.findMany({ where: { id: { in: copyIds }, visitors: { none: {} } }, select: { id: true, filePath: true } });
+      if (orphans.length) await tx.idCardCopy.deleteMany({ where: { id: { in: orphans.map((o) => o.id) } } });
+      files.push(...orphans.map((o) => o.filePath));
+      await tx.auditLog.create({
+        data: {
+          userId: user.id,
+          entity: 'request',
+          entityId: String(id),
+          action: 'DELETE',
+          oldData: { requestNo: req.requestNo, status: req.status, applicantOrg: req.applicantOrg },
+        },
+      });
+    });
+    await Promise.all(files.map((f) => unlink(storedPath(f)).catch(() => undefined)));
   }
 
   async attachmentFile(user: AuthUser, id: number, attachmentId: number) {

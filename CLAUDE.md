@@ -160,6 +160,14 @@ The password is shorter than the 8 characters change-password requires — fine 
 - API endpoints that return nothing use `@HttpCode(204)`; `web/lib/api.ts` handles empty bodies.
 - Git author is configured as `bush7e <levelgoup@gmail.com>`; the user's work email is papavarin.s@surinsugar.com.
 
+## Request list: month filter + admin delete (11 ธ.ค. 2569, user request)
+
+`/requests` has a month picker ("ทุกเดือน", then this month → December of next year, Thai BE names; `GET /requests?month=YYYY-MM` filters on `visitDateFrom`) and chips showing
+the number of requests and people (`visitors` in the list response = visitor rows of the matching requests).
+ADMIN sees a red trash button per row (desktop + phone) → confirm dialog → `DELETE /requests/:id` (`@Roles('ADMIN')` + check in
+`RequestsService.remove`): hard delete, cascades to visitors/gate logs/issues/notifications, removes attachment/gate-photo files and
+ID card copies no other request uses; the request number is not reused; audited (entity `request`, action `DELETE`, `oldData`).
+
 ## People search (ค้นหาบุคคล) — จป. / HR / ADMIN
 
 Menu item above "ตั้งค่าระบบ" (`/people`, `/people/[ref]`; API `api/src/people/people.ts`, controller `people`, `@Roles('HR','SAFETY')`).

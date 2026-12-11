@@ -190,6 +190,8 @@ export interface RequestDetail extends RequestSummary {
 export interface Paged<T> {
   items: T[];
   total: number;
+  /** /requests only: how many people the matching requests bring in. */
+  visitors?: number;
   page: number;
   pageSize: number;
 }

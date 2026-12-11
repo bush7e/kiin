@@ -76,6 +76,13 @@ export class RequestsController {
     return this.requests.update(user, id, dto);
   }
 
+  @Delete(':id')
+  @Roles('ADMIN')
+  @HttpCode(204)
+  remove(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    return this.requests.remove(user, id);
+  }
+
   @Post(':id/submit')
   @HttpCode(204)
   submit(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: SubmitDto) {

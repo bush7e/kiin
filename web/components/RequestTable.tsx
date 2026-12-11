@@ -1,14 +1,17 @@
+import { Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { fmtVisitDate } from '@/lib/format';
 import type { RequestSummary } from '@/lib/types';
 import { Empty, StatusBadge, Table } from './ui';
 
-export function RequestTable({ items, offset = 0, empty = 'ยังไม่มีคำขอ', action }: {
+export function RequestTable({ items, offset = 0, empty = 'ยังไม่มีคำขอ', action, onDelete }: {
   items: RequestSummary[];
   offset?: number;
   empty?: string;
   /** Override the row button, e.g. to open the assessment page from the จป. queue. */
   action?: { label: string; href: (r: RequestSummary) => string };
+  /** ADMIN only: shows a red delete button on each row. */
+  onDelete?: (r: RequestSummary) => void;
 }) {
   if (!items.length) return <Empty>{empty}</Empty>;
   const href = (r: RequestSummary) => (action ? action.href(r) : `/requests/${r.id}`);
@@ -30,6 +33,11 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
               </div>
               {action && <div className="mt-2 text-right text-xs font-medium text-brand-700">{action.label} →</div>}
             </Link>
+            {onDelete && (
+              <button type="button" onClick={() => onDelete(r)} className="mt-1.5 inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50">
+                <Trash2 className="h-3.5 w-3.5" /> ลบคำขอ
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -48,13 +56,19 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
           <td className="px-3 py-2.5">
             <StatusBadge status={r.status} />
           </td>
-          <td className="px-3 py-2.5 text-right">
+          <td className="whitespace-nowrap px-3 py-2.5 text-right">
             <Link
               href={href(r)}
               className="whitespace-nowrap rounded-md border border-brand-100 bg-brand-50 px-3 py-1 text-xs font-medium text-brand-700 hover:bg-brand-100"
             >
               {action?.label ?? 'ดูรายละเอียด'}
             </Link>
+            {onDelete && (
+              <button type="button" onClick={() => onDelete(r)} title="ลบคำขอ (ผู้ดูแลระบบ)" aria-label={`ลบคำขอ ${r.requestNo}`}
+                className="ml-1.5 inline-flex rounded-md border border-red-200 bg-red-50 p-1 align-middle text-red-600 hover:bg-red-100">
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )}
           </td>
         </tr>
       ))}
