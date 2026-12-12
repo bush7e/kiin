@@ -13,6 +13,7 @@ import { AttachmentMetaDto, ListQuery, RequestDto } from './dto';
 import { randomBytes } from 'node:crypto';
 import { maskIdCard, normalizeIdCard, validIdCard } from '../common/idcard';
 import { readIdCard } from '../common/idcard-ocr';
+import { ageFrom, newTrainingCode, personKey, nameKey } from '../common/person-key';
 
 const EDITABLE: RequestStatus[] = ['DRAFT', 'RETURNED'];
 const CANCELLABLE: RequestStatus[] = ['DRAFT', 'RETURNED', 'PENDING_SAFETY', 'PENDING_APPROVAL', 'PENDING_HR', 'APPROVED'];
@@ -54,6 +55,13 @@ export const requestListInclude = {
   requester: { select: { id: true, fullName: true } },
   department: { select: { id: true, name: true } },
   visitorType: { select: { id: true, name: true } },
+} satisfies Prisma.RequestInclude;
+
+/** List page only: + training set and ID numbers to count passes (dropped again in withTraining — never sent). */
+const requestListWithTraining = {
+  ...requestListInclude,
+  trainingSet: { select: { id: true, name: true } },
+  visitors: { select: { idCardNo: true, fullName: true, birthDate: true } },
 } satisfies Prisma.RequestInclude;
 
 @Injectable()
@@ -98,7 +106,7 @@ export class RequestsService {
     const [items, total, visitors] = await Promise.all([
       this.prisma.request.findMany({
         where,
-        include: requestListInclude,
+        include: requestListWithTraining,
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * PAGE_SIZE,
         take: PAGE_SIZE,
@@ -107,7 +115,29 @@ export class RequestsService {
       // How many people those requests bring in (e.g. "ธ.ค. 100 คน") — shown above the list.
       this.prisma.requestVisitor.count({ where: { request: where } }),
     ]);
-    return { items, total, visitors, page, pageSize: PAGE_SIZE };
+    return { items: await this.withTraining(items), total, visitors, page, pageSize: PAGE_SIZE };
+  }
+
+  /**
+   * Each request's safety-training standing for the lists (จป. queue): which test set and how many of its people hold a valid pass.
+   * One query for the whole page; the ID numbers themselves are dropped from the response.
+   */
+  private async withTraining<T extends { trainingSet: { id: number; name: string } | null; visitors: { idCardNo: string | null; fullName: string; birthDate: Date | null }[]; visitorCount: number }>(items: T[]) {
+    const wanted = items.filter((r) => r.trainingSet);
+    const ids = [...new Set(wanted.flatMap((r) => r.visitors.map(personKey).filter(Boolean)))];
+    const passes = ids.length
+      ? await this.prisma.trainingAttempt.findMany({
+          where: { setId: { in: [...new Set(wanted.map((r) => r.trainingSet!.id))] }, idCardNo: { in: ids }, passed: true, expiresAt: { gte: parseDateOnly(todayBkk()) } },
+          select: { setId: true, idCardNo: true },
+        })
+      : [];
+    const has = new Set(passes.map((p) => `${p.setId}:${p.idCardNo}`));
+    return items.map(({ visitors, ...r }) => ({
+      ...r,
+      training: r.trainingSet
+        ? { setName: r.trainingSet.name, passed: visitors.filter((v) => personKey(v) && has.has(`${r.trainingSet!.id}:${personKey(v)}`)).length, total: visitors.length }
+        : null,
+    }));
   }
 
   async get(user: AuthUser, id: number) {
@@ -130,9 +160,18 @@ export class RequestsService {
       groupToken = randomBytes(18).toString('base64url');
       await this.prisma.request.update({ where: { id }, data: { groupToken } });
     }
-    // ID numbers are personal data: shown in full to the host, guards, HR, จป., department heads (approvers) and admin; masked for everyone else.
-    const fullId = req.requesterId === user.id || hasRole(user, 'SECURITY', 'HR', 'SAFETY', 'APPROVER');
-    const visitors = fullId ? req.visitors : req.visitors.map((v) => ({ ...v, idCardNo: maskIdCard(v.idCardNo), idCardCopyId: null }));
+    // ID numbers are personal data — user, 12 ธ.ค. 2569: only HR (who keeps the records) sees them in full (ADMIN passes every role check);
+    // everyone else, the host included, gets them masked. The birth date (typed by the host) stays visible to the people in the workflow.
+    const fullId = hasRole(user, 'HR');
+    const seeBirth = req.requesterId === user.id || hasRole(user, 'SECURITY', 'HR', 'SAFETY', 'APPROVER');
+    // Training codes let someone sit the quiz as that person: only the host (who sends them) and admin see them.
+    const showCode = req.requesterId === user.id || hasRole(user, 'ADMIN');
+    const visitors = req.visitors.map((v) => ({
+      ...v,
+      ...(!fullId && { idCardNo: maskIdCard(v.idCardNo), idCardCopyId: null }),
+      ...(!seeBirth && { birthDate: null }),
+      trainingCode: showCode ? v.trainingCode : null,
+    }));
     // อยู่เกินเวลา: exits at ป้อม 1 that were late, plus anyone still inside past the allowed time.
     const lateExits = await this.prisma.gateLog.findMany({
       where: { requestId: id, overtimeMin: { not: null } },
@@ -171,7 +210,7 @@ export class RequestsService {
           requestNo,
           requesterId: user.id,
           departmentId: user.departmentId,
-          visitors: { create: this.visitors(dto) },
+          visitors: { create: this.visitors(dto, []) },
           areas: { create: dto.areaIds.map((areaId) => ({ areaId })) },
         },
       });
@@ -188,13 +227,15 @@ export class RequestsService {
     await this.ownedEditable(user, id);
     await this.checkIdCardCopies(user, dto, id);
     return this.prisma.$transaction(async (tx) => {
+      // Keep each person's training code when the form is edited (rows are recreated), matched by name + birth date.
+      const old = await tx.requestVisitor.findMany({ where: { requestId: id }, select: { fullName: true, birthDate: true, idCardNo: true, trainingCode: true } });
       await tx.requestVisitor.deleteMany({ where: { requestId: id } });
       await tx.requestArea.deleteMany({ where: { requestId: id } });
       return tx.request.update({
         where: { id },
         data: {
           ...this.fields(dto),
-          visitors: { create: this.visitors(dto) },
+          visitors: { create: this.visitors(dto, old) },
           areas: { create: dto.areaIds.map((areaId) => ({ areaId })) },
         },
       });
@@ -253,9 +294,10 @@ export class RequestsService {
     if (r.factoryAccess === null) missing.push('โซนที่จะเข้า (ออฟฟิศอย่างเดียว / เข้าโรงงานด้วย)');
     if (!r.visitors.length) missing.push('รายชื่อผู้เข้าพื้นที่');
     else if (r.visitors.some((v) => !v.position?.trim())) missing.push('ตำแหน่งของผู้เข้าพื้นที่ทุกคน');
-    if (r.visitors.length && r.visitors.some((v) => !v.idCardNo)) missing.push('เลขบัตรประชาชนของผู้เข้าพื้นที่ทุกคน');
-    if (r.visitors.length && r.visitors.some((v) => v.age == null)) missing.push('อายุของผู้เข้าพื้นที่ทุกคน');
-    if (r.visitors.length && r.visitors.some((v) => !v.idCardCopyId)) missing.push('สำเนาบัตรประชาชนของผู้เข้าพื้นที่ทุกคน');
+    // Since 12 ธ.ค. 2569 the form asks for the birth date; the ID number is taken by the guard at ป้อม 1.
+    if (r.visitors.length && r.visitors.some((v) => !v.birthDate)) missing.push('วันเกิดของผู้เข้าพื้นที่ทุกคน');
+    // หัวหน้าคณะ takes the quiz like everyone else, so they must be in the visitor list (user, 12 ธ.ค. 2569).
+    if (r.applicantName.trim() && r.visitors.length && !r.visitors.some((v) => nameKey(v.fullName) === nameKey(r.applicantName))) missing.push('หัวหน้าคณะ (ชื่อผู้ขออนุญาต) ในรายชื่อผู้เข้าพื้นที่');
     if (missing.length) throw new BadRequestException(`กรอกข้อมูลไม่ครบ: ${missing.join(', ')}`);
   }
 
@@ -380,6 +422,9 @@ export class RequestsService {
       throw new BadRequestException('เวลาสิ้นสุดต้องหลังเวลาเริ่ม');
     }
     if (dto.photoRequested && !dto.photoReason?.trim()) throw new BadRequestException('กรุณาระบุเหตุผลที่ขอถ่ายภาพ');
+    const today = todayBkk();
+    const badBirth = dto.visitors.find((v) => v.birthDate && (v.birthDate > today || v.birthDate < '1900-01-01' || isNaN(parseDateOnly(v.birthDate).getTime())));
+    if (badBirth) throw new BadRequestException(`วันเกิดของ "${badBirth.fullName}" ไม่ถูกต้อง`);
     const badId = dto.visitors.find((v) => v.idCardNo?.trim() && !validIdCard(v.idCardNo));
     if (badId) throw new BadRequestException(`เลขบัตรประชาชนของ "${badId.fullName}" ไม่ถูกต้อง (13 หลัก หรือเลขพาสปอร์ตของชาวต่างชาติ)`);
   }
@@ -415,16 +460,29 @@ export class RequestsService {
     };
   }
 
-  private visitors(dto: RequestDto) {
-    return dto.visitors.map((v, i) => ({
-      seq: i + 1,
-      fullName: v.fullName.trim(),
-      position: v.position?.trim() || null,
-      vehiclePlate: v.vehiclePlate?.trim() || null,
-      idCardNo: v.idCardNo?.trim() ? normalizeIdCard(v.idCardNo) : null,
-      age: v.age ?? null,
-      idCardCopyId: v.idCardCopyId || null,
-    }));
+  private visitors(dto: RequestDto, old: { fullName: string; birthDate: Date | null; idCardNo: string | null; trainingCode: string | null }[]) {
+    const kept = new Map(old.filter((o) => o.trainingCode).map((o) => [personKey(o), o.trainingCode!]));
+    const taken = new Set<string>();
+    const rows = dto.visitors.map((v, i) => {
+      const birthDate = v.birthDate ? parseDateOnly(v.birthDate) : null;
+      const row = {
+        seq: i + 1,
+        fullName: v.fullName.trim(),
+        position: v.position?.trim() || null,
+        vehiclePlate: v.vehiclePlate?.trim() || null,
+        idCardNo: v.idCardNo?.trim() ? normalizeIdCard(v.idCardNo) : null,
+        birthDate,
+        age: v.birthDate ? ageFrom(v.birthDate, todayBkk()) : (v.age ?? null),
+        idCardCopyId: v.idCardCopyId || null,
+        trainingCode: null as string | null,
+      };
+      const code = kept.get(personKey(row));
+      if (code && !taken.has(code)) { row.trainingCode = code; taken.add(code); }
+      return row;
+    });
+    // Everyone with a name gets a code the host sends them for the training link.
+    for (const r of rows) if (!r.trainingCode && r.fullName) r.trainingCode = newTrainingCode(taken);
+    return rows;
   }
 
   /** A form may only point at ID card copies its author uploaded, or ones already on this request (edits by the owner). */
@@ -460,7 +518,7 @@ export class RequestsService {
     });
     if (!c) throw new NotFoundException('ไม่พบสำเนาบัตร');
     const allowed =
-      c.uploadedBy === user.id || hasRole(user, 'SECURITY', 'HR', 'SAFETY', 'APPROVER') || c.visitors.some((v) => v.request.requesterId === user.id);
+      c.uploadedBy === user.id || hasRole(user, 'HR'); // ID card copies: HR only (+ the person who uploaded it), user 12 ธ.ค. 2569
     if (!allowed) throw new ForbiddenException('คุณไม่มีสิทธิ์ดูสำเนาบัตรนี้');
     if (c.uploadedBy !== user.id) {
       await this.prisma.auditLog

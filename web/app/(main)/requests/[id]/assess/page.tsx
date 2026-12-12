@@ -18,6 +18,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
+import { fmtBirth } from '@/lib/person-key';
 import { useRouter } from 'next/navigation';
 import { use, useEffect, useState, type ReactNode } from 'react';
 import { StandingBadge, type Standing } from '@/components/people';
@@ -43,6 +44,8 @@ interface VisitorCheckRow {
   fullName: string;
   position: string | null;
   idCardNo: string | null;
+  birthDate: string | null;
+  canOpen: boolean;
   priorVisitChecked: boolean;
   previousVisits: number;
   lastVisit: { requestId: number; requestNo: string; org: string; purpose: string; date: string } | null;
@@ -58,7 +61,17 @@ const LEVEL_STYLE: Record<RiskLevel, string> = {
   MEDIUM: 'border-amber-300 bg-amber-50 text-amber-700',
   HIGH: 'border-red-300 bg-red-50 text-red-700',
 };
-const LEVEL_ICON: Record<RiskLevel, string> = { LOW: '✓', MEDIUM: '!', HIGH: '!' };
+/** Risk buttons: not chosen = white with a coloured label, chosen = solid colour. */
+const LEVEL_IDLE: Record<RiskLevel, string> = {
+  LOW: 'border-slate-300 bg-white text-green-700 hover:bg-green-50',
+  MEDIUM: 'border-slate-300 bg-white text-amber-700 hover:bg-amber-50',
+  HIGH: 'border-slate-300 bg-white text-red-700 hover:bg-red-50',
+};
+const LEVEL_PICKED: Record<RiskLevel, string> = {
+  LOW: 'border-green-600 bg-green-600 text-white',
+  MEDIUM: 'border-amber-500 bg-amber-500 text-white',
+  HIGH: 'border-red-600 bg-red-600 text-white',
+};
 
 const RESULTS: { value: Exclude<AssessmentResult, 'RETURN'>; label: string; style: string }[] = [
   { value: 'PASS', label: 'อนุญาตเข้าพื้นที่ได้', style: 'border-green-500 bg-green-50 text-green-800' },
@@ -74,6 +87,16 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
   const master = useApi<Master>('/master');
   const draft = useApi<Draft | null>(hasRole('SAFETY') ? `/requests/${id}/assessment-draft` : null);
   const visitors = useApi<VisitorCheckRow[]>(hasRole('SAFETY') ? `/people/by-request/${id}` : null);
+  // จป. may allow entry only when every visitor passed the safety training (the API enforces it too).
+  const training = useApi<{ set: { name: string } | null; visitors: { fullName: string; pass: unknown }[] }>(`/training/request/${id}`);
+  const reloadTraining = training.reload;
+  const notTrained = training.data ? (training.data.set ? training.data.visitors.filter((v) => !v.pass).map((v) => v.fullName) : null) : [];
+  const trainBlock = !training.data ? null : notTrained === null ? 'คำขอนี้ไม่ได้เลือกชุดอบรมความปลอดภัย' : notTrained.length ? `ยังอบรม/สอบไม่ผ่าน ${notTrained.length} คน: ${notTrained.join(', ')}` : null;
+  useEffect(() => {
+    if (!trainBlock) return;
+    const t = setInterval(() => void reloadTraining(), 15_000);
+    return () => clearInterval(t);
+  }, [trainBlock, reloadTraining]);
   const reloadVisitors = visitors.reload;
   // Training saved in another tab ("ค้นหาบุคคล") shows up as soon as จป. comes back to this one.
   useEffect(() => {
@@ -250,7 +273,7 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
                   <tr className="bg-slate-50 text-slate-600">
                     <th className="w-14 px-3 py-2 font-medium">ลำดับ</th>
                     <th className="px-3 py-2 text-left font-medium">หัวข้อประเมิน</th>
-                    <th className="w-44 px-3 py-2 font-medium">ระดับความเสี่ยง</th>
+                    <th className="w-64 px-3 py-2 font-medium">ระดับความเสี่ยง</th>
                     <th className="px-3 py-2 text-left font-medium">หมายเหตุ</th>
                   </tr>
                 </thead>
@@ -262,14 +285,24 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
                         <td className="px-3 py-2 text-center text-slate-500">{i + 1}</td>
                         <td className="px-3 py-2">{c.label}</td>
                         <td className="px-3 py-2">
-                          <select
-                            className={cx('w-full rounded-lg border px-2 py-1.5 font-medium outline-none', it.level ? LEVEL_STYLE[it.level] : 'border-slate-300 text-slate-400')}
-                            value={it.level ?? ''}
-                            onChange={(e) => setItems({ ...items, [c.key]: { ...it, level: (e.target.value || undefined) as RiskLevel } })}
-                          >
-                            <option value="">— เลือก —</option>
-                            {ORDER.map((lv) => <option key={lv} value={lv}>{LEVEL_ICON[lv]} {RISK_LABEL[lv]}</option>)}
-                          </select>
+                          {/* 3 buttons instead of a dropdown (user, 12 ธ.ค. 2569: the grey dropdown looked disabled). Tap the chosen one again to clear. */}
+                          <div className="flex gap-1.5" role="radiogroup" aria-label={`ระดับความเสี่ยง: ${c.label}`}>
+                            {ORDER.map((lv) => {
+                              const on = it.level === lv;
+                              return (
+                                <button
+                                  key={lv}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={on}
+                                  onClick={() => setItems({ ...items, [c.key]: { ...it, level: on ? undefined : lv } })}
+                                  className={cx('flex-1 whitespace-nowrap rounded-lg border px-2 py-1.5 text-sm font-semibold transition', on ? LEVEL_PICKED[lv] : LEVEL_IDLE[lv])}
+                                >
+                                  {RISK_LABEL[lv]}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </td>
                         <td className="px-3 py-2">
                           <input className="input" value={it.note} placeholder="ระบุเพิ่มเติม" onChange={(e) => setItems({ ...items, [c.key]: { ...it, note: e.target.value } })} />
@@ -284,13 +317,22 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
 
           <Panel icon={CheckCircle2} title="ผลการประเมิน">
             <div className="flex flex-wrap gap-3">
-              {RESULTS.map((o) => (
-                <label key={o.value} className={cx('flex cursor-pointer items-center gap-2 rounded-lg border-2 px-4 py-2 text-sm font-medium transition', result === o.value ? o.style : 'border-slate-200 text-slate-600 hover:bg-slate-50')}>
-                  <input type="radio" name="result" className="h-4 w-4" checked={result === o.value} onChange={() => setResult(o.value)} />
-                  {o.label}
-                </label>
-              ))}
+              {RESULTS.map((o) => {
+                const locked = false;
+                return (
+                  <label key={o.value} className={cx('flex items-center gap-2 rounded-lg border-2 px-4 py-2 text-sm font-medium transition', locked ? 'cursor-not-allowed border-slate-200 text-slate-400 opacity-60' : 'cursor-pointer', !locked && (result === o.value ? o.style : 'border-slate-200 text-slate-600 hover:bg-slate-50'))}>
+                    <input type="radio" name="result" className="h-4 w-4" disabled={locked} checked={result === o.value} onChange={() => setResult(o.value)} />
+                    {o.label}
+                  </label>
+                );
+              })}
             </div>
+            {trainBlock && (
+              <div className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
+                <b>โปรดทราบ</b> — {trainBlock}
+                <div className="mt-1 text-xs text-amber-800">จป. ยังอนุญาตได้ตามดุลยพินิจ · บันทึกผลอบรมหน้างานด้วยมือได้ที่เมนู “อบรมความปลอดภัย” · หน้านี้อัปเดตเองทุก 15 วินาที</div>
+              </div>
+            )}
             <label className="mt-4 block">
               <span className="mb-1 block text-sm font-medium text-slate-700">
                 หมายเหตุเพิ่มเติม {result === 'CONDITIONAL' && <span className="text-red-500">* ระบุเงื่อนไข</span>}
@@ -390,9 +432,9 @@ function VisitorCheckCard({ v, onChanged }: { v: VisitorCheckRow; onChanged: () 
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="font-semibold text-navy-800">{v.fullName}{v.position && <span className="font-normal text-slate-500"> · {v.position}</span>}</div>
-          <div className="font-mono text-xs text-slate-500">{fmtIdCard(v.idCardNo) || 'ยังไม่มีเลขบัตร'}</div>
+          <div className="text-xs text-slate-500">{v.birthDate && <>เกิด {fmtBirth(v.birthDate)} · </>}<span className="font-mono">{fmtIdCard(v.idCardNo) || 'ยังไม่มีเลขบัตร (รปภ. กรอกที่ป้อม 1)'}</span></div>
         </div>
-        {v.idCardNo && (
+        {v.canOpen && (
           <a href={`/people/${v.visitorId}`} target="_blank" className="inline-flex items-center gap-1 rounded-lg bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-100">
             ดูประวัติ / บันทึกอบรม-ใบรับรอง <ExternalLink className="h-3.5 w-3.5" />
           </a>

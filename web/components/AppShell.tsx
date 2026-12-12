@@ -12,6 +12,7 @@ import {
   FileText,
   GraduationCap,
   Home,
+  IdCard,
   ListChecks,
   LogOut,
   Menu,
@@ -30,6 +31,7 @@ import { AuthProvider, isGuardOnly, useAuth, type Tasks } from '@/lib/auth';
 import { fmtDateTime, ROLE_LABEL } from '@/lib/format';
 import type { RoleCode } from '@/lib/types';
 import { Brand } from './Brand';
+import { IdCardAlert } from './IdCardAlert';
 import { InstallApp } from './InstallApp';
 import { cx, Spinner } from './ui';
 
@@ -52,6 +54,7 @@ const MENU: MenuItem[] = [
   { href: '/tasks/approve', label: 'อนุมัติ (หัวหน้าฝ่าย)', icon: BadgeCheck, roles: ['APPROVER'], badge: 'approve' },
   { href: '/gate', label: 'ตรวจเข้า-ออก (รปภ.)', icon: ScanLine, roles: ['SECURITY', 'HR'] },
   { href: '/gate-issues', label: 'ปัญหาขาออก', icon: ShieldAlert, roles: ['HR'], badge: 'gateIssues' },
+  { href: '/id-cards', label: 'ข้อมูลบัตรผู้เข้าพื้นที่', icon: IdCard, roles: ['HR'], badge: 'idCards' },
   { href: '/reports', label: 'รายงาน', icon: BarChart3, roles: ['HR', 'APPROVER'] },
   { href: '/documents', label: 'เอกสาร/แบบฟอร์ม', icon: FileText },
   { href: '/people', label: 'ค้นหาบุคคล', icon: UserSearch, roles: ['HR', 'SAFETY'] },
@@ -179,6 +182,7 @@ function Shell({ children }: { children: ReactNode }) {
         </aside>
         {open && <div className="fixed inset-0 z-20 bg-black/30 lg:hidden" onClick={() => setOpen(false)} />}
         <main className="min-w-0 flex-1 p-3 sm:p-6">{children}</main>
+        <IdCardAlert />
       </div>
     </div>
   );

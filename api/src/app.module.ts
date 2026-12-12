@@ -11,6 +11,7 @@ import { DashboardController, DashboardService } from './dashboard/dashboard';
 import { GateController, GateService } from './gate/gate';
 import { NotificationsController, NotificationsService } from './notifications/notifications';
 import { PeopleController } from './people/people';
+import { IdCardsController } from './people/id-cards';
 import { RequestsController } from './requests/requests.controller';
 import { RequestsService } from './requests/requests.service';
 import { WorkflowService } from './requests/workflow.service';
@@ -32,6 +33,7 @@ import { TrainingController, TrainingLinkController, TrainingService } from './t
     NewsController,
     DocumentsController,
     PeopleController,
+    IdCardsController,
     TrainingController,
     TrainingLinkController,
   ],

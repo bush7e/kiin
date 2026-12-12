@@ -38,11 +38,12 @@ import {
   Min,
   MinLength,
   ValidateNested,
+  Matches,
 } from 'class-validator';
 import { AuthUser, CurrentUser, hasRole, Public, Roles } from '../common/auth';
 import { storedPath, UPLOAD_DIR } from '../common/files';
 import { dateOnly, parseDateOnly, todayBkk } from '../common/dates';
-import { normalizeIdCard, validIdCard } from '../common/idcard';
+import { cleanKey, newTrainingCode, personKey, personKeyOf } from '../common/person-key';
 import { PrismaService } from '../common/prisma.service';
 
 /** A clip / rules reading counts for quizzes taken within this long (one sitting with the visitors). */
@@ -55,7 +56,8 @@ const LINK_MAX_WRONG = 5;
 const LINK_MAX_WRONG_PER_LINK = 10;
 const LINK_LOCK_MS = 15 * 60 * 1000;
 /** The link works only before the request is sent (and again while it is returned for editing). */
-const LINK_OPEN_STATUSES = ['DRAFT', 'RETURNED'];
+/** The self-service link works from the draft until the visit is over (user, 12 ธ.ค. 2569: visitors may train after the request is sent). */
+const LINK_OPEN_STATUSES = ['DRAFT', 'RETURNED', 'PENDING_APPROVAL', 'PENDING_HR', 'PENDING_SAFETY', 'APPROVED', 'IN_PROGRESS'];
 
 /**
  * Public address for links and QR codes: PUBLIC_URL (set by IT for the real site), else the temporary Cloudflare tunnel's
@@ -143,7 +145,8 @@ class ViewUpdateDto {
 class AttemptDto {
   @IsInt() setId: number;
   @IsInt() viewId: number;
-  @IsString() @MaxLength(30) idCardNo: string;
+  /** person key: "P:<name>|<birth date>" (web/lib/person-key.ts) or an ID number on older requests */
+  @IsString() @MaxLength(200) idCardNo: string;
   @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) fullName: string;
   @IsArray() @ArrayMaxSize(50) @IsInt({ each: true }) answers: number[];
   @IsOptional() @IsInt() @Min(0) durationSec?: number;
@@ -151,6 +154,7 @@ class AttemptDto {
 }
 
 class LinkIdDto {
+  /** the visitor's 6-digit training code (field name kept from the ID-number days) */
   @IsString() @MaxLength(30) idCardNo: string;
 }
 
@@ -167,12 +171,14 @@ class LinkAttemptDto extends LinkIdDto {
 
 class StatusDto {
   @IsInt() setId: number;
-  @IsArray() @ArrayMaxSize(200) @IsString({ each: true }) idCardNos: string[];
+  @IsArray() @ArrayMaxSize(200) @IsString({ each: true }) @MaxLength(200, { each: true }) idCardNos: string[];
 }
 
 class ManualDto {
   @IsInt() setId: number;
-  @IsString() @MaxLength(30) idCardNo: string;
+  /** birth date YYYY-MM-DD (new) — or an ID number for older records */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'วันเกิดไม่ถูกต้อง' }) birthDate?: string;
+  @IsOptional() @IsString() @MaxLength(30) idCardNo?: string;
   @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) fullName: string;
   @Transform(trim) @IsString() @MinLength(3, { message: 'กรุณาระบุหมายเหตุ เช่น อบรมหน้างานโดยใคร เมื่อไร' }) @MaxLength(1000) note: string;
 }
@@ -205,19 +211,27 @@ export class TrainingService {
   }
 
   /**
-   * Submitting a request whose training set is switched on: every visitor must hold a valid pass.
-   * The passes and attempts made for it are then linked to the request so จป. sees them on the assessment page.
+   * Who on this request has not passed its safety training yet (valid quiz pass or a pass จป. recorded by hand).
+   * `set` null = no training set was chosen for the request.
+   */
+  async untrained(requestId: number) {
+    const req = await this.prisma.request.findUniqueOrThrow({ where: { id: requestId }, include: { visitors: { orderBy: { seq: 'asc' } }, trainingSet: true } });
+    if (!req.trainingSet) return { set: null, missing: req.visitors.map((v) => v.fullName) };
+    const passes = await this.validPasses(req.trainingSet.id, req.visitors.map(personKey));
+    return { set: req.trainingSet, missing: req.visitors.filter((v) => !passes.has(personKey(v))).map((v) => v.fullName) };
+  }
+
+  /**
+   * On submit: attempts made for this request on the employee's device before it was saved are linked to it,
+   * so จป. sees them on the assessment page. Training no longer blocks submitting (user, 12 ธ.ค. 2569) —
+   * visitors may train until the visit; จป. sees each person's standing before approving.
    */
   async assertTrained(requestId: number, requesterId: number) {
     const req = await this.prisma.request.findUniqueOrThrow({ where: { id: requestId }, include: { visitors: true, trainingSet: true } });
     const set = req.trainingSet;
     if (!set || !set.isActive) return;
-    const ids = req.visitors.map((v) => v.idCardNo ?? '');
+    const ids = req.visitors.map(personKey);
     const passes = await this.validPasses(set.id, ids);
-    const missing = req.visitors.filter((v) => !v.idCardNo || !passes.has(v.idCardNo));
-    if (missing.length) {
-      throw new BadRequestException(`ยังไม่ผ่านการอบรมความปลอดภัย (${set.name}): ${missing.map((v) => v.fullName).join(', ')} — ทำแบบทดสอบในส่วนที่ 4 ให้ครบทุกคนก่อนส่งคำขอ`);
-    }
     const since = new Date(Date.now() - 14 * 86_400_000);
     const linked = await this.prisma.trainingAttempt.findMany({
       where: {
@@ -318,15 +332,17 @@ export class TrainingService {
 
   /** Why a self-service link no longer works (null = it works). */
   linkClosedReason(req: { status: string; visitDateTo: Date; trainingSet: TrainingSet | null }) {
-    if (!LINK_OPEN_STATUSES.includes(req.status)) return 'คำขอนี้ส่งไปแล้ว ลิงก์อบรมจึงปิดแล้ว';
+    if (!LINK_OPEN_STATUSES.includes(req.status)) return 'คำขอนี้ปิดแล้ว (ไม่อนุมัติ / ยกเลิก / เสร็จสิ้น) ลิงก์อบรมจึงใช้ไม่ได้';
     if (!req.trainingSet || !req.trainingSet.isActive) return 'คำขอนี้ไม่ได้เลือกชุดอบรมที่เปิดใช้อยู่';
     if (dateOnly(req.visitDateTo) < todayBkk()) return 'เลยวันเข้าพื้นที่ของคำขอนี้แล้ว ลิงก์อบรมจึงหมดอายุ';
     return null;
   }
 
-  linkInfo(req: { status: string; visitDateTo: Date; trainingSet: TrainingSet | null; trainingLinkToken: string | null; trainingLinkAt: Date | null }) {
+  linkInfo(req: { status: string; visitDateTo: Date; trainingSet: TrainingSet | null; trainingLinkToken: string | null; trainingLinkAt: Date | null; visitors?: { fullName: string; trainingCode: string | null }[] }) {
     const closed = this.linkClosedReason(req);
     return {
+      /** each visitor's own code: the host sends it with the link, one person at a time */
+      people: (req.visitors ?? []).map((v) => ({ fullName: v.fullName, code: v.trainingCode })),
       token: req.trainingLinkToken,
       createdAt: req.trainingLinkAt,
       expiresOn: dateOnly(req.visitDateTo),
@@ -409,7 +425,7 @@ export class TrainingController {
   @Post('status')
   @HttpCode(200)
   async status(@Body() dto: StatusDto) {
-    const ids = dto.idCardNos.map(normalizeIdCard).filter((x) => validIdCard(x));
+    const ids = dto.idCardNos.map(cleanKey).filter(Boolean);
     const passes = await this.training.validPasses(dto.setId, ids);
     const recent = ids.length
       ? await this.prisma.trainingAttempt.findMany({
@@ -458,8 +474,8 @@ export class TrainingController {
   /** One person's quiz: graded here, the answer key never leaves the server. */
   @Post('attempts')
   async attempt(@CurrentUser() user: AuthUser, @Body() dto: AttemptDto) {
-    const idCardNo = normalizeIdCard(dto.idCardNo);
-    if (!validIdCard(idCardNo)) throw new BadRequestException('เลขบัตรประชาชนไม่ถูกต้อง (13 หลัก หรือเลขพาสปอร์ต)');
+    const idCardNo = cleanKey(dto.idCardNo);
+    if (!idCardNo) throw new BadRequestException('กรุณากรอกชื่อและวันเกิดของผู้เข้าพื้นที่ให้ครบก่อนทำแบบทดสอบ');
     const set = await this.prisma.trainingSet.findUnique({ where: { id: dto.setId }, include: { quiz: { include: { questions: { orderBy: { seq: 'asc' } } } } } });
     if (!set || !set.quiz || (!set.isActive && !hasRole(user, 'SAFETY'))) throw new NotFoundException('ไม่พบชุดอบรมนี้ หรือยังไม่เปิดใช้');
 
@@ -479,10 +495,10 @@ export class TrainingController {
     if (!req) throw new NotFoundException('ไม่พบคำขอ');
     if (req.requesterId !== user.id && !hasRole(user, 'SAFETY', 'APPROVER', 'HR', 'SECURITY')) throw new ForbiddenException('คุณไม่มีสิทธิ์ดูคำขอนี้');
     const set = req.trainingSet;
-    if (!set) return { set: null, views: [], visitors: [], canSeeAnswers: false };
+    if (!set) return { set: null, views: [], visitors: [], canSeeAnswers: false, link: null };
 
     const canSeeAnswers = hasRole(user, 'SAFETY');
-    const ids = req.visitors.map((v) => v.idCardNo).filter((x): x is string => !!x);
+    const ids = req.visitors.map(personKey).filter(Boolean);
     const [passes, attempts] = await Promise.all([
       this.training.validPasses(set.id, ids),
       this.prisma.trainingAttempt.findMany({
@@ -502,6 +518,8 @@ export class TrainingController {
       note: a.note,
       by: a.user.fullName,
       wrong: canSeeAnswers ? ((a.answers as unknown as AnswerRecord[] | null) ?? []).filter((x) => x.chosen !== x.correct) : undefined,
+      /** จป. only: every question with the answer chosen and the right one. */
+      answers: canSeeAnswers ? ((a.answers as unknown as AnswerRecord[] | null) ?? []) : undefined,
     });
     const passRows = await this.prisma.trainingAttempt.findMany({
       where: { id: { in: [...passes.values()].map((p) => p.id) } },
@@ -511,8 +529,11 @@ export class TrainingController {
       set: { id: set.id, name: set.name, isActive: set.isActive },
       views: req.trainingViews.map((v) => ({ id: v.id, by: v.user.fullName, viaLink: v.viaLink, createdAt: v.createdAt, rulesAckAt: v.rulesAckAt, videoEndedAt: v.videoEndedAt })),
       canSeeAnswers,
+      /** The host (or admin) can send / resend the self-service link while it is open. */
+      link: req.requesterId === user.id || hasRole(user, 'ADMIN') ? { open: !this.training.linkClosedReason({ ...req, trainingSet: set }) } : null,
       visitors: req.visitors.map((v) => {
-        const p = v.idCardNo ? passes.get(v.idCardNo) : undefined;
+        const key = personKey(v);
+        const p = key ? passes.get(key) : undefined;
         const pr = p && passRows.find((x) => x.id === p.id);
         return {
           visitorId: v.id,
@@ -530,7 +551,7 @@ export class TrainingController {
                 requestNo: pr.request?.requestNo ?? null,
               }
             : null,
-          attempts: attempts.filter((a) => a.idCardNo === v.idCardNo).map(present),
+          attempts: attempts.filter((a) => a.idCardNo === key).map(present),
         };
       }),
     };
@@ -539,9 +560,18 @@ export class TrainingController {
   // ---------- self-service link (door 2): the employee shares it, visitors train on their own phones ----------
 
   private async ownRequestForLink(user: AuthUser, id: number) {
-    const req = await this.prisma.request.findUnique({ where: { id }, include: { trainingSet: true } });
+    const req = await this.prisma.request.findUnique({ where: { id }, include: { trainingSet: true, visitors: { orderBy: { seq: 'asc' } } } });
     if (!req) throw new NotFoundException('ไม่พบคำขอ');
     if (req.requesterId !== user.id && !hasRole(user, 'ADMIN')) throw new ForbiddenException('ส่งลิงก์อบรมได้เฉพาะพนักงานเจ้าของคำขอ');
+    // Requests saved before codes existed get them now.
+    const missing = req.visitors.filter((v) => !v.trainingCode);
+    if (missing.length) {
+      const taken = new Set(req.visitors.map((v) => v.trainingCode).filter((x): x is string => !!x));
+      for (const v of missing) {
+        v.trainingCode = newTrainingCode(taken);
+        await this.prisma.requestVisitor.update({ where: { id: v.id }, data: { trainingCode: v.trainingCode } });
+      }
+    }
     return req;
   }
 
@@ -566,7 +596,7 @@ export class TrainingController {
       include: { trainingSet: true },
     });
     await this.audit(user, String(id), body?.renew ? 'RENEW_LINK' : 'CREATE_LINK');
-    return this.training.linkInfo(row);
+    return this.training.linkInfo({ ...row, visitors: req.visitors });
   }
 
   // ---------- จป. (SAFETY) ----------
@@ -665,8 +695,8 @@ export class TrainingController {
   @Post('manual')
   @Roles('SAFETY')
   async manual(@CurrentUser() user: AuthUser, @Body() dto: ManualDto) {
-    const idCardNo = normalizeIdCard(dto.idCardNo);
-    if (!validIdCard(idCardNo)) throw new BadRequestException('เลขบัตรประชาชนไม่ถูกต้อง (13 หลัก หรือเลขพาสปอร์ต)');
+    const idCardNo = dto.birthDate ? personKeyOf(dto.fullName, dto.birthDate) : cleanKey(dto.idCardNo ?? '');
+    if (!idCardNo) throw new BadRequestException('กรุณาระบุวันเกิด (หรือเลขบัตรประชาชน)');
     const set = await this.prisma.trainingSet.findUnique({ where: { id: dto.setId } });
     if (!set) throw new NotFoundException('ไม่พบชุดอบรมนี้');
     const expiresAt = addDays(todayBkk(), set.validDays);
@@ -767,19 +797,19 @@ export class TrainingLinkController {
     return req.trainingSet as TrainingSet & { quiz: NonNullable<NonNullable<typeof req.trainingSet>['quiz']> };
   }
 
-  /** The visitor row with this ID number; wrong numbers count towards the lock. */
+  /** The visitor row with this training code; wrong codes count towards the lock. Returns the person key passes are stored under. */
   private person(req: Awaited<ReturnType<TrainingLinkController['open']>>, raw: string, ip: string) {
     const keys = [`t:${req.id}`, `ip:${ip}`];
     const wait = Math.max(...keys.map(lockedFor));
-    if (wait) throw new BadRequestException(`ใส่เลขบัตรไม่ตรงหลายครั้งเกินไป กรุณาลองใหม่ในอีก ${wait} นาที`);
-    const idCardNo = normalizeIdCard(raw ?? '');
-    const v = validIdCard(idCardNo) ? req.visitors.find((x) => x.idCardNo && normalizeIdCard(x.idCardNo) === idCardNo) : undefined;
+    if (wait) throw new BadRequestException(`ใส่รหัสไม่ตรงหลายครั้งเกินไป กรุณาลองใหม่ในอีก ${wait} นาที`);
+    const code = String(raw ?? '').replace(/\D/g, '');
+    const v = /^\d{6}$/.test(code) ? req.visitors.find((x) => x.trainingCode === code) : undefined;
     if (!v) {
       for (const k of keys) wrongTries.set(k, [...(wrongTries.get(k) ?? []), Date.now()]);
       const left = Math.min(...keys.map((k) => limitOf(k) - wrongTries.get(k)!.length));
-      throw new BadRequestException(`ไม่พบเลขบัตรนี้ในคำขอ — ตรวจเลขอีกครั้ง หรือให้พนักงานผู้พาเข้าตรวจเลขบัตรที่กรอกไว้${left > 0 ? ` (เหลือ ${left} ครั้ง)` : ''}`);
+      throw new BadRequestException(`รหัสไม่ถูกต้อง — ตรวจรหัส 6 หลักที่ได้รับจากพนักงานผู้พาเข้าอีกครั้ง${left > 0 ? ` (เหลือ ${left} ครั้ง)` : ''}`);
     }
-    return { visitor: v, idCardNo };
+    return { visitor: v, idCardNo: personKey(v) };
   }
 
   /** The visitor's address: requests come through the web server's proxy, which appends the real one last to X-Forwarded-For. */

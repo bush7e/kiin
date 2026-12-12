@@ -54,7 +54,7 @@ export interface RiskItem {
 export interface Division extends Named {
   code: string;
   /** ผู้จัดการที่ระบบจะส่งคำขอให้ (คนใดคนหนึ่งอนุมัติได้) — ว่าง = ฝ่ายนี้ยังไม่มีผู้อนุมัติในระบบ */
-  approvers: { id: number; fullName: string }[];
+  approvers: { id: number; fullName: string; position?: string | null }[];
 }
 
 export interface Visitor {
@@ -68,6 +68,13 @@ export interface Visitor {
   idCardNo?: string | null;
   /** อายุ (ปี) */
   age?: number | null;
+  /** วันเกิด YYYY-MM-DD (ค.ศ.) */
+  birthDate?: string | null;
+  /** ชื่อตามบัตร / วันบัตรหมดอายุ — รปภ. สแกนหรือกรอกที่ป้อม 1 */
+  idCardName?: string | null;
+  idCardExpiry?: string | null;
+  /** รหัสอบรม 6 หลัก — เห็นเฉพาะผู้พาเข้า/แอดมิน */
+  trainingCode?: string | null;
   /** สำเนาบัตรประชาชน — GET /api/requests/id-card-copies/:id (null สำหรับผู้ที่ไม่มีสิทธิ์ดู) */
   idCardCopyId?: number | null;
   /** จป. ยืนยันว่าเคยมาแล้ว งานประเภทเดิม (ไม่ต้องอบรมซ้ำ) */
@@ -75,6 +82,8 @@ export interface Visitor {
   gateStatus: 'NOT_ARRIVED' | 'INSIDE' | 'LEFT';
   /** ผ่านป้อม 2 เข้าโซนโรงงานแล้ว */
   inFactory?: boolean;
+  /** รับคู่มือความปลอดภัยจาก รปภ. ป้อม 2 แล้ว (ต้องมีก่อนเข้าโซนโรงงาน) */
+  handbookAt?: string | null;
   /** รปภ. ตรวจขาออกแล้วพบปัญหา — ยังไม่ให้ออก รอ HR (ที่ป้อมเท่านั้น) */
   hold?: GateHold | null;
   /** เคยตรวจขาออกไม่ผ่านในการมาครั้งก่อน (นับจากเลขบัตร) */
@@ -108,6 +117,8 @@ export interface RequestSummary {
   requester: { id: number; fullName: string };
   department: { id: number; name: string } | null;
   visitorType: Named;
+  /** /requests list: safety test set + how many of the visitors hold a valid pass (null = no set chosen) */
+  training?: { setName: string; passed: number; total: number } | null;
 }
 
 export interface Person {

@@ -24,6 +24,8 @@ export interface IdCardRead {
   fullName: string | null;
   /** YYYY-MM-DD (Christian era) */
   birthDate: string | null;
+  /** YYYY-MM-DD card / passport expiry (null = not read, or a lifelong card) */
+  expiryDate?: string | null;
   age: number | null;
   /** what was recognised: Thai ID card, passport, or nothing */
   docType: 'thai_id' | 'passport' | null;
@@ -72,6 +74,44 @@ function findIdNumber(text: string) {
     }
   }
   return null;
+}
+
+/** The text around a match on its own line (labels may be before or after the date). */
+function sameLine(text: string, at: number, len: number) {
+  const start = text.lastIndexOf('\n', at - 1) + 1;
+  const nl = text.indexOf('\n', at + len);
+  const end = nl < 0 ? text.length : nl;
+  const before = text.slice(Math.max(start, at - 25), at);
+  const after = text.slice(at + len, Math.min(end, at + len + 25));
+  // The label that belongs to this date: the first one after it on the line, else the last one before it.
+  const kind = (t: string, first: boolean) => {
+    const hits = [...t.matchAll(/expir|หมดอายุ|issue|ออกบัตร/gi)];
+    const h = first ? hits[0] : hits[hits.length - 1];
+    return h ? (/expir|หมดอายุ/i.test(h[0]) ? 'expiry' : 'issue') : null;
+  };
+  return kind(after, true) ?? kind(before, false) ?? '';
+}
+
+/** Expiry: the date labelled "Date of Expiry" / "วันบัตรหมดอายุ", else the latest of 3+ dates on the card (birth < issue < expiry). */
+function findExpiry(text: string) {
+  const dates: { iso: string; label: string }[] = [];
+  const en = /(\d{1,2})\s*([A-Za-z]{3})[a-z]*\.?\s*(\d{4})/g;
+  for (const m of text.matchAll(en)) {
+    const mon = EN_MONTHS.indexOf(m[2].toLowerCase()) + 1;
+    const d = mon ? iso(Number(m[3]), mon, Number(m[1])) : null;
+    if (d) dates.push({ iso: d, label: sameLine(text, m.index!, m[0].length) });
+  }
+  const th = /(\d{1,2})\s*([ก-ฮ]{1,3}\s*\.?\s*[ก-ฮ]{1,2}\s*\.?)\s*(\d{4})/g;
+  for (const m of text.matchAll(th)) {
+    const mon = TH_MONTHS_LOOSE.indexOf(m[2].replace(/[\s.]/g, '')) + 1;
+    const d = mon ? iso(Number(m[3]), mon, Number(m[1])) : null;
+    if (d) dates.push({ iso: d, label: sameLine(text, m.index!, m[0].length) });
+  }
+  // Thai cards print the label under/after the date ("13 พ.ค. 2574  วันบัตรหมดอายุ"); never take the issue date.
+  const marked = dates.find((x) => x.label === 'expiry');
+  if (marked) return marked.iso;
+  const uniq = [...new Set(dates.map((x) => x.iso))].sort();
+  return uniq.length >= 3 ? uniq[uniq.length - 1] : null;
 }
 
 /** Birth date: the date next to "Date of Birth" / "เกิดวันที่", else the earliest date on the card (issue/expiry are later). */
@@ -181,6 +221,7 @@ ${whole}`) ?? m;
         idCardNo: m.passportNo,
         fullName: m.fullName,
         birthDate: m.birthDate,
+        expiryDate: m.expiryDate,
         age: m.birthDate ? ageOn(m.birthDate) : null,
         docType: 'passport',
         nationality: m.nationality,
@@ -198,7 +239,7 @@ async function prepare(buf: Buffer) {
 }
 
 function extract(text: string) {
-  return { idCardNo: findIdNumber(text), thai: findThaiName(text), english: findEnglishName(text), birthDate: findBirthDate(text) };
+  return { idCardNo: findIdNumber(text), thai: findThaiName(text), english: findEnglishName(text), birthDate: findBirthDate(text), expiryDate: findExpiry(text) };
 }
 
 async function readLocal(buf: Buffer): Promise<IdCardRead> {
@@ -216,6 +257,7 @@ async function readLocal(buf: Buffer): Promise<IdCardRead> {
     thai: reads.find((r) => r.thai)?.thai ?? null,
     english: reads.find((r) => r.english)?.english ?? null,
     birthDate: reads.find((r) => r.birthDate)?.birthDate ?? null,
+    expiryDate: reads.find((r) => r.expiryDate)?.expiryDate ?? null,
   });
   let pageText = '';
   const run = async (image: Buffer, psm: PSM) => {
@@ -245,6 +287,7 @@ async function readLocal(buf: Buffer): Promise<IdCardRead> {
     idCardNo: f.idCardNo,
     fullName: f.thai ?? f.english,
     birthDate: f.birthDate,
+    expiryDate: f.expiryDate,
     age: f.birthDate ? ageOn(f.birthDate) : null,
     docType: f.idCardNo ? 'thai_id' : null,
     engine: 'local',
@@ -261,8 +304,9 @@ const SCHEMA = {
     full_name: { type: ['string', 'null'], description: 'Thai ID: Thai title + given name + surname, e.g. นายสมชาย ใจดี. Passport: given names then surname in Latin letters, e.g. John Smith' },
     nationality: { type: ['string', 'null'], description: 'Passport only: 3-letter issuing country code, e.g. GBR' },
     birth_date: { type: ['string', 'null'], description: 'YYYY-MM-DD in the Christian era (convert from the Buddhist year by subtracting 543)' },
+    expiry_date: { type: ['string', 'null'], description: 'Card / passport expiry, YYYY-MM-DD in the Christian era; null if lifelong (ตลอดชีพ) or unreadable' },
   },
-  required: ['document', 'id_number', 'full_name', 'nationality', 'birth_date'],
+  required: ['document', 'id_number', 'full_name', 'nationality', 'birth_date', 'expiry_date'],
   additionalProperties: false,
 } as const;
 
@@ -284,7 +328,7 @@ async function readClaude(buf: Buffer): Promise<IdCardRead> {
             type: 'text',
             text:
               'This is a photo or photocopy of a Thai national ID card or a passport photo page, uploaded by a company employee registering a visitor. ' +
-              'Read the ID or passport number, the full name, and the date of birth (for a passport, the machine-readable lines at the bottom are the most reliable). ' +
+              'Read the ID or passport number, the full name, the date of birth and the expiry date (for a passport, the machine-readable lines at the bottom are the most reliable). ' +
               'Use null for anything you cannot read clearly — never guess.',
           },
         ],
@@ -295,7 +339,7 @@ async function readClaude(buf: Buffer): Promise<IdCardRead> {
   if (msg.stop_reason === 'refusal') throw new Error('refusal');
   const textBlock = msg.content.find((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text');
   if (!textBlock) throw new Error('no text');
-  const out = JSON.parse(textBlock.text) as { document: 'thai_id' | 'passport' | 'other'; id_number: string | null; full_name: string | null; nationality: string | null; birth_date: string | null };
+  const out = JSON.parse(textBlock.text) as { document: 'thai_id' | 'passport' | 'other'; id_number: string | null; full_name: string | null; nationality: string | null; birth_date: string | null; expiry_date?: string | null };
   const raw = out.id_number?.toUpperCase().replace(/[^A-Z0-9]/g, '') ?? '';
   const idCardNo = out.document === 'passport' ? (/^[A-Z0-9]{5,20}$/.test(raw) ? raw : null) : isThaiNationalId(raw) ? raw : null;
   const birthDate = out.birth_date && /^\d{4}-\d{2}-\d{2}$/.test(out.birth_date) ? out.birth_date : null;
@@ -303,6 +347,7 @@ async function readClaude(buf: Buffer): Promise<IdCardRead> {
     idCardNo,
     fullName: out.full_name?.trim() || null,
     birthDate,
+    expiryDate: out.expiry_date && /^\d{4}-\d{2}-\d{2}$/.test(out.expiry_date) ? out.expiry_date : null,
     age: birthDate ? ageOn(birthDate) : null,
     docType: out.document === 'other' ? null : out.document,
     nationality: out.document === 'passport' ? out.nationality : null,

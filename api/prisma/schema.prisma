@@ -322,8 +322,20 @@ model RequestVisitor {
   qrToken             String?     @unique
   /// เลขบัตรประชาชน (หรือเลขพาสปอร์ตของชาวต่างชาติ) — ผู้พาเข้ากรอก, รปภ. ตรวจ/เติมที่ป้อม; เป็นข้อมูลส่วนบุคคล
   idCardNo            String?
+  /// ข้อมูลจากบัตรที่ รปภ. สแกน/กรอกที่ป้อม 1 (12 ธ.ค. 2569) — HR ดูได้ในค้นหาบุคคล
+  idCardName          String?
+  idCardExpiry        DateTime?   @db.Date
+  idCardCheckedAt     DateTime?
+  idCardCheckedById   Int?
+  /// HR copied this card into their own records (หน้า ข้อมูลบัตรผู้เข้าพื้นที่); null = still to do
+  hrRecordedAt      DateTime?
+  hrRecordedById    Int?
   /// อายุ (ปี) — อ่านจากวันเกิดบนสำเนาบัตร หรือผู้พาเข้ากรอกเอง
   age                 Int?
+  /// วันเกิด — ผู้พาเข้ากรอก (แทนเลขบัตรบนฟอร์ม ตั้งแต่ 12 ธ.ค. 2569); อายุคำนวณจากวันเกิด
+  birthDate           DateTime?   @db.Date
+  /// รหัสอบรม 6 หลัก (สุ่ม, ไม่ซ้ำในคำขอเดียวกัน) — ผู้เข้าพื้นที่ใช้ยืนยันตัวตนในลิงก์อบรม แทนเลขบัตร
+  trainingCode        String?
   /// สำเนาบัตรประชาชน/พาสปอร์ต (ข้อมูลส่วนบุคคล) — แถวผู้เข้าพื้นที่ถูกสร้างใหม่ทุกครั้งที่แก้คำขอ ไฟล์จึงแยกเป็นตารางของตัวเอง
   idCardCopyId        Int?
   idCardCopy          IdCardCopy? @relation(fields: [idCardCopyId], references: [id])
@@ -332,6 +344,9 @@ model RequestVisitor {
   gateStatus          GateStatus  @default(NOT_ARRIVED)
   /// ผ่านป้อม 2 เข้าโซนโรงงานแล้ว (ยังไม่ออกจากโซนโรงงาน)
   inFactory           Boolean     @default(false)
+  /// รับคู่มือความปลอดภัยจาก รปภ. ป้อม 2 แล้ว (ต้องมีก่อนเข้าโซนโรงงาน — ครั้งเดียวต่อคำขอ)
+  handbookAt          DateTime?
+  handbookById        Int?
   /// overstay alerts already sent for the current stay (cleared on each ป้อม 1 entry)
   overdueNotifiedAt   DateTime?
   overdueHrNotifiedAt DateTime?
@@ -464,6 +479,8 @@ model GateLog {
   note                String?
   /// Exit only: the guard confirmed the car / bags were checked and nothing was wrong.
   exitChecked         Boolean        @default(false)
+  /// ป้อม 2 entry where the guard handed over the safety handbook
+  handbookGiven       Boolean        @default(false)
   /// exit at ป้อม 1 later than allowed: minutes over (null = on time)
   overtimeMin         Int?
   /// พื้นที่ป้อม: true = the phone was inside this gate's circle (server-checked); false = not checked (switch off / admin / older logs)

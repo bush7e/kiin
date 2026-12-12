@@ -22,15 +22,35 @@ import { IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } 
 import ExcelJS from 'exceljs';
 import { Response } from 'express';
 import { unlink } from 'node:fs/promises';
-import { AuthUser, CurrentUser, Roles } from '../common/auth';
+import { AuthUser, CurrentUser, hasRole, Roles } from '../common/auth';
 import { dateOnly, parseDateOnly, todayBkk } from '../common/dates';
 import { originalName, storedPath, uploadOptions } from '../common/files';
-import { normalizeIdCard } from '../common/idcard';
+import { maskIdCard, normalizeIdCard } from '../common/idcard';
+import { personKeyOf } from '../common/person-key';
 import { PrismaService } from '../common/prisma.service';
 
 /** Requests that actually allowed the person in (drafts, rejected and cancelled ones do not count as a visit). */
 const VISIT_STATUSES: RequestStatus[] = ['APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'];
 const EXPIRING_DAYS = 30;
+
+/**
+ * Every key that identifies the person on one visitor row: the ID number (filled by the guard at ป้อม 1) and
+ * name + birth date (asked on the form since 12 ธ.ค. 2569; training passes are stored under it). Rows sharing
+ * any key are the same person, so someone without an ID number yet still has a history and training standing.
+ */
+function keysOf(r: { fullName: string; birthDate: Date | null; idCardNo: string | null }): string[] {
+  const k: string[] = [];
+  if (r.idCardNo) k.push(normalizeIdCard(r.idCardNo));
+  if (r.birthDate) k.push(personKeyOf(r.fullName, dateOnly(r.birthDate)));
+  return k;
+}
+const overlaps = (keys: Set<string>, r: Parameters<typeof keysOf>[0]) => keysOf(r).some((k) => keys.has(k));
+/** DB filter for rows that may carry one of these keys (exact match is checked with overlaps()). */
+function rowsWithKeys(keys: Set<string>): Prisma.RequestVisitorWhereInput {
+  const ids = [...keys].filter((k) => !k.startsWith('P:'));
+  const births = [...keys].filter((k) => k.startsWith('P:')).map((k) => new Date(k.slice(-10) + 'T00:00:00Z'));
+  return { OR: [...(ids.length ? [{ idCardNo: { in: ids } }] : []), ...(births.length ? [{ birthDate: { in: births } }] : [])] };
+}
 
 type Standing = 'NONE' | 'VALID' | 'EXPIRING' | 'EXPIRED';
 type RecordState = 'VALID' | 'EXPIRING' | 'EXPIRED' | 'NO_EXPIRY';
@@ -82,11 +102,23 @@ function present(r: PersonRecord, today: string) {
 export class PeopleController {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** The ID number behind a visitor row (the URL carries the visitor id, never the ID number itself). */
-  private async idCardOf(ref: number) {
-    const v = await this.prisma.requestVisitor.findUnique({ where: { id: ref }, select: { idCardNo: true } });
-    if (!v?.idCardNo) throw new NotFoundException('ไม่พบบุคคลนี้ หรือยังไม่มีเลขบัตร');
-    return v.idCardNo;
+  /**
+   * All keys of the person behind a visitor row (the URL carries the visitor id, never the ID number itself),
+   * following links: a row with both an ID number and a birth date ties the two together.
+   * `primary` = where new records go: the ID number when known, else name + birth date.
+   */
+  private async keysForRef(ref: number) {
+    const v = await this.prisma.requestVisitor.findUnique({ where: { id: ref }, select: { fullName: true, birthDate: true, idCardNo: true } });
+    const keys = new Set(v ? keysOf(v) : []);
+    if (!keys.size) throw new NotFoundException('ไม่พบบุคคลนี้ หรือยังไม่มีเลขบัตร/วันเกิด');
+    for (let round = 0; round < 3; round++) {
+      const rows = await this.prisma.requestVisitor.findMany({ where: rowsWithKeys(keys), select: { fullName: true, birthDate: true, idCardNo: true } });
+      const before = keys.size;
+      for (const r of rows) if (overlaps(keys, r)) keysOf(r).forEach((k) => keys.add(k));
+      if (keys.size === before) break;
+    }
+    const primary = [...keys].find((k) => !k.startsWith('P:')) ?? [...keys][0];
+    return { keys, primary };
   }
 
   private audit(user: AuthUser, entityId: string, action: string, data?: Prisma.InputJsonValue) {
@@ -97,14 +129,15 @@ export class PeopleController {
    * Visitor rows grouped into people by ID number, newest first: name/position/company from their latest request,
    * every car they came with, and how many requests actually let them in. Used by the search and the Excel export.
    */
-  private async collect(q: string | undefined, take?: number) {
+  private async collect(q: string | undefined, take?: number, byId = true) {
     const term = q?.trim();
-    const idTerm = term ? normalizeIdCard(term) : '';
+    // Only HR may search by ID number (others would learn numbers by trying parts of them).
+    const idTerm = term && byId ? normalizeIdCard(term) : '';
     const rows = await this.prisma.requestVisitor.findMany({
       where: {
-        idCardNo: { not: null },
+        OR: [{ idCardNo: { not: null } }, { birthDate: { not: null } }],
         request: { status: { not: 'DRAFT' } },
-        ...(term && { OR: [{ fullName: { contains: term, mode: 'insensitive' } }, { idCardNo: { contains: idTerm } }] }),
+        ...(term && { AND: [{ OR: [{ fullName: { contains: term, mode: 'insensitive' } }, ...(idTerm ? [{ idCardNo: { contains: idTerm } }] : [])] }] }),
       },
       orderBy: { id: 'desc' },
       ...(take && { take }),
@@ -114,19 +147,45 @@ export class PeopleController {
         position: true,
         idCardNo: true,
         vehiclePlate: true,
+        birthDate: true,
+        age: true,
+        idCardName: true,
+        idCardExpiry: true,
         request: { select: { id: true, applicantOrg: true, status: true, visitDateFrom: true, visitDateTo: true } },
       },
     });
 
-    interface Group { ref: number; idCardNo: string; fullName: string; position: string | null; org: string; requests: Set<number>; lastVisit: Date | null; plates: Map<string, string> }
-    const people = new Map<string, Group>();
+    interface Group { ref: number; keys: Set<string>; idCardNo: string | null; fullName: string; position: string | null; org: string; requests: Set<number>; lastVisit: Date | null; plates: Map<string, string>; birthDate: Date | null; age: number | null; cardName: string | null; cardExpiry: Date | null }
+    // Group rows into people: rows sharing an ID number or name + birth date are one person (merged when a row links two groups).
+    const byKey = new Map<string, Group>();
+    const people: Group[] = [];
     for (const r of rows) {
-      const key = r.idCardNo!;
-      let g = people.get(key);
+      const keys = keysOf(r);
+      const found = [...new Set(keys.map((k) => byKey.get(k)).filter((g): g is Group => !!g))].sort((a, b) => people.indexOf(a) - people.indexOf(b));
+      let g = found[0];
       if (!g) {
-        g = { ref: r.id, idCardNo: key, fullName: r.fullName, position: r.position, org: r.request.applicantOrg, requests: new Set(), lastVisit: null, plates: new Map() };
-        people.set(key, g);
+        g = { ref: r.id, keys: new Set(), idCardNo: null, fullName: r.fullName, position: r.position, org: r.request.applicantOrg, requests: new Set(), lastVisit: null, plates: new Map(), birthDate: null, age: null, cardName: null, cardExpiry: null };
+        people.push(g);
       }
+      for (const other of found.slice(1)) {
+        other.keys.forEach((k) => { g.keys.add(k); byKey.set(k, g); });
+        other.requests.forEach((id) => g.requests.add(id));
+        other.plates.forEach((v, k) => { if (!g.plates.has(k)) g.plates.set(k, v); });
+        if (other.lastVisit && (!g.lastVisit || other.lastVisit > g.lastVisit)) g.lastVisit = other.lastVisit;
+        g.idCardNo ??= other.idCardNo;
+        g.birthDate ??= other.birthDate;
+        g.age ??= other.age;
+        g.cardName ??= other.cardName;
+        g.cardExpiry ??= other.cardExpiry;
+        people.splice(people.indexOf(other), 1);
+      }
+      keys.forEach((k) => { g.keys.add(k); byKey.set(k, g); });
+      g.idCardNo ??= r.idCardNo ? normalizeIdCard(r.idCardNo) : null;
+      // Card data recorded by the guard at ป้อม 1 (newest first: keep the latest value seen).
+      g.birthDate ??= r.birthDate;
+      g.age ??= r.age;
+      g.cardName ??= r.idCardName;
+      g.cardExpiry ??= r.idCardExpiry;
       // Cars this person came with (rows are newest first, so the first plate seen is the latest). Same plate typed with other spacing counts once.
       const plate = r.vehiclePlate?.trim();
       if (plate) {
@@ -139,20 +198,21 @@ export class PeopleController {
       }
     }
 
-    return [...people.values()];
+    return people;
   }
 
   /** Search by name or ID number; with no search text, the people who came most recently. */
   @Get()
-  async search(@Query('q') q?: string) {
-    const list = (await this.collect(q, 800)).slice(0, 60);
-    const records = await this.prisma.personRecord.findMany({ where: { idCardNo: { in: list.map((p) => p.idCardNo) } } });
+  async search(@CurrentUser() user: AuthUser, @Query('q') q?: string) {
+    const hr = hasRole(user, 'HR');
+    const list = (await this.collect(q, 800, hr)).slice(0, 60);
+    const records = await this.prisma.personRecord.findMany({ where: { idCardNo: { in: list.flatMap((p) => [...p.keys]) } } });
     const today = todayBkk();
     return list.map((p) => {
-      const mine = records.filter((r) => r.idCardNo === p.idCardNo);
+      const mine = records.filter((r) => p.keys.has(r.idCardNo));
       return {
         ref: p.ref,
-        idCardNo: p.idCardNo,
+        idCardNo: hr ? p.idCardNo : maskIdCard(p.idCardNo),
         fullName: p.fullName,
         position: p.position,
         org: p.org,
@@ -160,6 +220,10 @@ export class PeopleController {
         lastVisit: p.lastVisit,
         vehicles: [...p.plates.values()].slice(0, 4),
         vehicleCount: p.plates.size,
+        birthDate: p.birthDate ? dateOnly(p.birthDate) : null,
+        age: p.age,
+        cardName: p.cardName,
+        cardExpiry: p.cardExpiry ? dateOnly(p.cardExpiry) : null,
         training: standing(mine.filter((r) => r.kind === 'TRAINING'), today),
         certificate: standing(mine.filter((r) => r.kind === 'CERTIFICATE'), today),
       };
@@ -172,7 +236,8 @@ export class PeopleController {
    */
   @Get('export')
   async exportXlsx(@CurrentUser() user: AuthUser, @Query('q') q: string | undefined, @Res() res: Response) {
-    const people = await this.collect(q);
+    const hr = hasRole(user, 'HR');
+    const people = await this.collect(q, undefined, hr);
     await this.audit(user, 'export', 'EXPORT', { q: q?.trim() || null, count: people.length });
 
     const wb = new ExcelJS.Workbook();
@@ -183,6 +248,10 @@ export class PeopleController {
       { header: 'ชื่อ - สกุล', key: 'name', width: 28 },
       { header: 'ตำแหน่ง / หน้าที่', key: 'position', width: 24 },
       { header: 'เลขบัตรประชาชน / พาสปอร์ต', key: 'id', width: 26, center: true },
+      { header: 'ชื่อตามบัตร', key: 'cardName', width: 28 },
+      { header: 'วันเกิด', key: 'birth', width: 16, center: true },
+      { header: 'อายุ', key: 'age', width: 8, center: true },
+      { header: 'บัตรหมดอายุ', key: 'expiry', width: 16, center: true },
       { header: 'บริษัท / หน่วยงาน', key: 'org', width: 34 },
       { header: 'ทะเบียนรถที่เคยนำเข้ามา', key: 'plates', width: 28 },
       { header: 'เคยมา (ครั้ง)', key: 'visits', width: 15, center: true },
@@ -225,7 +294,11 @@ export class PeopleController {
         no: idx + 1,
         name: p.fullName,
         position: p.position ?? '-',
-        id: fmtId(p.idCardNo),
+        id: p.idCardNo ? (hr ? fmtId(p.idCardNo) : maskIdCard(p.idCardNo)) : '',
+        cardName: p.cardName ?? '-',
+        birth: p.birthDate ? thDate(p.birthDate) : '-',
+        age: p.age ?? '-',
+        expiry: p.cardExpiry ? thDate(p.cardExpiry) : '-',
         org: p.org,
         plates: [...p.plates.values()].join('\n') || '-',
         visits: p.requests.size,
@@ -261,30 +334,34 @@ export class PeopleController {
    * (earlier visits, training / certificate standing) and whether จป. has ticked "เคยมาแล้ว".
    */
   @Get('by-request/:id')
-  async forRequest(@Param('id', ParseIntPipe) id: number) {
+  async forRequest(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    const hr = hasRole(user, 'HR');
     const request = await this.prisma.request.findUnique({ where: { id }, select: { id: true, status: true, visitors: { orderBy: { seq: 'asc' } } } });
     if (!request) throw new NotFoundException('ไม่พบคำขอ');
-    const ids = request.visitors.map((v) => v.idCardNo).filter((x): x is string => !!x);
-    const [earlier, records] = await Promise.all([
+    const all = new Set(request.visitors.flatMap(keysOf));
+    const [earlier, records] = all.size ? await Promise.all([
       this.prisma.requestVisitor.findMany({
-        where: { idCardNo: { in: ids }, requestId: { not: id }, request: { status: { in: VISIT_STATUSES } } },
+        where: { AND: [rowsWithKeys(all)], requestId: { not: id }, request: { status: { in: VISIT_STATUSES } } },
         orderBy: { id: 'desc' },
-        select: { idCardNo: true, request: { select: { id: true, requestNo: true, applicantOrg: true, purpose: true, visitDateFrom: true } } },
+        select: { fullName: true, birthDate: true, idCardNo: true, request: { select: { id: true, requestNo: true, applicantOrg: true, purpose: true, visitDateFrom: true } } },
       }),
-      this.prisma.personRecord.findMany({ where: { idCardNo: { in: ids } } }),
-    ]);
+      this.prisma.personRecord.findMany({ where: { idCardNo: { in: [...all] } } }),
+    ]) : [[], []];
     const today = todayBkk();
     const detail = (r: PersonRecord | null) => (r ? { title: r.title, expiresAt: r.expiresAt } : null);
     return request.visitors.map((v) => {
-      const mine = v.idCardNo ? earlier.filter((e) => e.idCardNo === v.idCardNo) : [];
+      const keys = new Set(keysOf(v));
+      const mine = earlier.filter((e) => overlaps(keys, e));
       const reqs = new Map(mine.map((e) => [e.request.id, e.request]));
       const last = [...reqs.values()].sort((a, b) => b.visitDateFrom.getTime() - a.visitDateFrom.getTime())[0] ?? null;
-      const rec = records.filter((r) => r.idCardNo === v.idCardNo);
+      const rec = records.filter((r) => keys.has(r.idCardNo));
       return {
         visitorId: v.id,
         fullName: v.fullName,
         position: v.position,
-        idCardNo: v.idCardNo,
+        idCardNo: hr ? v.idCardNo : maskIdCard(v.idCardNo),
+        birthDate: v.birthDate ? dateOnly(v.birthDate) : null,
+        canOpen: keys.size > 0,
         priorVisitChecked: v.priorVisitChecked,
         previousVisits: reqs.size,
         lastVisit: last && { requestId: last.id, requestNo: last.requestNo, org: last.applicantOrg, purpose: last.purpose, date: last.visitDateFrom },
@@ -310,18 +387,22 @@ export class PeopleController {
 
   @Get(':ref')
   async profile(@CurrentUser() user: AuthUser, @Param('ref', ParseIntPipe) ref: number) {
-    const idCardNo = await this.idCardOf(ref);
-    const [visitors, records] = await Promise.all([
+    const hr = hasRole(user, 'HR');
+    const { keys } = await this.keysForRef(ref);
+    const [candidates, records] = await Promise.all([
       this.prisma.requestVisitor.findMany({
-        where: { idCardNo, request: { status: { not: 'DRAFT' } } },
+        where: { AND: [rowsWithKeys(keys)], request: { status: { not: 'DRAFT' } } },
         orderBy: { id: 'desc' },
         include: {
           request: { select: { id: true, requestNo: true, applicantOrg: true, purpose: true, status: true, visitDateFrom: true, visitDateTo: true, factoryAccess: true } },
           gateLogs: { orderBy: { loggedAt: 'asc' }, select: { direction: true, loggedAt: true, gate: true } },
         },
       }),
-      this.prisma.personRecord.findMany({ where: { idCardNo }, orderBy: [{ kind: 'asc' }, { issuedAt: 'desc' }, { id: 'desc' }] }),
+      this.prisma.personRecord.findMany({ where: { idCardNo: { in: [...keys] } }, orderBy: [{ kind: 'asc' }, { issuedAt: 'desc' }, { id: 'desc' }] }),
     ]);
+    const visitors = candidates.filter((v) => overlaps(keys, v));
+    if (!visitors.length) throw new NotFoundException('ไม่พบบุคคลนี้');
+    const idCardNo = visitors.find((v) => v.idCardNo)?.idCardNo ?? null;
     const today = todayBkk();
     const bkkDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(d);
 
@@ -346,7 +427,7 @@ export class PeopleController {
         position: v.position,
         vehiclePlate: v.vehiclePlate,
         /** สำเนาบัตร/พาสปอร์ตที่แนบมากับคำขอนี้ — GET /requests/id-card-copies/:id (ดูแล้วถูกบันทึก) */
-        idCardCopyId: v.idCardCopyId,
+        idCardCopyId: hr ? v.idCardCopyId : null,
         entries: ins.length,
         firstIn: ins[0]?.loggedAt ?? null,
         lastOut: outs.length ? outs[outs.length - 1].loggedAt : null,
@@ -387,11 +468,19 @@ export class PeopleController {
     const latest = visitors[0];
     return {
       ref,
-      idCardNo,
+      idCardNo: hr ? idCardNo : maskIdCard(idCardNo),
       fullName: latest.fullName,
       position: latest.position,
+      /** ข้อมูลบัตรที่ รปภ. บันทึกที่ป้อม 1 (ล่าสุด) */
+      card: {
+        name: visitors.find((v) => v.idCardName)?.idCardName ?? null,
+        birthDate: (() => { const b = visitors.find((v) => v.birthDate)?.birthDate; return b ? dateOnly(b) : null; })(),
+        age: visitors.find((v) => v.age != null)?.age ?? null,
+        expiry: (() => { const e = visitors.find((v) => v.idCardExpiry)?.idCardExpiry; return e ? dateOnly(e) : null; })(),
+        checkedAt: visitors.find((v) => v.idCardCheckedAt)?.idCardCheckedAt ?? null,
+      },
       /** สำเนาบัตรล่าสุดที่มี (ใหม่สุดก่อน) */
-      idCardCopyId: visitors.find((v) => v.idCardCopyId)?.idCardCopyId ?? null,
+      idCardCopyId: hr ? visitors.find((v) => v.idCardCopyId)?.idCardCopyId ?? null : null,
       names: [...new Set(visitors.map((v) => v.fullName))],
       orgs: [...new Set(visits.map((v) => v.org))],
       summary: {
@@ -413,7 +502,7 @@ export class PeopleController {
   @Roles('SAFETY')
   @UseInterceptors(FileInterceptor('file', uploadOptions))
   async addRecord(@CurrentUser() user: AuthUser, @Param('ref', ParseIntPipe) ref: number, @Body() dto: RecordDto, @UploadedFile() file?: Express.Multer.File) {
-    const idCardNo = await this.idCardOf(ref).catch(async (e) => {
+    const idCardNo = await this.keysForRef(ref).then((k) => k.primary).catch(async (e) => {
       if (file) await unlink(file.path).catch(() => undefined);
       throw e;
     });

@@ -25,11 +25,13 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { diskStorage } from 'multer';
 import { GateKind, Prisma } from '@prisma/client';
-import { ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
-import { storedPath, UPLOAD_DIR } from '../common/files';
+import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { readFile } from 'node:fs/promises';
+import { readIdCard } from '../common/idcard-ocr';
+import { idCardCopyOptions, storedPath, UPLOAD_DIR } from '../common/files';
 import { NotificationsService } from '../notifications/notifications';
-import { normalizeIdCard, validIdCard } from '../common/idcard';
-import { AuthUser, CurrentUser, Roles } from '../common/auth';
+import { normalizeIdCard, validIdCard, maskIdCard } from '../common/idcard';
+import { AuthUser, CurrentUser, Roles, hasRole } from '../common/auth';
 import { dateOnly, parseDateOnly, timeBkk, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
 import { WorkflowService } from '../requests/workflow.service';
@@ -38,6 +40,14 @@ import { entranceInLog, fmtOver, OVERDUE_HOST_MIN, OVERDUE_HR_MIN, overMinutes, 
 
 class IdCardDto {
   @IsString() @MaxLength(30) idCardNo: string;
+  /** name as printed on the card (from the scan, the guard may correct it) */
+  @IsOptional() @IsString() @MaxLength(150) idCardName?: string | null;
+  /** card expiry YYYY-MM-DD; null = lifelong / not read */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) idCardExpiry?: string | null;
+  /** birth date on the card YYYY-MM-DD — fills the visitor's birth date when the form had none */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) birthDate?: string | null;
+  /** photo taken with the scan button (POST visitors/:id/id-card-scan) */
+  @IsOptional() @IsInt() idCardCopyId?: number | null;
 }
 
 class GroupActionDto extends GeoDto {
@@ -46,6 +56,8 @@ class GroupActionDto extends GeoDto {
   @IsArray() @ArrayMinSize(1) @IsInt({ each: true }) visitorIds: number[];
   /** Exit only: the guard confirmed the car / bags were checked and found nothing wrong. */
   @IsOptional() @IsIn(['PASS']) exitCheck?: 'PASS';
+  /** ป้อม 2 entry: the guard handed over the safety handbook (required the first time a person enters the factory zone). */
+  @IsOptional() @IsBoolean() handbook?: boolean;
 }
 
 /** รปภ. found a problem on the way out — the person is held and HR is told. */
@@ -83,6 +95,8 @@ class GateActionDto extends GeoDto {
   @IsOptional() @IsString() @MaxLength(500) note?: string;
   /** Exit only: the guard confirmed the car / bags were checked and found nothing wrong. */
   @IsOptional() @IsIn(['PASS']) exitCheck?: 'PASS';
+  /** ป้อม 2 entry: the guard handed over the safety handbook (required the first time a person enters the factory zone). */
+  @IsOptional() @IsBoolean() handbook?: boolean;
 }
 
 const RELEASED_NOTE = 'ปล่อยออกหลังแจ้งปัญหาขาออก (ตรวจซ้ำแล้ว)';
@@ -112,7 +126,7 @@ const gateRequestInclude = {
   approver: { select: { fullName: true, position: true } },
   approvalDepartment: { select: { name: true } },
   areas: { include: { area: { select: { name: true } } } },
-  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, vehiclePlate: true, gateStatus: true, inFactory: true, idCardNo: true, age: true, idCardCopyId: true, gateIssues: { where: { releasedAt: null }, ...openIssueSelect } } },
+  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, vehiclePlate: true, gateStatus: true, inFactory: true, handbookAt: true, idCardNo: true, age: true, birthDate: true, idCardName: true, idCardExpiry: true, idCardCopyId: true, gateIssues: { where: { releasedAt: null }, ...openIssueSelect } } },
   assessments: {
     where: { isCurrent: true },
     select: { riskLevel: true, result: true, conditions: true, assessedAt: true, assessor: { select: { fullName: true } }, measures: { select: { measure: { select: { name: true } } } } },
@@ -390,13 +404,16 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       // Everyone must come through ป้อม 1 (office zone) first; ป้อม 2 only lets them into the factory zone.
       if (visitor.gateStatus !== 'INSIDE') throw new BadRequestException('ต้องผ่านป้อม 1 (โซนออฟฟิศ) และบันทึกเข้าก่อน จึงจะเข้าโซนโรงงานได้');
       if (visitor.inFactory) throw new BadRequestException('บุคคลนี้บันทึกเข้าโซนโรงงานแล้ว');
+      // ผู้เข้าโซนโรงงานต้องมีคู่มือความปลอดภัย — รับจาก รปภ. ป้อม 2 ครั้งแรกที่เข้า (user, 12 ธ.ค. 2569).
+      if (!visitor.handbookAt && !dto.handbook) throw new BadRequestException(`${visitor.fullName} ยังไม่ได้รับคู่มือความปลอดภัย — มอบคู่มือแล้วกด "มอบคู่มือแล้ว" ก่อนเข้าโซนโรงงาน`);
+      const giveHandbook = !visitor.handbookAt;
       await this.prisma.$transaction(async (tx) => {
         // Lock the request, then re-check on fresh data so a double click / two scanners can't both pass.
         const cur = await this.lockFresh(tx, visitorId);
         if (cur.gateStatus !== 'INSIDE') throw new BadRequestException('ต้องผ่านป้อม 1 (โซนออฟฟิศ) และบันทึกเข้าก่อน จึงจะเข้าโซนโรงงานได้');
         if (cur.inFactory) throw new BadRequestException('บุคคลนี้บันทึกเข้าโซนโรงงานแล้ว');
-        await tx.requestVisitor.update({ where: { id: visitorId }, data: { inFactory: true } });
-        await tx.gateLog.create({ data: this.log(user, visitor, 'IN', dto, loc) });
+        await tx.requestVisitor.update({ where: { id: visitorId }, data: { inFactory: true, ...(giveHandbook && { handbookAt: new Date(), handbookById: user.id }) } });
+        await tx.gateLog.create({ data: { ...this.log(user, visitor, 'IN', dto, loc), handbookGiven: giveHandbook, ...(giveHandbook && { note: [dto.note, 'มอบคู่มือความปลอดภัย'].filter(Boolean).join(' · ') }) } });
       });
       return;
     }
@@ -432,11 +449,51 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** The guard fills in (or corrects) an ID number at the gate. */
-  async setIdCard(visitorId: number, raw: string) {
-    if (!validIdCard(raw)) throw new BadRequestException('เลขบัตรประชาชนไม่ถูกต้อง (13 หลัก หรือเลขพาสปอร์ตของชาวต่างชาติ)');
+  /**
+   * The guard fills in (or corrects) the ID card data at the gate — typed, or read from a photo of the card (scanCard).
+   * Since 12 ธ.ค. 2569 the request form no longer asks for the ID number; this is where it is collected, and HR sees it in ค้นหาบุคคล.
+   */
+  async setIdCard(user: AuthUser, visitorId: number, dto: IdCardDto) {
+    if (!validIdCard(dto.idCardNo)) throw new BadRequestException('เลขบัตรประชาชนไม่ถูกต้อง (13 หลัก หรือเลขพาสปอร์ตของชาวต่างชาติ)');
+    const v = await this.visitorWithRequest(visitorId);
+    if (dto.idCardCopyId) {
+      const c = await this.prisma.idCardCopy.findUnique({ where: { id: dto.idCardCopyId }, select: { uploadedBy: true } });
+      if (!c || c.uploadedBy !== user.id) throw new BadRequestException('ไม่พบรูปบัตรที่สแกน กรุณาสแกนใหม่');
+    }
+    const idCardNo = normalizeIdCard(dto.idCardNo);
+    const changed = v.idCardNo !== idCardNo;
+    await this.prisma.requestVisitor.update({
+      where: { id: visitorId },
+      data: {
+        idCardNo,
+        // a new / corrected number goes back to HR's "รอบันทึก" list
+        ...(changed && { hrRecordedAt: null, hrRecordedById: null }),
+        ...(dto.idCardName !== undefined && { idCardName: dto.idCardName?.trim() || null }),
+        ...(dto.idCardExpiry !== undefined && { idCardExpiry: dto.idCardExpiry ? parseDateOnly(dto.idCardExpiry) : null }),
+        ...(dto.birthDate && !v.birthDate && { birthDate: parseDateOnly(dto.birthDate) }),
+        ...(dto.idCardCopyId && { idCardCopyId: dto.idCardCopyId }),
+        idCardCheckedAt: new Date(),
+        idCardCheckedById: user.id,
+      },
+    });
+    // HR keeps these records (user, 12 ธ.ค. 2569): tell every HR user; the pop-up and the page show the details. No ID number in the message.
+    if (changed) {
+      await this.notify.toRole('HR', {
+        requestId: v.requestId,
+        type: 'ID_CARD',
+        title: `🪪 รปภ. บันทึกบัตรแล้ว — ${v.fullName}`,
+        message: `${v.request.applicantOrg} (คำขอ ${v.request.requestNo}) · กรอกข้อมูลที่หน้า "ข้อมูลบัตรผู้เข้าพื้นที่"`,
+      });
+    }
+  }
+
+  /** Photo of the card from the guard's phone: kept as an ID card copy and read (name, number, birth date, expiry) for the guard to confirm. */
+  async scanCard(user: AuthUser, visitorId: number, file: Express.Multer.File) {
+    if (!file) throw new BadRequestException('กรุณาถ่ายรูปบัตร');
     await this.visitorWithRequest(visitorId);
-    await this.prisma.requestVisitor.update({ where: { id: visitorId }, data: { idCardNo: normalizeIdCard(raw) } });
+    const copy = await this.prisma.idCardCopy.create({ data: { filePath: file.filename, mimeType: file.mimetype, fileSize: file.size, uploadedBy: user.id } });
+    const read = await readIdCard(await readFile(file.path)).catch(() => null);
+    return { copyId: copy.id, read };
   }
 
   /** Record several people of one group at once; each person still follows the normal gate rules. */
@@ -448,7 +505,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     const loc = await this.gateFor(user, dto);
     for (const v of visitors) {
       try {
-        const body = { method: dto.method, gate: dto.gate, exitCheck: dto.exitCheck } as GateActionDto;
+        const body = { method: dto.method, gate: dto.gate, exitCheck: dto.exitCheck, handbook: dto.handbook } as GateActionDto;
         if (direction === 'in') await this.checkIn(user, v.id, body, loc);
         else await this.checkOut(user, v.id, body, loc);
         done.push(v.id);
@@ -687,6 +744,17 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
+/**
+ * ID numbers on gate screens: the guard types / scans it at ป้อม 1, but once saved only HR sees it in full (user, 12 ธ.ค. 2569).
+ * Masks every `visitors[].idCardNo` in a gate response (one request, a list, or { request }) for anyone without the HR role.
+ */
+function maskForViewer<T>(user: AuthUser, x: T): T {
+  if (hasRole(user, 'HR')) return x;
+  const req = (r: any) => (r && Array.isArray(r.visitors) ? { ...r, visitors: r.visitors.map((v: any) => ({ ...v, idCardNo: maskIdCard(v.idCardNo ?? null), idCardCopyId: null })) } : r);
+  const one = (o: any) => (o && o.request ? { ...o, request: req(o.request) } : req(o));
+  return (Array.isArray(x) ? x.map(one) : one(x)) as T;
+}
+
 const asGate = (g?: string): GateKind | null => (g === 'ENTRANCE' || g === 'FACTORY' ? g : null);
 
 @Controller('gate')
@@ -696,7 +764,7 @@ export class GateController {
 
   @Get('qr/:token')
   lookup(@CurrentUser() user: AuthUser, @Param('token') token: string, @Query() geo: GeoDto, @Query('client') client?: string, @Query('gate') gate?: string, @Query('echo') echo?: string) {
-    return this.gate.lookupQr(user, token, geo, client ? { client, by: user.fullName, gate: asGate(gate) } : undefined, echo === '1');
+    return this.gate.lookupQr(user, token, geo, client ? { client, by: user.fullName, gate: asGate(gate) } : undefined, echo === '1').then((r) => maskForViewer(user, r));
   }
 
   @Get('geofence')
@@ -710,13 +778,13 @@ export class GateController {
   }
 
   @Get('today')
-  today(@Query('q') q?: string) {
-    return this.gate.today(q);
+  today(@CurrentUser() user: AuthUser, @Query('q') q?: string) {
+    return this.gate.today(q).then((r) => maskForViewer(user, r));
   }
 
   @Get('requests/:id')
-  one(@Param('id', ParseIntPipe) id: number) {
-    return this.gate.one(id);
+  one(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    return this.gate.one(id).then((r) => maskForViewer(user, r));
   }
 
   @Get('inside')
@@ -732,8 +800,16 @@ export class GateController {
   @Put('visitors/:id/id-card')
   @HttpCode(204)
   @Roles('SECURITY')
-  idCard(@Param('id', ParseIntPipe) id: number, @Body() dto: IdCardDto) {
-    return this.gate.setIdCard(id, dto.idCardNo);
+  idCard(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: IdCardDto) {
+    return this.gate.setIdCard(user, id, dto);
+  }
+
+  @Post('visitors/:id/id-card-scan')
+  @HttpCode(200)
+  @Roles('SECURITY')
+  @UseInterceptors(FileInterceptor('file', idCardCopyOptions))
+  scanCard(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @UploadedFile() file: Express.Multer.File) {
+    return this.gate.scanCard(user, id, file);
   }
 
   @Post('requests/:id/in')

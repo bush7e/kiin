@@ -95,6 +95,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
 
     const result = dto.result;
     const allowed = result === 'PASS' || result === 'CONDITIONAL';
+    // Training status is shown to จป. but does not block allowing entry (user, 12 ธ.ค. 2569 — reversed the same day).
     const reason = [data.summary, data.conditions && `${result === 'CONDITIONAL' ? 'เงื่อนไข' : 'หมายเหตุ'}: ${data.conditions}`]
       .filter(Boolean)
       .join('\n');

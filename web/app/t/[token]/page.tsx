@@ -5,7 +5,7 @@
  * The visitor types their own ID number (it must be one on that request), reads the rules, watches the clip
  * and takes the quiz on their own phone. The page never lists anyone's name or ID number.
  */
-import { Check, ChevronLeft, ChevronRight, CircleAlert, CreditCard, PlayCircle, RotateCcw, ShieldCheck, Trophy } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, CircleAlert, KeyRound, PlayCircle, RotateCcw, ShieldCheck, Trophy } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Brand } from '@/components/Brand';
@@ -13,7 +13,6 @@ import { type AttemptResult, QuizCard, ResultCard, RulesCard, type TakeData, Tra
 import { Alert, Button, cx, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { fmtDate } from '@/lib/format';
-import { normalizeIdCard, validIdCard } from '@/lib/idcard';
 
 interface LinkInfo {
   org: string;
@@ -81,8 +80,9 @@ export default function LinkTrainingPage() {
 
   const identify = () =>
     run(async () => {
-      const id = normalizeIdCard(idInput);
-      if (!validIdCard(id)) throw new Error('เลขบัตรประชาชนไม่ถูกต้อง — กรอก 13 หลัก (หรือเลขพาสปอร์ตสำหรับชาวต่างชาติ)');
+      // Since 12 ธ.ค. 2569 each visitor gets a 6-digit code from the host instead of typing their ID number.
+      const id = idInput.replace(/\D/g, '');
+      if (!/^\d{6}$/.test(id)) throw new Error('กรอกรหัส 6 หลักที่ได้รับจากพนักงานผู้พาเข้า');
       const r = await api<Me>(`${base}/identify`, { body: { idCardNo: id } });
       setIdCardNo(id);
       setMe(r);
@@ -180,10 +180,10 @@ export default function LinkTrainingPage() {
         ) : step === 'id' ? (
           <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-6">
             <div className="flex items-start gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700"><CreditCard className="h-5 w-5" /></span>
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700"><KeyRound className="h-5 w-5" /></span>
               <div>
-                <h1 className="font-bold text-navy-800">กรอกเลขบัตรประชาชนของคุณ</h1>
-                <p className="text-sm text-slate-500">ใช้เลขเดียวกับที่พนักงานผู้พาเข้ากรอกไว้ในคำขอ (ชาวต่างชาติใช้เลขพาสปอร์ต)</p>
+                <h1 className="font-bold text-navy-800">กรอกรหัสของคุณ</h1>
+                <p className="text-sm text-slate-500">รหัส 6 หลักที่พนักงานผู้พาเข้าส่งให้คุณ (แต่ละคนมีรหัสของตัวเอง)</p>
               </div>
             </div>
             <form
@@ -194,16 +194,16 @@ export default function LinkTrainingPage() {
               }}
             >
               <input
-                className="input text-center text-lg tracking-wider"
+                className="input text-center font-mono text-2xl tracking-[0.4em]"
                 inputMode="numeric"
                 autoComplete="off"
-                placeholder="เลขบัตร 13 หลัก"
+                placeholder="______"
                 value={idInput}
-                onChange={(e) => setIdInput(e.target.value)}
-                maxLength={30}
-                aria-label="เลขบัตรประชาชน"
+                onChange={(e) => setIdInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                maxLength={6}
+                aria-label="รหัส 6 หลัก"
               />
-              <Button type="submit" className="w-full" loading={busy} disabled={!idInput.trim()}>
+              <Button type="submit" className="w-full" loading={busy} disabled={idInput.length !== 6}>
                 เริ่มอบรม <ChevronRight className="h-4 w-4" />
               </Button>
             </form>

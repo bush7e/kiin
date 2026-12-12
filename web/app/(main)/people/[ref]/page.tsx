@@ -12,6 +12,7 @@ import { useAuth } from '@/lib/auth';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import { fmtIdCard } from '@/lib/idcard';
 import type { RequestStatus } from '@/lib/types';
+import { fmtBirth } from '@/lib/person-key';
 
 type Kind = keyof typeof KIND_LABEL;
 
@@ -29,13 +30,15 @@ interface PersonRecord {
 
 interface Profile {
   ref: number;
-  idCardNo: string;
+  idCardNo: string | null;
   fullName: string;
   position: string | null;
   /** สำเนาบัตร/พาสปอร์ตล่าสุด (กดดูแล้วระบบบันทึกว่าใครดู) */
   idCardCopyId: number | null;
   names: string[];
   orgs: string[];
+  /** ข้อมูลบัตรที่ รปภ. บันทึกที่ป้อม 1 */
+  card?: { name: string | null; birthDate: string | null; age: number | null; expiry: string | null; checkedAt: string | null };
   summary: { visitCount: number; enteredDays: number; firstVisit: string | null; lastVisit: string | null; lastEntry: string | null };
   training: Standing;
   certificate: Standing;
@@ -103,7 +106,10 @@ export default function PersonPage() {
               )}
             </div>
             <dl className="mt-2 grid grid-cols-1 gap-x-8 gap-y-1.5 text-sm sm:grid-cols-2">
-              <Info label="เลขบัตรประชาชน / พาสปอร์ต" value={fmtIdCard(data.idCardNo)} mono />
+              <Info label="เลขบัตรประชาชน / พาสปอร์ต" value={fmtIdCard(data.idCardNo) || 'ยังไม่มี — รปภ. กรอกที่ป้อม 1'} mono={!!data.idCardNo} />
+              {data.card?.name && <Info label="ชื่อตามบัตร" value={data.card.name} />}
+              <Info label="วันเกิด / อายุ" value={data.card?.birthDate ? `${fmtBirth(data.card.birthDate)}${data.card.age != null ? ` (${data.card.age} ปี)` : ''}` : data.card?.age != null ? `${data.card.age} ปี` : '-'} />
+              <Info label="บัตรหมดอายุ" value={data.card?.expiry ? `${fmtBirth(data.card.expiry)}${data.card.expiry < new Date().toISOString().slice(0, 10) ? ' — หมดอายุแล้ว' : ''}` : '-'} />
               <Info label="ตำแหน่ง / หน้าที่" value={data.position ?? '-'} />
               <Info label="บริษัท / หน่วยงาน" value={data.orgs.join(', ') || '-'} />
               {data.names.length > 1 && <Info label="เคยกรอกชื่ออื่นด้วย" value={data.names.filter((n) => n !== data.fullName).join(', ')} />}

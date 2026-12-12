@@ -27,6 +27,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, useApi } from '@/lib/api';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import { normalizeIdCard, validIdCard } from '@/lib/idcard';
+
+/** Training key of a person: "P:<name>|<birth date>" (new) or an ID number (older requests). */
+const keyOf = (k: string) => (k.startsWith('P:') ? k : normalizeIdCard(k));
+const keyOk = (k: string) => (k.startsWith('P:') ? /\|\d{4}-\d{2}-\d{2}$/.test(k) : validIdCard(k));
 import { Alert, Button, Card, cx, Modal, Spinner } from './ui';
 
 export const LETTERS = ['ก', 'ข', 'ค', 'ง', 'จ', 'ฉ'];
@@ -212,7 +216,7 @@ export function TrainingChip({ status, loading }: { status?: PersonStatus | null
 
 /** Training standing of a list of people (by ID number) for one set; ID numbers that are not valid yet are skipped. */
 export function useTrainingStatus(setId: number | null, people: Trainee[]) {
-  const ids = useMemo(() => [...new Set(people.map((p) => normalizeIdCard(p.idCardNo)).filter((x) => validIdCard(x)))].sort(), [people]);
+  const ids = useMemo(() => [...new Set(people.filter((p) => keyOk(p.idCardNo)).map((p) => keyOf(p.idCardNo)))].sort(), [people]);
   const key = ids.join(',');
   const [map, setMap] = useState<Record<string, PersonStatus>>({});
   const [loading, setLoading] = useState(false);
@@ -232,7 +236,7 @@ export function useTrainingStatus(setId: number | null, people: Trainee[]) {
     const t = setTimeout(load, 350);
     return () => clearTimeout(t);
   }, [load]);
-  const of = (p: Trainee) => (validIdCard(p.idCardNo) ? (map[normalizeIdCard(p.idCardNo)] ?? null) : null);
+  const of = (p: Trainee) => (keyOk(p.idCardNo) ? (map[keyOf(p.idCardNo)] ?? null) : null);
   return { of, loading, reload: load };
 }
 
@@ -254,7 +258,7 @@ export function TrainingFormSection({ set, people, requestId, onAllPassed, onPre
   const [linkError, setLinkError] = useState<string | null>(null);
   // Visitors train on their own phones: keep checking while a link is out and someone has not passed yet.
   const [linkOut, setLinkOut] = useState(false);
-  const missingId = named.filter((p) => !validIdCard(p.idCardNo));
+  const missingId = named.filter((p) => !keyOk(p.idCardNo));
   const passed = named.filter((p) => of(p)?.pass).length;
   const allPassed = named.length > 0 && passed === named.length;
   useEffect(() => onAllPassed(allPassed), [allPassed, onAllPassed]);
@@ -343,21 +347,22 @@ export function TrainingFormSection({ set, people, requestId, onAllPassed, onPre
               </span>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium text-slate-800">{p.fullName}</div>
-                <div className="mt-0.5"><TrainingChip status={of(p)} loading={loading && validIdCard(p.idCardNo) && !of(p)} /></div>
+                <div className="mt-0.5"><TrainingChip status={of(p)} loading={loading && keyOk(p.idCardNo) && !of(p)} /></div>
               </div>
             </li>
           ))}
         </ul>
       )}
 
-      {missingId.length > 0 && <Alert kind="warning">กรอกเลขบัตรประชาชนให้ถูกต้องก่อนเริ่มอบรม: {missingId.map((p) => p.fullName).join(', ')} — ผลอบรมผูกกับเลขบัตร จึงใช้ได้กับทุกคำขอจนหมดอายุ</Alert>}
+      {missingId.length > 0 && <Alert kind="warning">เลือกวันเกิดให้ครบก่อนเริ่มอบรม: {missingId.map((p) => p.fullName).join(', ')} — ผลอบรมผูกกับชื่อ + วันเกิด จึงใช้ได้กับทุกคำขอจนหมดอายุ</Alert>}
       {allPassed ? (
-        <Alert kind="success">ผู้เข้าพื้นที่ทุกคนผ่านการอบรมแล้ว — ส่งคำขอได้</Alert>
+        <Alert kind="success">ผู้เข้าพื้นที่ทุกคนผ่านการอบรมแล้ว</Alert>
       ) : (
         <div className="space-y-1 text-xs text-slate-500">
           <p><b className="text-slate-600">ทำบนเครื่องนี้</b> (มีผู้เข้าพื้นที่อยู่ด้วย): อ่านกฎ → ดูคลิปพร้อมกันครั้งเดียว → แต่ละคนแตะชื่อตัวเองทำแบบทดสอบ</p>
           {onPrepareLink && <p><b className="text-slate-600">หรือส่งลิงก์</b> ให้ผู้เข้าพื้นที่ทำเองบนมือถือ — แต่ละคนกรอกเลขบัตรของตัวเอง ผลจะขึ้นในรายชื่อด้านบนเอง</p>}
-          <p>คนที่เคยผ่านชุดนี้และยังไม่หมดอายุไม่ต้องทำซ้ำ · ส่งคำขอได้เมื่อทุกคนผ่าน</p>
+          <p>คนที่เคยผ่านชุดนี้และยังไม่หมดอายุไม่ต้องทำซ้ำ</p>
+          <p className="font-medium text-brand-700">ส่งคำขอได้เลยแม้ยังอบรมไม่ครบ — ผู้เข้าพื้นที่ทำต่อผ่านลิงก์ได้จนถึงวันเข้าพื้นที่ และ จป. จะตรวจว่าทุกคนผ่านก่อนอนุมัติ</p>
         </div>
       )}
 
@@ -399,6 +404,8 @@ interface LinkInfo {
   closedReason: string | null;
   baseUrl: string | null;
   lanUrl?: string | null;
+  /** each visitor's own 6-digit code */
+  people?: { fullName: string; code: string | null }[];
 }
 
 /** Copy that also works on plain http (LAN address), where navigator.clipboard is not available. */
@@ -424,7 +431,7 @@ export function TrainingLinkDialog({ requestId, setName, passed, total, onClose 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Which copy button was pressed last ('link' = the address only, 'message' = text + address), for its "copied" tick.
-  const [copied, setCopied] = useState<'link' | 'message' | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
 
   const make = useCallback(
     async (renew = false) => {
@@ -445,18 +452,21 @@ export function TrainingLinkDialog({ requestId, setName, passed, total, onClose 
   // On localhost nobody else can open the link, so use this PC's office-network address instead (when known).
   const here = typeof window !== 'undefined' && /^(localhost|127.)/.test(window.location.hostname) ? (info?.lanUrl ?? null) : null;
   const url = info?.token ? `${info.baseUrl ?? here ?? window.location.origin}/t/${info.token}` : '';
-  const message = `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด (${setName})\nเปิดลิงก์แล้วกรอกเลขบัตรประชาชนของคุณ ดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}`;
+  const message = `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด (${setName})\nเปิดลิงก์แล้วกรอกรหัส 6 หลักของคุณ ดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}`;
+  // One message per person: the link + that person's own code.
+  const personMessage = (p: { fullName: string; code: string | null }) =>
+    `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด (${setName})\nคุณ ${p.fullName}\nรหัสของคุณ: ${p.code}\nเปิดลิงก์ กรอกรหัสนี้ แล้วดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}`;
   const lan = /^http:\/\/(localhost|127\.|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url);
 
-  const copy = async (what: 'link' | 'message') => {
-    if (await copyText(what === 'link' ? url : message)) {
+  const copy = async (what: string, text?: string) => {
+    if (await copyText(text ?? (what === 'link' ? url : message))) {
       setCopied(what);
       setTimeout(() => setCopied(null), 2000);
     }
   };
-  const share = async () => {
+  const share = async (text = message) => {
     try {
-      await navigator.share({ title: 'ลิงก์อบรมความปลอดภัย', text: message });
+      await navigator.share({ title: 'ลิงก์อบรมความปลอดภัย', text });
     } catch {
       /* closed the share sheet */
     }
@@ -476,11 +486,11 @@ export function TrainingLinkDialog({ requestId, setName, passed, total, onClose 
               <QRCodeSVG value={url} size={164} level="M" />
             </div>
             <div className="min-w-0 flex-1 space-y-2 text-sm text-slate-600">
-              <p>ส่งลิงก์นี้ให้ผู้เข้าพื้นที่ทุกคน (ทาง LINE หรือให้สแกน QR) — <b className="text-slate-800">ใช้ลิงก์เดียวกันได้ทั้งคณะ</b> แต่ละคนกรอกเลขบัตรประชาชนของตัวเอง แล้วดูคลิปและทำแบบทดสอบบนมือถือ</p>
-              <p className="flex items-center gap-1.5 text-xs"><Clock className="h-3.5 w-3.5" /> ใช้ได้จนกว่าจะส่งคำขอ หรือถึงวันที่ {fmtDate(info.expiresOn, 'long')}</p>
+              <p>ส่งลิงก์นี้ให้ผู้เข้าพื้นที่ทุกคน (ทาง LINE หรือให้สแกน QR) — <b className="text-slate-800">ใช้ลิงก์เดียวกันได้ทั้งคณะ</b> แต่ละคนกรอก<b className="text-slate-800">รหัส 6 หลักของตัวเอง</b> (รายชื่อด้านล่าง) แล้วดูคลิปและทำแบบทดสอบบนมือถือ</p>
+              <p className="flex items-center gap-1.5 text-xs"><Clock className="h-3.5 w-3.5" /> ใช้ได้ถึงวันที่ {fmtDate(info.expiresOn, 'long')} (ส่งคำขอไปแล้วก็ยังใช้ได้)</p>
               {total > 0 && passed >= total ? (
                 <div className="flex items-center gap-2 rounded-xl bg-green-50 px-3 py-2 text-xs font-medium text-green-800 ring-1 ring-green-200">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" /> อบรมผ่านครบทุกคนแล้ว — ปิดหน้าต่างนี้แล้วกด “ส่งคำขอ” ได้เลย
+                  <CheckCircle2 className="h-4 w-4 shrink-0" /> อบรมผ่านครบทุกคนแล้ว
                 </div>
               ) : (
                 <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs ring-1 ring-slate-200">
@@ -490,6 +500,25 @@ export function TrainingLinkDialog({ requestId, setName, passed, total, onClose 
               )}
             </div>
           </div>
+          {!!info.people?.length && (
+            <div className="rounded-2xl ring-1 ring-brand-100">
+              <div className="rounded-t-2xl bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-800">ส่งให้ทีละคน — ลิงก์ + รหัสของคนนั้น</div>
+              <ul className="divide-y divide-slate-100">
+                {info.people.map((p, i) => (
+                  <li key={i} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                    <span className="min-w-0 flex-1 text-sm font-medium text-slate-800">{p.fullName}</span>
+                    <span className="rounded-md bg-slate-50 px-2 py-0.5 font-mono text-base font-bold tracking-[0.2em] text-navy-800 ring-1 ring-slate-200">{p.code}</span>
+                    <Button type="button" size="sm" variant={copied === `p${i}` ? 'success' : 'outline'} onClick={() => void copy(`p${i}`, personMessage(p))}>
+                      {copied === `p${i}` ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied === `p${i}` ? 'คัดลอกแล้ว' : 'คัดลอก'}
+                    </Button>
+                    {typeof navigator !== 'undefined' && 'share' in navigator && (
+                      <Button type="button" size="sm" variant="outline" onClick={() => void share(personMessage(p))}><Share2 className="h-4 w-4" /> แชร์</Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="flex gap-2">
             <input readOnly className="input min-w-0 flex-1 text-xs" value={url} onFocus={(e) => e.target.select()} aria-label="ลิงก์อบรม" />
             <Button type="button" variant={copied === 'link' ? 'success' : 'outline'} className="shrink-0" onClick={() => void copy('link')}>
@@ -499,7 +528,7 @@ export function TrainingLinkDialog({ requestId, setName, passed, total, onClose 
           <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={() => void copy('message')}>{copied === 'message' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied === 'message' ? 'คัดลอกแล้ว' : 'คัดลอกข้อความ + ลิงก์'}</Button>
             {typeof navigator !== 'undefined' && 'share' in navigator && (
-              <Button type="button" variant="outline" onClick={() => void share()}><Share2 className="h-4 w-4" /> แชร์ (LINE ฯลฯ)</Button>
+              <Button type="button" variant="outline" onClick={() => void share()}><Share2 className="h-4 w-4" /> แชร์ลิงก์ (LINE ฯลฯ)</Button>
             )}
             <Button type="button" variant="ghost" loading={busy} onClick={() => confirm('สร้างลิงก์ใหม่? ลิงก์เดิมที่ส่งไปแล้วจะใช้ไม่ได้ทันที') && void make(true)}>
               <RotateCcw className="h-4 w-4" /> ยกเลิกลิงก์เดิม / สร้างใหม่
@@ -729,7 +758,7 @@ export function TrainingRunner({ setId, people, requestId, onClose }: { setId: n
         body: {
           setId,
           viewId: view.id,
-          idCardNo: normalizeIdCard(p.idCardNo),
+          idCardNo: keyOf(p.idCardNo),
           fullName: p.fullName.trim(),
           answers,
           durationSec: Math.round((Date.now() - startedAt) / 1000),
@@ -921,10 +950,14 @@ export function TrainingRunner({ setId, people, requestId, onClose }: { setId: n
 
 // ---------- results for one request (assessment page, request page, gate) ----------
 
+type AnswerRow = { seq: number; text: string; choices: string[]; chosen: number; correct: number };
+
 interface RequestTraining {
   set: { id: number; name: string; isActive: boolean } | null;
   views: { id: number; by: string; viaLink?: boolean; createdAt: string; rulesAckAt: string | null; videoEndedAt: string | null }[];
   canSeeAnswers: boolean;
+  /** set for the host / admin: whether the self-service link can still be sent */
+  link: { open: boolean } | null;
   visitors: {
     visitorId: number;
     fullName: string;
@@ -939,7 +972,8 @@ interface RequestTraining {
       durationSec: number | null;
       note: string | null;
       by: string;
-      wrong?: { seq: number; text: string; choices: string[]; chosen: number; correct: number }[];
+      wrong?: AnswerRow[];
+      answers?: AnswerRow[];
     }[];
   }[];
 }
@@ -953,7 +987,18 @@ function PassLine({ pass }: { pass: NonNullable<RequestTraining['visitors'][numb
 }
 
 export function TrainingPanel({ requestId, variant }: { requestId: number; variant: 'assess' | 'detail' }) {
-  const { data, error } = useApi<RequestTraining>(`/training/request/${requestId}`);
+  const { data, error, reload } = useApi<RequestTraining>(`/training/request/${requestId}`);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const passed = data ? data.visitors.filter((v) => v.pass).length : 0;
+  const total = data?.visitors.length ?? 0;
+  const allPassed = total > 0 && passed === total;
+  // Visitors may still be training on their phones: keep the standing fresh while someone has not passed.
+  useEffect(() => {
+    if (!data?.set || allPassed) return;
+    const t = setInterval(() => void reload(), 15_000);
+    return () => clearInterval(t);
+  }, [data?.set, allPassed, reload]);
+
   if (error) return <Alert>{error}</Alert>;
   if (!data) return null;
   if (!data.set) {
@@ -963,17 +1008,31 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
       </Alert>
     ) : null;
   }
-  const passed = data.visitors.filter((v) => v.pass).length;
   const view = [...data.views].reverse().find((v) => v.videoEndedAt || v.rulesAckAt);
+  const quizzes = (v: RequestTraining['visitors'][number]) => v.attempts.filter((a) => a.method === 'QUIZ');
+  const showDetail = variant === 'assess' || data.canSeeAnswers;
 
   return (
     <Card
       title="ผลอบรมความปลอดภัย"
       icon={<GraduationCap className="text-brand-700" />}
-      actions={<span className={cx('rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset', passed === data.visitors.length ? 'bg-green-50 text-green-800 ring-green-200' : 'bg-amber-50 text-amber-800 ring-amber-200')}>ผ่าน {passed}/{data.visitors.length} คน</span>}
+      actions={<span className={cx('rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset', allPassed ? 'bg-green-50 text-green-800 ring-green-200' : 'bg-amber-50 text-amber-800 ring-amber-200')}>ผ่าน {passed}/{total} คน</span>}
     >
+      {/* Big, clear standing — what จป. checks before approving. */}
+      <div className={cx('mb-4 flex items-center gap-3 rounded-2xl px-4 py-3 ring-1', allPassed ? 'bg-green-50 text-green-900 ring-green-200' : 'bg-red-50 text-red-900 ring-red-200')}>
+        {allPassed ? <CheckCircle2 className="h-7 w-7 shrink-0 text-green-600" /> : <CircleAlert className="h-7 w-7 shrink-0 text-red-600" />}
+        <div className="min-w-0 flex-1">
+          <div className="text-base font-bold">{allPassed ? 'อบรมและสอบผ่านครบทุกคนแล้ว' : `ยังอบรม/สอบไม่ผ่าน ${total - passed} คน`}</div>
+          <div className="text-sm">
+            แบบทดสอบ: <b>{data.set.name}</b>
+            {!allPassed && <span> · ยังไม่ผ่าน: {data.visitors.filter((v) => !v.pass).map((v) => v.fullName).join(', ')}</span>}
+          </div>
+        </div>
+        {data.link?.open && !allPassed && (
+          <Button type="button" size="sm" onClick={() => setLinkOpen(true)}><Link2 className="h-4 w-4" /> ส่งลิงก์อบรม</Button>
+        )}
+      </div>
       <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
-        <span className="rounded-full bg-brand-50 px-3 py-1 font-semibold text-brand-700 ring-1 ring-brand-100">{data.set.name}</span>
         {!data.set.isActive && <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">ชุดนี้ถูกปิดใช้แล้ว</span>}
         {view && (
           <>
@@ -982,10 +1041,11 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
             {!view.viaLink && <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">บนเครื่องของ {view.by}</span>}
           </>
         )}
+        {!allPassed && <span className="flex items-center gap-1 text-slate-500"><Loader2 className="h-3 w-3 animate-spin" /> อัปเดตเองทุก 15 วินาที</span>}
       </div>
       <ul className="space-y-2.5">
         {data.visitors.map((v) => (
-          <li key={v.visitorId} className="rounded-2xl border border-slate-200 p-3 sm:p-4">
+          <li key={v.visitorId} className={cx('rounded-2xl border p-3 sm:p-4', v.pass ? 'border-slate-200' : 'border-red-200 bg-red-50/40')}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold text-navy-800">{v.fullName}</span>
               {v.pass ? (
@@ -994,45 +1054,20 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
                   {v.pass.expiresAt && <span className="font-normal">· ถึง {fmtDate(v.pass.expiresAt)}</span>}
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-inset ring-red-200"><XCircle className="h-3.5 w-3.5" /> ยังไม่ผ่าน</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-inset ring-red-200">
+                  <XCircle className="h-3.5 w-3.5" /> {quizzes(v).length ? 'สอบแล้วยังไม่ผ่าน' : 'ยังไม่ได้อบรม/สอบ'}
+                </span>
               )}
             </div>
             {v.pass && <p className="mt-1 text-sm text-slate-600"><PassLine pass={v.pass} /></p>}
-            {variant === 'assess' && v.attempts.filter((a) => a.method === 'QUIZ').length > 0 && (
-              <div className="mt-2 text-sm text-slate-600">
-                ทำแบบทดสอบ <b>{v.attempts.filter((a) => a.method === 'QUIZ').length}</b> ครั้ง:{' '}
-                {v.attempts.filter((a) => a.method === 'QUIZ').map((a, i) => (
-                  <span key={a.id} className={cx('mr-1.5 inline-block rounded-md px-1.5 py-0.5 text-xs', a.passed ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700')}>
-                    ครั้งที่ {i + 1}: {a.score}/{a.total}{a.durationSec != null && ` · ${fmtDuration(a.durationSec)}`}
-                  </span>
-                ))}
-                {data.canSeeAnswers && v.attempts.some((a) => a.wrong?.length) && (
-                  <details className="mt-2">
-                    <summary className="cursor-pointer text-sm font-medium text-brand-700">ดูข้อที่ตอบผิด</summary>
-                    <div className="mt-2 space-y-3">
-                      {v.attempts.filter((a) => a.wrong?.length).map((a) => (
-                        <div key={a.id}>
-                          <div className="text-xs font-semibold text-slate-500">ครั้งที่ {v.attempts.filter((x) => x.method === 'QUIZ').indexOf(a) + 1} ({a.score}/{a.total})</div>
-                          <ul className="mt-1 space-y-1.5">
-                            {a.wrong!.map((w) => (
-                              <li key={w.seq} className="rounded-xl bg-slate-50 px-3 py-2 text-xs">
-                                <div className="font-medium text-slate-700">{w.seq}. {w.text}</div>
-                                <div className="mt-0.5 text-red-700">ตอบ: {LETTERS[w.chosen]}. {w.choices[w.chosen]}</div>
-                                <div className="text-green-700">ที่ถูก: {LETTERS[w.correct]}. {w.choices[w.correct]}</div>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ))}
-                    </div>
-                  </details>
-                )}
-              </div>
-            )}
+            {showDetail && <AttemptsView attempts={quizzes(v)} canSeeAnswers={data.canSeeAnswers} />}
           </li>
         ))}
       </ul>
       {variant === 'assess' && <p className="mt-3 text-xs text-slate-500">ข้อมูลประกอบการประเมิน — จป. ยังเลือกผลประเมินเองเหมือนเดิม</p>}
+      {linkOpen && (
+        <TrainingLinkDialog requestId={requestId} setName={data.set.name} passed={passed} total={total} onClose={() => { setLinkOpen(false); void reload(); }} />
+      )}
     </Card>
   );
 }
@@ -1055,6 +1090,91 @@ export function TrainingGateInfo({ requestId, visitorId }: { requestId: number; 
           <div className="text-xs">ผ่าน {rows.filter((v) => v.pass).length}/{rows.length} คน{!ok && `: ยังไม่ผ่าน ${rows.filter((v) => !v.pass).map((v) => v.fullName).join(', ')}`}</div>
         )}
       </div>
+    </div>
+  );
+}
+
+type QuizAttempt = { id: number; score: number | null; total: number | null; passed: boolean; finishedAt: string; durationSec: number | null; answers?: AnswerRow[] };
+
+/**
+ * Every quiz sitting of one person, easy to compare: one row per sitting with a strip of ✓/✗ boxes (one per question),
+ * click a row to see that sitting's answers — wrong ones first, as "ตอบ … / ที่ถูก …".
+ */
+function AttemptsView({ attempts, canSeeAnswers }: { attempts: QuizAttempt[]; canSeeAnswers: boolean }) {
+  const [sel, setSel] = useState<number | null>(null);
+  const [onlyWrong, setOnlyWrong] = useState(true);
+  if (!attempts.length) return <p className="mt-2 text-sm text-slate-500">ยังไม่ได้ทำแบบทดสอบ</p>;
+  const shown = attempts.find((a) => a.id === sel) ?? null;
+  const rows = shown?.answers ?? [];
+  const wrongCount = rows.filter((w) => w.chosen !== w.correct).length;
+  const list = onlyWrong ? rows.filter((w) => w.chosen !== w.correct) : rows;
+  return (
+    <div className="mt-3">
+      <div className="mb-1.5 text-xs font-semibold text-slate-500">ทำแบบทดสอบ {attempts.length} ครั้ง{canSeeAnswers && ' — แตะแถวเพื่อดูคำตอบ'}</div>
+      <div className="overflow-hidden rounded-xl ring-1 ring-slate-200">
+        {attempts.map((a, i) => {
+          const active = a.id === sel;
+          const clickable = canSeeAnswers && !!a.answers?.length;
+          return (
+            <button
+              key={a.id}
+              type="button"
+              disabled={!clickable}
+              onClick={() => setSel(active ? null : a.id)}
+              className={cx('flex w-full flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-100 px-3 py-2 text-left last:border-b-0', active ? 'bg-brand-50' : 'bg-white', clickable && 'hover:bg-slate-50')}
+            >
+              <span className="w-16 shrink-0 text-sm font-semibold text-slate-700">ครั้งที่ {i + 1}</span>
+              <span className={cx('inline-flex w-24 shrink-0 items-center gap-1 text-sm font-bold', a.passed ? 'text-green-700' : 'text-red-600')}>
+                {a.passed ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />} {a.score}/{a.total}
+              </span>
+              {a.answers?.length ? (
+                <span className="flex gap-0.5" aria-label="ถูก/ผิดรายข้อ">
+                  {a.answers.map((w) => (
+                    <span key={w.seq} title={`ข้อ ${w.seq}`} className={cx('flex h-5 w-5 items-center justify-center rounded text-[10px] font-bold text-white', w.chosen === w.correct ? 'bg-green-500' : 'bg-red-400')}>{w.seq}</span>
+                  ))}
+                </span>
+              ) : null}
+              <span className="ml-auto text-xs text-slate-500">{fmtDateTime(a.finishedAt)}{a.durationSec != null && ` · ${fmtDuration(a.durationSec)}`}</span>
+              {clickable && <ChevronRight className={cx('h-4 w-4 shrink-0 text-slate-400 transition', active && 'rotate-90')} />}
+            </button>
+          );
+        })}
+      </div>
+      {shown && (
+        <div className="mt-2 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
+          <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+            <b className="text-navy-800">คำตอบครั้งที่ {attempts.indexOf(shown) + 1}</b>
+            <span className="text-green-700">ถูก {rows.length - wrongCount}</span>
+            <span className="text-red-600">ผิด {wrongCount}</span>
+            {wrongCount > 0 && (
+              <span className="ml-auto inline-flex overflow-hidden rounded-lg text-xs ring-1 ring-slate-300">
+                <button type="button" onClick={() => setOnlyWrong(true)} className={cx('px-2.5 py-1', onlyWrong ? 'bg-brand-600 text-white' : 'bg-white text-slate-600')}>เฉพาะข้อที่ผิด</button>
+                <button type="button" onClick={() => setOnlyWrong(false)} className={cx('px-2.5 py-1', !onlyWrong ? 'bg-brand-600 text-white' : 'bg-white text-slate-600')}>ทุกข้อ</button>
+              </span>
+            )}
+          </div>
+          {list.length === 0 ? (
+            <p className="text-sm text-green-700">ตอบถูกทุกข้อ</p>
+          ) : (
+            <table className="w-full text-xs">
+              <thead><tr className="text-left text-slate-500"><th className="w-8 py-1">ข้อ</th><th className="py-1">คำถาม</th><th className="py-1">ตอบ</th><th className="py-1">ที่ถูก</th></tr></thead>
+              <tbody className="divide-y divide-slate-200">
+                {list.map((w) => {
+                  const ok = w.chosen === w.correct;
+                  return (
+                    <tr key={w.seq} className="align-top">
+                      <td className="py-1.5"><span className={cx('flex h-5 w-5 items-center justify-center rounded text-[10px] font-bold text-white', ok ? 'bg-green-500' : 'bg-red-400')}>{w.seq}</span></td>
+                      <td className="py-1.5 pr-3 text-slate-700">{w.text}</td>
+                      <td className={cx('py-1.5 pr-3 font-medium', ok ? 'text-green-700' : 'text-red-600')}>{LETTERS[w.chosen]}. {w.choices[w.chosen]}</td>
+                      <td className="py-1.5 text-green-700">{ok ? '—' : `${LETTERS[w.correct]}. ${w.choices[w.correct]}`}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
     </div>
   );
 }

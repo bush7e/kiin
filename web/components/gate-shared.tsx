@@ -1,13 +1,15 @@
 'use client';
 
-import { AlertTriangle, BadgeCheck, Ban, Briefcase, MoreHorizontal, Package, Building2, Camera, CameraOff, Car, CheckCircle2, ClipboardCheck, Clock, CreditCard, IdCard, LogIn, LogOut, MapPin, Pencil, Phone, ShieldAlert, Users, XCircle } from 'lucide-react';
+import { AlertTriangle, BadgeCheck, Ban, BookOpen, Briefcase, MoreHorizontal, Package, Building2, Camera, CameraOff, Car, CheckCircle2, ClipboardCheck, Clock, CreditCard, IdCard, LogIn, LogOut, MapPin, Pencil, Phone, ShieldAlert, Users, XCircle } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState } from 'react';
-import { Button, cx, Modal, RiskBadge } from '@/components/ui';
+import { Button, cx, Modal, RiskBadge, Spinner } from '@/components/ui';
 import { TrainingGateInfo } from '@/components/training';
 import { zoneCard } from '@/components/zone-card';
 import { api } from '@/lib/api';
 import { geoBody } from '@/lib/geo';
+import { ageOf, fmtBirth, nameKey } from '@/lib/person-key';
+import { BirthDateInput } from '@/components/BirthDateInput';
 import { fmtVisitDate, RESULT_LABEL } from '@/lib/format';
 import { fmtIdCard, normalizeIdCard, validIdCard } from '@/lib/idcard';
 import { IdCardCopyLink } from './idcard-copy';
@@ -93,15 +95,17 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
   const [groupBusy, setGroupBusy] = useState<'in' | 'out' | null>(null);
   const [groupErrors, setGroupErrors] = useState<{ name: string; reason: string }[]>([]);
   const [groupCheck, setGroupCheck] = useState(false);
+  // ป้อม 2: people entering the factory zone for the first time get the safety handbook from the guard.
+  const [groupHandbook, setGroupHandbook] = useState<Visitor[] | null>(null);
   const inCount = r.visitors.filter((v) => sel.includes(v.id) && canIn(v)).length;
   const outCount = r.visitors.filter((v) => sel.includes(v.id) && canOut(v)).length;
 
-  async function recordGroup(direction: 'in' | 'out') {
+  async function recordGroup(direction: 'in' | 'out', handbook = false) {
     const ids = r.visitors.filter((v) => sel.includes(v.id) && (direction === 'in' ? canIn(v) : canOut(v))).map((v) => v.id);
     setGroupBusy(direction);
     setGroupErrors([]);
     try {
-      const res = await api<{ done: number; failed: { name: string; reason: string }[] }>(`/gate/requests/${r.id}/${direction}`, { body: { method: 'QR', gate: gate ?? undefined, visitorIds: ids, ...geoBody() } });
+      const res = await api<{ done: number; failed: { name: string; reason: string }[] }>(`/gate/requests/${r.id}/${direction}`, { body: { method: 'QR', gate: gate ?? undefined, visitorIds: ids, ...(handbook && { handbook: true }), ...geoBody() } });
       setGroupErrors(res.failed);
       onDone(res.done ? `${direction === 'in' ? 'บันทึกเข้า' : 'บันทึกออก'}เรียบร้อย ${res.done} คน` : undefined);
     } catch (e) {
@@ -245,10 +249,10 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
                   <span className={cx('flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-base font-bold', st.avatar)}>{idx + 1}</span>
                   <div className="min-w-[9rem] flex-1">
                     {mine && <div className="text-[11px] font-bold text-brand-700">▶ ผู้ถือบัตรที่สแกน — ดูให้ตรงตัว</div>}
-                    <div className="text-[1.05rem] font-bold leading-tight text-navy-800">{v.fullName}</div>
+                    <div className="text-[1.05rem] font-bold leading-tight text-navy-800">{v.fullName}{nameKey(v.fullName) === nameKey(r.applicantName) && <span className="ml-2 whitespace-nowrap rounded-full bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-700 ring-1 ring-inset ring-violet-200">หัวหน้าคณะ</span>}</div>
                     <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
                       {v.position && <span>{v.position}</span>}
-                      {v.age != null && <span>อายุ {v.age} ปี</span>}
+                      {v.birthDate ? <span>เกิด {fmtBirth(v.birthDate)}{v.age != null && ` (อายุ ${v.age} ปี)`} — ตรวจกับบัตร</span> : v.age != null && <span>อายุ {v.age} ปี</span>}
                       {plates.length > 1 && v.vehiclePlate && <span className="inline-flex items-center gap-0.5"><Car className="h-3 w-3" />{v.vehiclePlate}</span>}
                     </div>
                   </div>
@@ -262,11 +266,12 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
                     )}
                   </div>
                   <span className={cx('inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold', st.c)}><span className={cx('h-2 w-2 rounded-full', st.dot)} />{st.t}</span>
+                  {r.factoryAccess && <HandbookChip at={v.handbookAt} />}
                   {!group && (
                     <div className="ml-auto flex shrink-0 justify-end">
                       {canRecord && gate === 'ENTRANCE' && allowed && v.gateStatus !== 'INSIDE' && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} onDone={onDone} />}
                       {canRecord && gate === 'ENTRANCE' && v.gateStatus === 'INSIDE' && <GateButton visitorId={v.id} direction="out" gate={gate} method={mine ? method : 'MANUAL'} who={v.fullName} plate={v.vehiclePlate} hold={v.hold} onDone={onDone} />}
-                      {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus === 'INSIDE' && !v.inFactory && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} onDone={onDone} />}
+                      {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus === 'INSIDE' && !v.inFactory && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} handbookAt={v.handbookAt ?? null} onDone={onDone} />}
                       {canRecord && gate === 'FACTORY' && v.inFactory && <GateButton visitorId={v.id} direction="out" gate={gate} method={mine ? method : 'MANUAL'} who={v.fullName} plate={v.vehiclePlate} hold={v.hold} onDone={onDone} />}
                       {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus !== 'INSIDE' && <span className="text-xs font-medium text-amber-700">ต้องผ่านป้อม 1 ก่อน</span>}
                       {canRecord && !gate && <span className="text-xs font-medium text-amber-700">เลือกป้อมก่อน</span>}
@@ -295,6 +300,14 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
         </dl>
       </details>
 
+      {groupHandbook && (
+        <HandbookDialog
+          people={groupHandbook}
+          onClose={() => setGroupHandbook(null)}
+          onConfirm={async () => { setGroupHandbook(null); await recordGroup('in', true); }}
+        />
+      )}
+
       {groupCheck && gate && (
         <ExitCheckDialog
           people={r.visitors.filter((v) => sel.includes(v.id) && canOut(v))}
@@ -318,7 +331,11 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
             {!gate ? <span className="text-sm font-medium text-amber-700">เลือกป้อมที่ประจำก่อน</span> : (
               <>
                 <Button variant="success" disabled={!outCount} loading={groupBusy === 'out'} onClick={() => (gate === 'FACTORY' ? recordGroup('out') : setGroupCheck(true))}><LogOut className="h-4 w-4" /> {gate === 'FACTORY' ? 'ออกจากโซนโรงงาน' : 'บันทึกออก'} ({outCount} คน)</Button>
-                <Button disabled={!inCount || !allowed} loading={groupBusy === 'in'} onClick={() => recordGroup('in')}><LogIn className="h-4 w-4" /> {gate === 'FACTORY' ? 'เข้าโซนโรงงาน' : 'บันทึกเข้า'} ({inCount} คน)</Button>
+                <Button disabled={!inCount || !allowed} loading={groupBusy === 'in'} onClick={() => {
+                  const need = r.visitors.filter((v) => sel.includes(v.id) && canIn(v) && !v.handbookAt);
+                  if (gate === 'FACTORY' && need.length) setGroupHandbook(need);
+                  else void recordGroup('in');
+                }}><LogIn className="h-4 w-4" /> {gate === 'FACTORY' ? 'เข้าโซนโรงงาน' : 'บันทึกเข้า'} ({inCount} คน)</Button>
               </>
             )}
           </div>
@@ -328,12 +345,18 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
   );
 }
 
-/** ID number of one visitor; the guard can fill in or correct it at the gate. */
+/**
+ * ID card of one visitor (since 12 ธ.ค. 2569 the form no longer asks for it): the guard either types the number or presses
+ * "สแกนบัตร" and photographs the card — name, ID number, birth date and expiry are read, checked by the guard, then saved.
+ * The data goes to HR's ค้นหาบุคคล / Excel.
+ */
 function IdCardCell({ v, canEdit, onDone }: { v: Visitor; canEdit: boolean; onDone: (message?: string) => void }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [scan, setScan] = useState(false);
   const missing = !v.idCardNo;
+  const expired = !!v.idCardExpiry && v.idCardExpiry.slice(0, 10) < new Date().toISOString().slice(0, 10);
 
   async function save() {
     if (!validIdCard(value)) return setError('เลขไม่ถูกต้อง (13 หลัก หรือพาสปอร์ต)');
@@ -347,27 +370,129 @@ function IdCardCell({ v, canEdit, onDone }: { v: Visitor; canEdit: boolean; onDo
     }
   }
 
+  const scanDialog = scan && <IdCardScanDialog v={v} onClose={() => setScan(false)} onSaved={() => { setScan(false); setEditing(false); onDone('บันทึกข้อมูลบัตรแล้ว'); }} />;
+  const scanButton = (
+    <Button size="sm" variant="outline" onClick={() => setScan(true)}><Camera className="h-4 w-4" /> สแกนบัตร</Button>
+  );
+
   if ((missing || editing) && canEdit) {
     return (
-      <div className="min-w-44">
+      <div className="min-w-44 space-y-1">
         <div className="flex gap-1">
           <input className="input !py-1.5 font-mono text-sm" inputMode="numeric" maxLength={20} placeholder="กรอกเลขบัตร" value={value} onChange={(e) => setValue(e.target.value)} />
           <Button size="sm" onClick={save}>บันทึก</Button>
         </div>
-        {(error || missing) && <div className={cx('mt-1 text-xs', error ? 'text-red-600' : 'text-amber-700')}>{error ?? 'ยังไม่มีเลขบัตร ต้องกรอกก่อนบันทึกเข้า'}</div>}
+        <div className="flex items-center gap-2">{scanButton}<span className="text-xs text-slate-500">หรือถ่ายรูปบัตร ระบบอ่านให้</span></div>
+        {(error || missing) && <div className={cx('text-xs', error ? 'text-red-600' : 'text-amber-700')}>{error ?? 'ยังไม่มีเลขบัตร ต้องกรอกก่อนบันทึกเข้า'}</div>}
+        {scanDialog}
       </div>
     );
   }
   if (missing) return <span className="text-slate-400">-</span>;
   return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className="font-mono text-[13px] font-semibold tracking-wide text-navy-800">{fmtIdCard(v.idCardNo)}</span>
-      {canEdit && <button type="button" onClick={() => { setValue(v.idCardNo ?? ''); setEditing(true); }} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-brand-600" aria-label="แก้ไขเลขบัตร"><Pencil className="h-3.5 w-3.5" /></button>}
+    <span className="inline-flex flex-col gap-0.5">
+      <span className="inline-flex items-center gap-1.5">
+        <span className="font-mono text-[13px] font-semibold tracking-wide text-navy-800">{fmtIdCard(v.idCardNo)}</span>
+        {canEdit && <button type="button" onClick={() => { setValue(v.idCardNo && !/x/i.test(v.idCardNo) ? v.idCardNo : ''); setEditing(true); }} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-brand-600" aria-label="แก้ไขเลขบัตร"><Pencil className="h-3.5 w-3.5" /></button>}
+      </span>
+      {v.idCardExpiry && <span className={cx('text-xs', expired ? 'font-semibold text-red-600' : 'text-slate-500')}>บัตรหมดอายุ {fmtBirth(v.idCardExpiry)}{expired && ' — หมดอายุแล้ว'}</span>}
     </span>
   );
 }
 
-export function GateButton({ visitorId, direction, gate, method, plate, who, hold, onDone }: {
+interface CardRead { idCardNo: string | null; fullName: string | null; birthDate: string | null; expiryDate?: string | null; age: number | null; numberUncertain?: boolean }
+
+/** Photograph the card → the server reads it → the guard checks/corrects the 4 fields → save. */
+function IdCardScanDialog({ v, onClose, onSaved }: { v: Visitor; onClose: () => void; onSaved: () => void }) {
+  const [busy, setBusy] = useState<'read' | 'save' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copyId, setCopyId] = useState<number | null>(null);
+  const [f, setF] = useState({ idCardName: '', idCardNo: '', birthDate: '', idCardExpiry: '' });
+  const [note, setNote] = useState<string | null>(null);
+
+  async function upload(file: File) {
+    setBusy('read');
+    setError(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const r = await api<{ copyId: number; read: CardRead | null }>(`/gate/visitors/${v.id}/id-card-scan`, { body: fd });
+      setCopyId(r.copyId);
+      const rd = r.read;
+      setF({ idCardName: rd?.fullName ?? '', idCardNo: rd?.idCardNo ? fmtIdCard(rd.idCardNo) : '', birthDate: rd?.birthDate ?? '', idCardExpiry: rd?.expiryDate ?? '' });
+      const got = [rd?.fullName && 'ชื่อ', rd?.idCardNo && 'เลขบัตร', rd?.birthDate && 'วันเกิด', rd?.expiryDate && 'วันหมดอายุ'].filter(Boolean);
+      setNote(got.length ? `อ่านได้: ${got.join(', ')} — ตรวจกับบัตรจริงอีกครั้ง${rd?.numberUncertain ? ' (เลขพาสปอร์ตอาจอ่านผิด เช่น O กับ 0)' : ''}` : 'อ่านจากรูปไม่ได้ — ถ่ายใหม่ให้ชัด หรือพิมพ์เอง');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function save() {
+    if (!validIdCard(f.idCardNo)) return setError('เลขบัตรไม่ถูกต้อง (13 หลัก หรือเลขพาสปอร์ต)');
+    setBusy('save');
+    setError(null);
+    try {
+      await api(`/gate/visitors/${v.id}/id-card`, {
+        method: 'PUT',
+        body: { idCardNo: normalizeIdCard(f.idCardNo), idCardName: f.idCardName.trim() || null, idCardExpiry: f.idCardExpiry || null, birthDate: f.birthDate || null, idCardCopyId: copyId },
+      });
+      onSaved();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const norm = (n: string) => n.replace(/^(นาย|นางสาว|นาง|น\.ส\.|mr\.?|mrs\.?|ms\.?|miss)\s*/i, '').replace(/\s+/g, '').toLowerCase();
+  const nameDiff = !!f.idCardName && norm(f.idCardName) !== norm(v.fullName);
+  const birthDiff = !!f.birthDate && !!v.birthDate && f.birthDate !== v.birthDate.slice(0, 10);
+  const expired = !!f.idCardExpiry && f.idCardExpiry < today;
+
+  return (
+    <Modal open title={`บัตรของ ${v.fullName}`} onClose={() => !busy && onClose()}>
+      <div className="space-y-4">
+        <label className={cx('flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed px-4 py-5 text-center', copyId ? 'border-green-300 bg-green-50' : 'border-brand-300 bg-brand-50')}>
+          {busy === 'read' ? <Spinner label="กำลังอ่านบัตร…" /> : <>
+            <Camera className="h-8 w-8 text-brand-600" />
+            <span className="text-base font-bold text-navy-800">{copyId ? 'ถ่ายใหม่' : 'ถ่ายรูปบัตรประชาชน / พาสปอร์ต'}</span>
+            <span className="text-xs text-slate-500">วางบัตรบนพื้นเรียบ ให้เห็นทั้งใบ ไม่มีแสงสะท้อน</span>
+          </>}
+          <input type="file" accept="image/*" capture="environment" className="hidden" disabled={!!busy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void upload(file); }} />
+        </label>
+        {note && <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">{note}</div>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block sm:col-span-2"><span className="mb-1 block text-sm font-medium text-slate-700">ชื่อตามบัตร</span>
+            <input className="input" value={f.idCardName} onChange={(e) => setF({ ...f, idCardName: e.target.value })} />
+            {nameDiff && <span className="mt-1 block text-xs font-semibold text-red-600">ไม่ตรงกับชื่อในคำขอ ({v.fullName}) — ตรวจว่าเป็นคนเดียวกัน</span>}
+          </label>
+          <label className="block sm:col-span-2"><span className="mb-1 block text-sm font-medium text-slate-700">เลขบัตรประชาชน / พาสปอร์ต *</span>
+            <input className="input font-mono text-lg" inputMode="numeric" maxLength={20} value={f.idCardNo} onChange={(e) => setF({ ...f, idCardNo: e.target.value })} />
+          </label>
+          <label className="block sm:col-span-2"><span className="mb-1 block text-sm font-medium text-slate-700">วันเกิด</span>
+            <BirthDateInput value={f.birthDate} onChange={(birthDate) => setF((p) => ({ ...p, birthDate }))} />
+            {f.birthDate && <span className="mt-1 block text-xs text-slate-500">อายุ {ageOf(f.birthDate)} ปี</span>}
+            {birthDiff && <span className="mt-1 block text-xs font-semibold text-red-600">ไม่ตรงกับวันเกิดในคำขอ ({fmtBirth(v.birthDate)})</span>}
+          </label>
+          <label className="block sm:col-span-2"><span className="mb-1 block text-sm font-medium text-slate-700">วันบัตรหมดอายุ</span>
+            <input type="date" className="input" value={f.idCardExpiry} onChange={(e) => setF({ ...f, idCardExpiry: e.target.value })} />
+            {expired && <span className="mt-1 block text-xs font-semibold text-red-600">บัตรหมดอายุแล้ว</span>}
+          </label>
+        </div>
+        {error && <div className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-red-200">{error}</div>}
+        <Button type="button" variant="success" className="w-full py-3 text-base" loading={busy === 'save'} disabled={!!busy} onClick={() => void save()}>
+          <CheckCircle2 className="h-5 w-5" /> บันทึกข้อมูลบัตร
+        </Button>
+        <Button type="button" variant="outline" className="w-full" disabled={!!busy} onClick={onClose}>ยกเลิก</Button>
+      </div>
+    </Modal>
+  );
+}
+
+export function GateButton({ visitorId, direction, gate, method, plate, who, hold, handbookAt, onDone }: {
   visitorId: number;
   direction: 'in' | 'out';
   gate: GateKind | null;
@@ -377,10 +502,15 @@ export function GateButton({ visitorId, direction, gate, method, plate, who, hol
   who?: string;
   /** open exit problem (exit only) — shown in the check dialog */
   hold?: GateHold | null;
+  /** ป้อม 2 entry: when the person already got the safety handbook (null = hand it over first) */
+  handbookAt?: string | null;
   onDone: (message?: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [handbookAsk, setHandbookAsk] = useState(false);
+  // ป้อม 1 entry with a car: the guard checks the plate in a page dialog (the browser's prompt() does not work everywhere, e.g. in-app browsers).
+  const [plateAsk, setPlateAsk] = useState<{ handbook: boolean } | null>(null);
   // ป้อม 1 exit = car/bag check first; ป้อม 2 exit only marks 'left the factory zone' and records straight away.
   if (direction === 'out' && gate !== 'FACTORY') {
     return (
@@ -400,21 +530,12 @@ export function GateButton({ visitorId, direction, gate, method, plate, who, hol
       </>
     );
   }
-  return (
-    <Button
-      size="sm"
-      variant={direction === 'in' ? 'primary' : 'success'}
-      loading={busy}
-      onClick={async () => {
-        let vehiclePlateChecked: string | undefined;
-        if (direction === 'in' && plate) {
-          const answer = prompt(`ตรวจทะเบียนรถ (ตามคำขอ: ${plate}) — แก้ไขได้หากไม่ตรง`, plate);
-          if (answer === null) return;
-          vehiclePlateChecked = answer;
-        }
+  // ป้อม 2: the car was already checked at ป้อม 1, so no plate question there.
+  const start = (handbook = false) => (direction === 'in' && plate && gate !== 'FACTORY' ? setPlateAsk({ handbook }) : void record(handbook));
+  async function record(handbook = false, vehiclePlateChecked?: string) {
         setBusy(true);
         try {
-          await api(`/gate/visitors/${visitorId}/${direction}`, { body: { method, gate: gate ?? undefined, vehiclePlateChecked, ...geoBody() } });
+          await api(`/gate/visitors/${visitorId}/${direction}`, { body: { method, gate: gate ?? undefined, vehiclePlateChecked, ...(handbook && { handbook: true }), ...geoBody() } });
           const time = new Intl.DateTimeFormat('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }).format(new Date());
           const verb = gate === 'FACTORY' ? (direction === 'in' ? 'บันทึกเข้าโซนโรงงาน' : 'บันทึกออกจากโซนโรงงาน') : direction === 'in' ? 'บันทึกเข้า' : 'บันทึกออก';
           onDone(`${verb}เรียบร้อย${who ? ' · ' + who : ''} · ${time} น.`);
@@ -423,12 +544,103 @@ export function GateButton({ visitorId, direction, gate, method, plate, who, hol
         } finally {
           setBusy(false);
         }
-      }}
+  }
+  const needHandbook = direction === 'in' && gate === 'FACTORY' && handbookAt === null;
+  return (
+    <>
+    <Button
+      size="sm"
+      variant={direction === 'in' ? 'primary' : 'success'}
+      loading={busy}
+      onClick={() => (needHandbook ? setHandbookAsk(true) : start())}
     >
       {direction === 'in'
         ? <><LogIn className="h-4 w-4" /> {gate === 'FACTORY' ? 'เข้าโซนโรงงาน' : 'บันทึกเข้า'}</>
         : <><LogOut className="h-4 w-4" /> {gate === 'FACTORY' ? 'ออกจากโซนโรงงาน' : 'บันทึกออก'}</>}
     </Button>
+    {handbookAsk && (
+      <HandbookDialog
+        people={[{ id: visitorId, fullName: who ?? '' }]}
+        onClose={() => setHandbookAsk(false)}
+        onConfirm={async () => { setHandbookAsk(false); start(true); }}
+      />
+    )}
+    {plateAsk && plate && (
+      <PlateCheckDialog
+        plate={plate}
+        who={who}
+        onClose={() => setPlateAsk(null)}
+        onConfirm={async (checked) => { const hb = plateAsk.handbook; setPlateAsk(null); await record(hb, checked); }}
+      />
+    )}
+    </>
+  );
+}
+
+/** ป้อม 1 entry: check the car plate against the request — big text, one green button, editable when it differs. */
+export function PlateCheckDialog({ plate, who, onClose, onConfirm }: { plate: string; who?: string; onClose: () => void; onConfirm: (checked: string) => Promise<void> }) {
+  const [value, setValue] = useState(plate);
+  const [busy, setBusy] = useState(false);
+  const changed = value.trim() !== plate.trim();
+  return (
+    <Modal open title="ตรวจทะเบียนรถ" onClose={() => !busy && onClose()}>
+      <div className="space-y-4">
+        {who && <div className="text-base font-semibold text-navy-800">{who}</div>}
+        <div className="rounded-2xl bg-slate-50 p-4 text-center ring-1 ring-slate-200">
+          <div className="text-sm text-slate-500">ทะเบียนตามคำขอ</div>
+          <div className="mt-1 inline-block rounded-xl border-2 border-slate-800 bg-white px-5 py-1.5 text-2xl font-bold tracking-wide text-slate-900">{plate}</div>
+        </div>
+        <label className="block text-sm text-slate-600">
+          ถ้ารถที่มาจริงไม่ตรง แก้ทะเบียนที่นี่
+          <input className="input mt-1 text-lg" value={value} onChange={(e) => setValue(e.target.value)} aria-label="ทะเบียนรถที่มาจริง" />
+        </label>
+        <Button type="button" variant="success" className="w-full py-4 text-lg" loading={busy} disabled={!value.trim()} onClick={async () => { setBusy(true); try { await onConfirm(value.trim()); } finally { setBusy(false); } }}>
+          <Car className="h-6 w-6" /> {changed ? 'บันทึกเข้า (ทะเบียนที่แก้)' : 'ทะเบียนตรง — บันทึกเข้า'}
+        </Button>
+        <Button type="button" variant="outline" className="w-full" disabled={busy} onClick={onClose}>ยกเลิก</Button>
+      </div>
+    </Modal>
+  );
+}
+
+/** "รับคู่มือแล้ว" / "ยังไม่รับคู่มือ" — for people allowed into the factory zone. */
+export function HandbookChip({ at }: { at?: string | null }) {
+  return at ? (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-green-50 px-2.5 py-1 text-xs font-semibold text-green-800 ring-1 ring-green-200"><BookOpen className="h-3.5 w-3.5" /> รับคู่มือแล้ว</span>
+  ) : (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200"><BookOpen className="h-3.5 w-3.5" /> ยังไม่รับคู่มือ</span>
+  );
+}
+
+/**
+ * ป้อม 2: บุคคลภายนอกต้องมีคู่มือความปลอดภัยก่อนเข้าโซนโรงงาน — the guard hands it over, then presses one big button.
+ * Only people who have not received it yet are listed; once given it counts for the whole request (every day of the visit).
+ */
+export function HandbookDialog({ people, onClose, onConfirm }: { people: { id: number; fullName: string }[]; onClose: () => void; onConfirm: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal open title="มอบคู่มือความปลอดภัย" onClose={() => !busy && onClose()}>
+      <div className="space-y-4">
+        <div className="flex items-start gap-3 rounded-2xl bg-amber-50 p-4 text-amber-900 ring-1 ring-amber-200">
+          <BookOpen className="mt-0.5 h-8 w-8 shrink-0 text-amber-600" />
+          <div>
+            <div className="text-lg font-bold">มอบคู่มือความปลอดภัยก่อนเข้าโซนโรงงาน</div>
+            <div className="text-sm">ยื่นคู่มือให้ทุกคนในรายชื่อนี้ แล้วกดปุ่มสีเขียว</div>
+          </div>
+        </div>
+        <ul className="space-y-1.5">
+          {people.map((p, i) => (
+            <li key={p.id} className="flex items-center gap-3 rounded-xl bg-slate-50 px-3 py-2.5 text-base font-semibold text-navy-800 ring-1 ring-slate-200">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-100 text-sm text-amber-800">{i + 1}</span>{p.fullName}
+            </li>
+          ))}
+        </ul>
+        <Button type="button" variant="success" className="w-full py-4 text-lg" loading={busy} onClick={async () => { setBusy(true); try { await onConfirm(); } finally { setBusy(false); } }}>
+          <BookOpen className="h-6 w-6" /> มอบคู่มือแล้ว — ให้เข้าโซนโรงงาน
+        </Button>
+        <Button type="button" variant="outline" className="w-full" disabled={busy} onClick={onClose}>ยกเลิก</Button>
+      </div>
+    </Modal>
   );
 }
 

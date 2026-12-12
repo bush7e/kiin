@@ -33,9 +33,9 @@ Note: `brand-200/300/400` exist only in `sky-bright`; in the navy theme classes 
 
 PowerShell blocks `npm.ps1` on this machine — use `npm.cmd` or a Command Prompt / Git Bash terminal.
 Three terminals: `npm.cmd run db` (in `api/`) → wait for "PostgreSQL ready" → `npm.cmd run dev` in `api/` → `npm.cmd run dev` in `web/` (there are no `api` / `web` scripts).
-Open http://localhost:3000 (LAN: http://<this PC's Wi-Fi IP>:3000 — it is DHCP, was 192.168.230.106 on 2 ธ.ค. 2569, 192.168.230.135 on 7 ธ.ค. 2569, 192.168.0.121 later on 7 ธ.ค. 2569, 10.69.16.108 on 8 ธ.ค. 2569 — new network, back to 192.168.230.135 on 9 ธ.ค. 2569, 192.168.0.124 later on 9 ธ.ค. 2569, 172.16.1.119 on 10 ธ.ค. 2569, 10.248.116.108 later on 10 ธ.ค. 2569).
+Open http://localhost:3000 (LAN: http://<this PC's Wi-Fi IP>:3000 — it is DHCP, was 192.168.230.106 on 2 ธ.ค. 2569, 192.168.230.135 on 7 ธ.ค. 2569, 192.168.0.121 later on 7 ธ.ค. 2569, 10.69.16.108 on 8 ธ.ค. 2569 — new network, back to 192.168.230.135 on 9 ธ.ค. 2569, 192.168.0.124 later on 9 ธ.ค. 2569, 172.16.1.119 on 10 ธ.ค. 2569, 10.248.116.108 later on 10 ธ.ค. 2569, 192.168.22.14 on 11 ธ.ค. 2569).
 The IP must be listed in `allowedDevOrigins` (127.0.0.1 is listed too, for testing in the in-app browser) (`web/next.config.ts`, restart `web` after editing) or pages opened by IP keep running stale JS.
-Phone camera scanning needs HTTPS: `node scripts/https-proxy.mjs` in `web/` → https://<IP>:3443 (or preview_start "https"; self-signed cert in `web/.certs`, regenerated 10 ธ.ค. 2569 for 10.248.116.108, 172.16.1.119, 192.168.0.124, 192.168.230.135, 10.69.16.108, .230.106, 192.168.0.121 + localhost, valid to Dec 2029 — regenerate with openssl when the IP changes, or the phone shows a name mismatch).
+Phone camera scanning needs HTTPS: `node scripts/https-proxy.mjs` in `web/` → https://<IP>:3443 (or preview_start "https"; self-signed cert in `web/.certs`, regenerated 11 ธ.ค. 2569 for 192.168.22.14, .22.24, .22.42, 10.248.116.108, 172.16.1.119, 192.168.0.124, 192.168.230.135, 10.69.16.108, .230.106, 192.168.0.121 + localhost, valid to Dec 2029 — regenerate with openssl when the IP changes, or the phone shows a name mismatch).
 
 Checks: `cd web && npx tsc --noEmit`, `cd api && npx tsc --noEmit -p .`. There is no automated test suite;
 features were verified with ad-hoc API scripts and the in-app browser.
@@ -44,11 +44,20 @@ features were verified with ad-hoc API scripts and the in-app browser.
 
 **Order changed 7 ธ.ค. 2569 (user's request): พนักงาน → หัวหน้าฝ่าย → HR → จป. → รปภ.** (was พนักงาน → จป. → HR → หัวหน้าฝ่าย → รปภ.).
 Status names are unchanged, only the transitions moved; requests already mid-flow on that day simply continue from their status under the new order.
-**Everything จป.-related is ON HOLD (user, 7 ธ.ค. 2569)**: the จป. approval step, safety training sets, and confirming the quiz answer keys —
-do not raise them as next steps until the user brings them back.
+**จป. is back ON (user, 12 ธ.ค. 2569)** — order พนักงาน → หัวหน้าฝ่าย → HR → จป. → รปภ.; the switch `workflow.safetyStep` is now **on**
+(was off 7–11 ธ.ค.); all 5 training sets are on. Answer keys are still drafts until จป. confirms them.
+**12 ธ.ค. 2569 changes (user's list):** training no longer blocks submit — visitors may train via the link from the draft until the visit ends
+(`LINK_OPEN_STATUSES` in training.ts: DRAFT…IN_PROGRESS); the request page's training card has "ส่งลิงก์อบรม" for the host, a big
+passed/not-passed banner, auto-refresh 15 s; จป. (SAFETY/ADMIN) sees attempts count, score per attempt and **every answer** ("ดูคำตอบทุกข้อ").
+**จป. may allow entry even when nobody passed or no set was chosen** (user, 12 ธ.ค. 2569 — a block was built and removed the same day at the user's request): the assess page only shows an amber note listing who has not passed / "ไม่ได้เลือกชุดอบรม", re-checked every 15 s. `TrainingService.untrained` remains as a helper (unused).
+The จป. queue (/tasks/assess) and /requests for SAFETY/ADMIN show a "แบบทดสอบ / อบรม" column (`training` in the list API: set name + passed/total,
+ID numbers never sent). **ป้อม 2 handbook:** first entry into the factory zone needs the guard to hand over the safety handbook —
+`HandbookDialog` (gate-shared.tsx) → `handbook: true`; stored once per request on `RequestVisitor.handbookAt/handbookById`, `GateLog.handbookGiven`
+(migration `20261212090000_factory_handbook`); chips "รับคู่มือแล้ว / ยังไม่รับคู่มือ" in the gate dialog and on the request detail.
+The earlier hold notes below (จป. OFF) are history.
 **Agreed process (presented to and accepted by the customer, confirmed by the user 9 ธ.ค. 2569): ผู้ขออนุญาต → หัวหน้าฝ่าย → HR → รปภ.**
 จป. is not an approval step; จป. takes the visitors to safety training themselves, outside the system's approval chain.
-**The จป. step can be switched off** (user asked 7 ธ.ค. 2569 to skip it for now — **currently OFF**, keep it off): ตั้งค่าระบบ → หัวหน้าฝ่าย (สายอนุมัติ) →
+**The จป. step can be switched off** (was off 7–11 ธ.ค. 2569; **ON again since 12 ธ.ค. 2569**): ตั้งค่าระบบ → หัวหน้าฝ่าย (สายอนุมัติ) →
 "ข้ามขั้นตอน จป. / เปิดขั้นตอน จป." (ADMIN only; `PUT /admin/workflow`, read by everyone via `GET /master/workflow`; stored in `system_settings`
 key `workflow.safetyStep`, helper `api/src/common/settings.ts`; each change audited, entity `setting`). While off, HR approval is final
 (`hrReview` → `APPROVED` + QR); requests already in `PENDING_SAFETY` still wait for จป. The home steps and the request's ขั้นตอน card drop the จป. row.
@@ -72,6 +81,8 @@ request as `approverIds` at submit (risk-level rules can no longer match, since 
 row-locks the request so simultaneous clicks can't both succeed), all are notified, `approverId` records who acted.
 The request detail API returns `pendingApprovers` and `canApprove` for the viewer. The form's ฝ่าย list comes from `GET /master/divisions`
 (CyberHRM Cmb1 divisions, upserted as departments `HRM-<id>`, named with the "ฝ่าย" prefix) and shows which approver each ฝ่าย resolves to.
+
+**Approval units = the customer's list (12 ธ.ค. 2569):** the form's "ฝ่าย / ส่วนที่บุคคลภายนอกจะไปทำงาน" and the settings tab "หัวหน้าฝ่าย" show exactly 10 units — departments with code `APV-01`…`APV-10` (migration `20261212200000_approval_units`, customer order), a mix of ฝ่าย and ส่วน: ฝ่ายบริหารทรัพยากรมนุษย์ (วิยดา 111155), ส่วนวิศวกรรม (ศักดา SR2059), ส่วนกระบวนการผลิต (ภุชงค์ 210353), ส่วนบริหารเครื่องจักรกลการเกษตร (อดิเรก SR3001), ฝ่ายบัญชี (วิไลพร **SR4221** — the customer sheet says SR2421, which in HR is a resigned engineer), ส่วนจัดซื้อ (อัญชลี SR4001), ฝ่ายธุรการ (ณัฐฐาณิต 111259), ฝ่ายบริหารคลังสินค้า (บุตรี SR4032), ฝ่ายรัฐกิจสัมพันธ์และหลักทรัพย์ (เมธี SR1097), ฝ่ายการเงิน (ศิเรมอร SR4002). `/master/divisions` returns the APV-* departments whenever any exist (else the old HR Cmb1 list). The 10 heads were added in the dev DB via "เพิ่มพนักงานจาก HR" (roles REQUESTER + APPROVER) — **on the production server the admin must add them again** (users/rules are not in a migration). Demo `ap` heads no unit any more.
 
 ## HR integration (CyberHRM)
 
@@ -157,6 +168,7 @@ The password is shorter than the 8 characters change-password requires — fine 
 - Admin gets the guard console (`GuardConsole`) on `/gate`; HR gets the general view.
 - Thai text in shell `curl -d` arguments gets mangled on this Windows bash — write JSON via Node scripts instead.
 - New PostgreSQL clusters must be UTF-8 (`initdbFlags` in `scripts/dev-db.mjs`); Thai Windows defaults to WIN874.
+- Never use the browser's `prompt()` (it crashes in in-app browsers): the ป้อม 1 plate check is `PlateCheckDialog` in gate-shared.tsx (12 ธ.ค. 2569); ป้อม 2 entry asks no plate.
 - API endpoints that return nothing use `@HttpCode(204)`; `web/lib/api.ts` handles empty bodies.
 - Git author is configured as `bush7e <levelgoup@gmail.com>`; the user's work email is papavarin.s@surinsugar.com.
 
@@ -238,14 +250,47 @@ Pins are set by "ใช้ตำแหน่งที่ฉันยืนอย
 lat/lng/accuracy sent with it (`GeoDto`), nearest circle containing it; no position / outside every circle / accuracy > 150 m → refused. **10 ธ.ค. 2569 (user): the same rule now also covers scanning a pass and typing a request number — `GET /gate/qr/:token` takes lat/lng/accuracy for guards (not ADMIN/HR), the guard UI disables scan, typed-number and plate boxes when outside (`locked` in GuardConsole); the desktop echo of a phone scan passes `echo=1` and is allowed only for a token scanned in the last minute. Lists (today/inside/logs) stay viewable.** `User.gate` and the
 on-screen gate picker are ignored (used again when off). ADMIN is not checked. `GateLog.geoChecked/geoLat/geoLng/geoAccuracyM/geoDistanceM`; the request
 detail now has a "บันทึกเข้า-ออกที่ป้อม" card (gate, guard, distance). GPS needs HTTPS and a phone; a desktop PC in a booth can't be located (not handled — user said phones).
-GPS can be faked — deters use from elsewhere, not a determined cheat. Tested 9 ธ.ค. 2569 with simulated positions (API + UI); **currently OFF with no pins** — admin pins the real gates on site, then switches on.
+GPS can be faked — deters use from elsewhere, not a determined cheat. Tested 9 ธ.ค. 2569 with simulated positions (API + UI); **ON with both gates pinned (radius 50 m) as of 12 ธ.ค. 2569** — so demo guard accounts on a PC are refused; use `ad` (not checked) or send the pin coordinates in API tests. End-to-end flow test 12 ธ.ค. 2569: 34/34 (form → หัวหน้าฝ่าย return/approve → HR → จป. → ป้อม 1 → ป้อม 2 handbook → exit check → COMPLETED).
 
 Pass colour by zone (customer, 2 ธ.ค. 2569): โซนนอก (`factoryAccess = false`) = **บัตรเขียว**, โซนใน (`true`) = **บัตรเหลือง**. Colours, names and
 wording live only in `web/components/zone-card.tsx` (`zoneCard`, `ZoneCardChip`, `ZoneCardInfo`, `ZoneCardBanner`), used by the QR pass
 (header band + print colour), the gate dialog and waiting list, the request detail, the assess page and the form's zone choice.
 Only the on-screen QR pass is coloured — the FM-51110-60 PDF is unchanged; no physical-card tracking.
 
+## Birth date + training code instead of the ID number (user, 12 ธ.ค. 2569)
+
+**หัวหน้าคณะ = visitor row 1 (user, 12 ธ.ค. 2569):** the head is typed once, at ชื่อผู้ขออนุญาต in section 1 (title dropdown + name) — that edits visitor row 1, whose name is read-only with a violet "★ หัวหน้าคณะ" chip (row 1 cannot be deleted); the form sends row 1 as `applicantName`. So the head takes the quiz, gets a QR and is row 1 on the FM-51110-60 list. Opening a saved request moves the row matching `applicantName` (`nameKey`) to the top, or adds it if missing. `assertComplete` still checks the head is in the list (`nameKey` in both person-key.ts files). A violet "หัวหน้าคณะ" chip marks that visitor on the request page and in the gate dialog.
+**คำนำหน้า (user, 12 ธ.ค. 2569):** the name field is a title dropdown (นาย/นาง/นางสาว/Mr./Mrs./Ms./อื่นๆ + free text) + name; the form composes `fullName` (Thai no space, English with a space; `composeName`/`splitTitle` in RequestForm.tsx) so the same person is written the same way every time — the API still stores one `fullName`. A title is required to submit. The form asks per visitor only **ชื่อ-สกุล, ตำแหน่ง, วันเดือนปีเกิด (3 dropdowns วัน/เดือน/ปี พ.ศ., `components/BirthDateInput.tsx`), นั่งรถคัน** — no ID number, no age box
+(age is computed from the birth date). Submit needs a birth date for everyone. **The ID number is recorded by the guard at ป้อม 1** (existing
+"กรอกเลขบัตร" box in the gate dialog; ป้อม 1 entry still refuses a visitor without one; the gate dialog shows the birth date to check against the card).
+Columns `RequestVisitor.birthDate` (@db.Date) + `trainingCode` (migration `20261212120000_visitor_birthdate_training_code`).
+**Training code:** every visitor gets a random 6-digit code on save (unique within the request, kept across edits by matching name + birth date;
+requests saved before this get codes when the link is opened). The host sees the codes on the form under each person, on the request detail
+("รหัสอบรม" column) and in the link dialog ("ส่งให้ทีละคน — ลิงก์ + รหัสของคนนั้น", copy/share per person). Only the host and ADMIN get codes from the API.
+The link page `/t/[token]` asks for the 6-digit code (wrong codes count towards the same lock as before).
+**Person key for training passes** (`api/src/common/person-key.ts` = `web/lib/person-key.ts`, keep identical): `P:<name lower-cased, spaces collapsed>|<YYYY-MM-DD>`,
+stored in the training tables' `idCardNo` column; visitors without a birth date (older requests) still use the ID number. A pass still lasts
+`validDays` across requests when name + birth date match exactly. จป.'s manual pass (/training) takes name + birth date.
+**People search (/people) identifies a person by ID number OR name + birth date** (`keysOf` in people.ts; rows sharing any key are one person, so the ID the guard adds at ป้อม 1 links to the earlier name + birth-date history). People without an ID yet are listed ("ยังไม่มีเลขบัตร"), training passes show in the list, profile and the assess page's history panel; manual records go under the ID when known, else name + birth date (`keysForRef().primary`). Fixed 12 ธ.ค. 2569 after the user saw a passed visitor shown as "ยังไม่มีข้อมูล".
+**Card at ป้อม 1 (user, 12 ธ.ค. 2569):** in the gate dialog the guard types the ID number or presses **"สแกนบัตร"** → phone camera photo →
+`POST /gate/visitors/:id/id-card-scan` (SECURITY; stored as an `id_card_copies` row uploaded by the guard, read by `readIdCard`) → `IdCardScanDialog`
+shows ชื่อตามบัตร / เลขบัตร / วันเกิด / วันบัตรหมดอายุ for the guard to check (red notes when the name or birth date differs from the request, or the card
+has expired — warnings only) → `PUT /gate/visitors/:id/id-card` saves `idCardNo, idCardName, idCardExpiry, idCardCopyId, idCardCheckedAt/ById`
+(birth date only if the visitor had none; migration `20261212150000_gate_id_card_scan`). The reader now also returns `expiryDate` (Thai card: the date
+whose nearest label on the same line is "วันบัตรหมดอายุ/Date of Expiry", else the latest of 3+ dates; passport: MRZ; Claude engine: `expiry_date`).
+Tested on a generated fake card: number, name, birth date, expiry all read. **HR receives it through ค้นหาบุคคล**: list shows age + card expiry,
+profile shows ชื่อตามบัตร / วันเกิด / บัตรหมดอายุ, the Excel export has those columns.
+**HR page "ข้อมูลบัตรผู้เข้าพื้นที่" + pop-up (user, 12 ธ.ค. 2569):** HR must copy each card into their own records. `/id-cards` (menu for HR, badge `tasks.idCards`;
+API `api/src/people/id-cards.ts`, `@Roles('HR')`): tabs รอบันทึก / บันทึกแล้ว / ทั้งหมด, search + date range, every field with a copy button, "ดูรูปบัตร",
+**"บันทึกแล้ว"** (`PUT /id-cards/:visitorId {done}` → `RequestVisitor.hrRecordedAt/hrRecordedById`, migration `20261212180000_visitor_hr_recorded`, audited entity `id_card`).
+When a guard saves a new or changed number (`setIdCard`) every HR user gets a notification (type `ID_CARD`, no ID number in it) and the row goes back to รอบันทึก.
+`components/IdCardAlert.tsx` (in AppShell, HR/ADMIN) polls `GET /id-cards/latest` every 15 s (names only) and pops up "รปภ. บันทึกบัตรผู้เข้าพื้นที่"
+with "ไปหน้ากรอกข้อมูล" / "ไว้ทีหลัง"; what was shown is remembered per browser (`localStorage` `svp_idcard_seen`). Tested 16/16 with a fake card.
+
+
 ## ID card copy + age on the form (user's request 8 ธ.ค. 2569)
+
+**12 ธ.ค. 2569 (user): the copy upload box was removed from the form — the employee types name / ID number / age by hand; a copy is no longer required to submit.** Age stays required. The upload/OCR code (`IdCardCopyField`, `applyRead`, API endpoints) is kept unused so it can come back; copies on older requests still show on the request detail / gate. The text below describes the old behaviour.
 
 Each visitor on the form has a **"สำเนาบัตรประชาชน / พาสปอร์ต"** box (`web/components/idcard-copy.tsx`) and an **อายุ (ปี)** field. Both are **required to submit**
 (user's decision; drafts may leave them empty). Uploading a photo/scan (JPG/PNG/WEBP ≤ 10 MB, no PDF) → `POST /requests/id-card-copies` stores it
@@ -271,7 +316,10 @@ Anthropic's API — a PDPA decision for the customer. Never test with a real per
 
 - Each visitor has `idCardNo` (Thai national ID, 13 digits with checksum, or a passport number for foreigners). The host enters it on the
   form (required when submitting; drafts may leave it empty). It is **not** printed on the FM-51110-60 PDF and **not** in the Excel export.
-  Full number is shown to the host, SECURITY, HR, SAFETY (จป.), APPROVER (หัวหน้าฝ่าย — customer asked 13 พ.ย. 2569) and ADMIN; everyone else gets it masked (`maskIdCard` in `requests.service.get`).
+  **Since 12 ธ.ค. 2569 (user): only HR (and ADMIN, who passes every role check) sees full ID numbers and ID card copies** — the host, จป., หัวหน้าฝ่าย and guards get them masked
+  (`maskIdCard`: request detail, gate responses via `maskForViewer` in gate.ts, people search/profile/assess panel/Excel; only HR may search people by ID number).
+  The request page hides the ID column for non-HR. Guards still type/scan the number at ป้อม 1 (they see it while entering it); after saving it shows masked and the edit pencil starts empty.
+  Copies (`idCardCopyFile`): HR + the uploader only. (Before: host, SECURITY, HR, SAFETY, APPROVER all saw it.)
 - Guards see the number when they scan, can fill/correct it at the gate (`PUT /gate/visitors/:id/id-card`), and the ENTRANCE check-in refuses a
   visitor who has none.
 - `Request.groupToken`: one QR for the whole party, made at approval (older approved requests get one when first opened). Scanning it returns

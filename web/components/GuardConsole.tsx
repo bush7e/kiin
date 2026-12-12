@@ -288,7 +288,7 @@ export function GuardConsole() {
                             <span className="inline-flex items-center gap-1 text-sm text-slate-700"><Car className="h-4 w-4 text-slate-400" />{r.visitor.vehiclePlate || 'ไม่มีรถ'}</span>
                             <span onClick={(e) => e.stopPropagation()}>{blocked
                               ? <span className="rounded-lg bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 ring-1 ring-inset ring-red-200">ไม่ได้รับอนุญาตเข้าโรงงาน</span>
-                              : gate && <GateButton visitorId={r.visitor.id} direction="in" gate={gate} method="MANUAL" plate={r.visitor.vehiclePlate} who={r.visitor.fullName} onDone={refreshAll} />}</span>
+                              : gate && <GateButton visitorId={r.visitor.id} direction="in" gate={gate} method="MANUAL" plate={r.visitor.vehiclePlate} who={r.visitor.fullName} handbookAt={r.visitor.handbookAt ?? null} onDone={refreshAll} />}</span>
                           </div>
                         </li>
                       );
@@ -315,7 +315,7 @@ export function GuardConsole() {
                             <td className="px-2.5 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                               {blocked
                                 ? <span className="inline-block rounded-lg bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 ring-1 ring-inset ring-red-200">ไม่ได้รับอนุญาตเข้าโรงงาน</span>
-                                : gate && <GateButton visitorId={r.visitor.id} direction="in" gate={gate} method="MANUAL" plate={r.visitor.vehiclePlate} who={r.visitor.fullName} onDone={refreshAll} />}
+                                : gate && <GateButton visitorId={r.visitor.id} direction="in" gate={gate} method="MANUAL" plate={r.visitor.vehiclePlate} who={r.visitor.fullName} handbookAt={r.visitor.handbookAt ?? null} onDone={refreshAll} />}
                             </td>
                           </tr>
                         );

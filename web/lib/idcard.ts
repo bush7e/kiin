@@ -10,11 +10,11 @@ function thaiIdOk(v: string) {
 
 export function validIdCard(raw: string) {
   const v = normalizeIdCard(raw);
-  return /^\d{13}$/.test(v) ? thaiIdOk(v) : /^[A-Z0-9]{6,20}$/.test(v);
+  return /^[\dx]{13}$/.test(v) ? thaiIdOk(v) : /^[A-Z0-9]{6,20}$/.test(v);
 }
 
 /** 1-2345-67890-12-3 for a Thai ID; other numbers are shown as they are. */
 export function fmtIdCard(v?: string | null) {
   if (!v) return '';
-  return /^\d{13}$/.test(v) ? `${v[0]}-${v.slice(1, 5)}-${v.slice(5, 10)}-${v.slice(10, 12)}-${v[12]}` : v;
+  return /^[\dx]{13}$/.test(v) ? `${v[0]}-${v.slice(1, 5)}-${v.slice(5, 10)}-${v.slice(10, 12)}-${v[12]}` : v;
 }

@@ -23,6 +23,8 @@ export class VisitorDto {
   @IsOptional() @IsString() @MaxLength(100) vehiclePlate?: string;
   /** เลขบัตรประชาชน 13 หลัก (หรือเลขพาสปอร์ต) */
   @IsOptional() @IsString() @MaxLength(30) idCardNo?: string;
+  /** วันเกิด YYYY-MM-DD (ค.ศ.) */
+  @IsOptional() @Matches(DATE, { message: 'วันเกิดไม่ถูกต้อง' }) birthDate?: string | null;
   /** อายุ (ปี) */
   @IsOptional() @IsInt() @Min(0) @Max(120) age?: number | null;
   /** สำเนาบัตรที่อัปโหลดผ่าน POST /requests/id-card-copies */

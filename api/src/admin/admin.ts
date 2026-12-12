@@ -102,6 +102,9 @@ const userSelect = {
   roles: { select: { role: true } },
 } satisfies Prisma.UserSelect;
 
+/** Department codes of the customer's approval units (ฝ่าย or ส่วน), in their order. */
+const APPROVAL_UNIT_PREFIX = 'APV-';
+
 /** Lookups every logged-in user needs (form dropdowns). */
 @Controller('master')
 export class MasterController {
@@ -124,7 +127,9 @@ export class MasterController {
 
   @Get('divisions')
   async divisions() {
-    let ids = this.divisionsCache && Date.now() - this.divisionsCache.at < 10 * 60_000 ? this.divisionsCache.ids : null;
+    // The customer's own list of approval units (APV-xx, migration 20261212200000_approval_units) wins over HR's ฝ่าย list.
+    const units = await this.prisma.department.findMany({ where: { isActive: true, code: { startsWith: APPROVAL_UNIT_PREFIX } }, select: { id: true } });
+    let ids = units.length ? units.map((u) => u.id) : this.divisionsCache && Date.now() - this.divisionsCache.at < 10 * 60_000 ? this.divisionsCache.ids : null;
     if (!ids && this.hrm.enabled) {
       try {
         const divs = await this.hrm.divisions();
@@ -145,19 +150,19 @@ export class MasterController {
     }
     const departments = await this.prisma.department.findMany({
       where: { isActive: true, ...(ids ? { id: { in: ids } } : {}) },
-      orderBy: { name: 'asc' },
+      orderBy: units.length ? { code: 'asc' } : { name: 'asc' },
       select: { id: true, name: true, code: true },
     });
     const [rules, approvers] = await Promise.all([
-      this.prisma.approvalRule.findMany({ where: { departmentId: { not: null }, approver: { isActive: true } }, select: { departmentId: true, approver: { select: { id: true, fullName: true } } } }),
-      this.prisma.user.findMany({ where: { isActive: true, roles: { some: { role: 'APPROVER' } } }, select: { id: true, fullName: true, departmentId: true } }),
+      this.prisma.approvalRule.findMany({ where: { departmentId: { not: null }, approver: { isActive: true } }, select: { departmentId: true, approver: { select: { id: true, fullName: true, position: true } } } }),
+      this.prisma.user.findMany({ where: { isActive: true, roles: { some: { role: 'APPROVER' } } }, select: { id: true, fullName: true, position: true, departmentId: true } }),
     ]);
     return departments.map((d) => {
       // Same order the workflow uses: explicit rules, else the approvers belonging to that ฝ่าย.
       const fromRules = rules.filter((r) => r.departmentId === d.id).map((r) => r.approver);
       const heads = fromRules.length ? fromRules : approvers.filter((x) => x.departmentId === d.id);
       const unique = heads.filter((h, i) => heads.findIndex((x) => x.id === h.id) === i);
-      return { ...d, approvers: unique.map((h) => ({ id: h.id, fullName: h.fullName })) };
+      return { ...d, approvers: unique.map((h) => ({ id: h.id, fullName: h.fullName, position: h.position })) };
     });
   }
 

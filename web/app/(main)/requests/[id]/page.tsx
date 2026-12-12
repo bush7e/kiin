@@ -26,6 +26,7 @@ import { TrainingPanel } from '@/components/training';
 import { ZoneCardInfo } from '@/components/zone-card';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { fmtBirth, nameKey } from '@/lib/person-key';
 import { ACTION_LABEL, fileSize, fmtDate, fmtDateTime, fmtVisitDate, RESULT_LABEL, STEP_LABEL } from '@/lib/format';
 import { fmtIdCard } from '@/lib/idcard';
 import { GATE_SHORT } from '@/lib/geo';
@@ -54,6 +55,10 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
 
   if (error) return <Alert>{error}</Alert>;
   if (!r) return <Spinner />;
+  const hasCopies = r.visitors.some((v) => v.idCardCopyId);
+  // ID numbers: only HR sees them (user, 12 ธ.ค. 2569) — the column is not shown to anyone else (ADMIN passes hasRole).
+  const showId = hasRole('HR');
+  const hasCodes = r.visitors.some((v) => v.trainingCode);
 
   const isOwner = r.requesterId === user.id;
   const editable = isOwner && ['DRAFT', 'RETURNED'].includes(r.status);
@@ -139,24 +144,28 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
               <Info label="ที่อยู่">{r.applicantAddress || '-'}</Info>
               <Info label="เบอร์ติดต่อ">{r.applicantPhone || '-'}</Info>
             </dl>
-            <h3 className="mb-2 mt-5 font-semibold text-navy-800">รายชื่อผู้เข้าพื้นที่ ({r.visitors.length} คน)</h3>
-            <Table head={['ลำดับ', 'ชื่อ - สกุล', 'อายุ', 'เลขบัตรประชาชน', 'สำเนาบัตร', 'ตำแหน่ง', 'ทะเบียนรถ', 'สถานะที่ป้อม']}>
+                        <h3 className="mb-2 mt-5 font-semibold text-navy-800">รายชื่อผู้เข้าพื้นที่ ({r.visitors.length} คน)</h3>
+            {/* Since 12 ธ.ค. 2569: birth date on the form, ID number recorded by the guard at ป้อม 1, a training code per person (host only). */}
+            <Table head={['ลำดับ', 'ชื่อ - สกุล', 'วันเกิด / อายุ', ...(showId ? ['เลขบัตร (ป้อม 1)'] : []), ...(hasCopies ? ['สำเนาบัตร'] : []), ...(hasCodes ? ['รหัสอบรม'] : []), 'ตำแหน่ง', 'ทะเบียนรถ', 'สถานะที่ป้อม']}>
               {r.visitors.map((v) => (
                 <tr key={v.id}>
                   <td className="px-3 py-2">{v.seq}</td>
                   <td className="px-3 py-2">
                     {v.fullName}
+                    {nameKey(v.fullName) === nameKey(r.applicantName) && <span className="ml-2 whitespace-nowrap rounded-full bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-700 ring-1 ring-inset ring-violet-200">หัวหน้าคณะ</span>}
                     {v.priorVisitChecked && <span className="ml-2 whitespace-nowrap rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 ring-1 ring-inset ring-blue-200">จป. ยืนยัน: เคยมาแล้ว</span>}
+                    {r.factoryAccess && v.handbookAt && <span className="ml-2 whitespace-nowrap rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium text-green-800 ring-1 ring-inset ring-green-200">รับคู่มือแล้ว {fmtDateTime(v.handbookAt)}</span>}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2">{v.age != null ? `${v.age} ปี` : '-'}</td>
-                  <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px]">{fmtIdCard(v.idCardNo) || '-'}</td>
-                  <td className="whitespace-nowrap px-3 py-2">
+                  <td className="whitespace-nowrap px-3 py-2">{v.birthDate ? <>{fmtBirth(v.birthDate)}<div className="text-xs text-slate-500">{v.age != null && `${v.age} ปี`}</div></> : v.age != null ? `${v.age} ปี` : '-'}</td>
+                  {showId && <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px]">{fmtIdCard(v.idCardNo) || <span className="font-sans text-xs text-slate-400">รปภ. บันทึกตอนเข้า</span>}</td>}
+                  {hasCopies && <td className="whitespace-nowrap px-3 py-2">
                     {v.idCardCopyId ? (
                       <IdCardCopyLink copyId={v.idCardCopyId} className="inline-flex items-center gap-1 text-brand-700 hover:underline">
                         <IdCard className="h-4 w-4" /> ดูสำเนา
                       </IdCardCopyLink>
                     ) : '-'}
-                  </td>
+                  </td>}
+                  {hasCodes && <td className="whitespace-nowrap px-3 py-2 font-mono text-base font-bold tracking-[0.15em] text-brand-800">{v.trainingCode ?? '-'}</td>}
                   <td className="px-3 py-2">{v.position || '-'}</td>
                   <td className="px-3 py-2">{v.vehiclePlate || '-'}</td>
                   <td className={cx('px-3 py-2', GATE_STYLE[v.gateStatus])}>{GATE_LABEL[v.gateStatus]}</td>

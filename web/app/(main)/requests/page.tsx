@@ -137,6 +137,7 @@ export default function RequestsPage() {
               items={data.items}
               offset={(data.page - 1) * data.pageSize}
               empty={month ? `ไม่พบคำขอในเดือน${monthLabel(month)}` : 'ไม่พบคำขอ'}
+              showTraining={!!user?.roles.some((x) => x === 'SAFETY' || x === 'ADMIN')}
               onDelete={isAdmin ? (r) => { setDeleteError(null); setNotice(null); setToDelete(r); } : undefined}
             />
           )

@@ -10,6 +10,8 @@ export interface MrzRead {
   fullName: string | null;
   /** YYYY-MM-DD */
   birthDate: string | null;
+  /** YYYY-MM-DD */
+  expiryDate: string | null;
   /** issuing country, e.g. GBR */
   nationality: string | null;
   /** true when the passport-number check digit matched (otherwise the number may hold an OCR mistake) */
@@ -121,7 +123,7 @@ function parseLine2(raw: string, pageText?: string) {
     const expCheck = digits(l[27]);
     if (!/^[A-Z<]{3}$/.test(nat) || !/^[MFX<]$/.test(sex) || !okCheck(dob, dobCheck) || !okCheck(exp, expCheck)) continue;
     const fixed = fixNumber(num, numCheck, pageText);
-    return { passportNo: fixed.n.replace(/</g, ''), nationality: nat.replace(/</g, '') || null, birthDate: birth(dob), numberChecked: fixed.ok };
+    return { passportNo: fixed.n.replace(/</g, ''), nationality: nat.replace(/</g, '') || null, birthDate: birth(dob), expiryDate: /^\d{6}$/.test(exp) ? `20${exp.slice(0, 2)}-${exp.slice(2, 4)}-${exp.slice(4, 6)}` : null, numberChecked: fixed.ok };
   }
   return null;
 }

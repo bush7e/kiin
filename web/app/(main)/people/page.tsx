@@ -9,10 +9,12 @@ import { useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtDate } from '@/lib/format';
 import { fmtIdCard } from '@/lib/idcard';
+import { fmtBirth } from '@/lib/person-key';
+import { cx } from '@/components/ui';
 
 interface Person {
   ref: number;
-  idCardNo: string;
+  idCardNo: string | null;
   fullName: string;
   position: string | null;
   org: string;
@@ -21,6 +23,9 @@ interface Person {
   /** ทะเบียนรถที่เคยนำเข้ามา (ล่าสุดก่อน) */
   vehicles: string[];
   vehicleCount: number;
+  birthDate?: string | null;
+  age?: number | null;
+  cardExpiry?: string | null;
   training: Standing;
   certificate: Standing;
 }
@@ -80,7 +85,10 @@ export default function PeoplePage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <span className="font-semibold text-navy-800">{p.fullName}</span>
-                      <span className="font-mono text-xs text-slate-500">{fmtIdCard(p.idCardNo)}</span>
+                      {p.idCardNo ? <span className="font-mono text-xs text-slate-500">{fmtIdCard(p.idCardNo)}</span> : <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-700">ยังไม่มีเลขบัตร</span>}
+                      {p.birthDate && <span className="text-xs text-slate-500">เกิด {fmtBirth(p.birthDate)}</span>}
+                      {p.age != null && <span className="text-xs text-slate-500">อายุ {p.age} ปี</span>}
+                      {p.cardExpiry && <span className={cx('text-xs', p.cardExpiry < new Date().toISOString().slice(0, 10) ? 'font-semibold text-red-600' : 'text-slate-500')}>บัตรหมดอายุ {fmtBirth(p.cardExpiry)}</span>}
                     </div>
                     <div className="mt-0.5 truncate text-sm text-slate-500">
                       {p.org}{p.position && ` · ${p.position}`}

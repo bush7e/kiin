@@ -1,10 +1,10 @@
-import { Trash2 } from 'lucide-react';
+import { GraduationCap, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { fmtVisitDate } from '@/lib/format';
 import type { RequestSummary } from '@/lib/types';
 import { Empty, StatusBadge, Table } from './ui';
 
-export function RequestTable({ items, offset = 0, empty = 'ยังไม่มีคำขอ', action, onDelete }: {
+export function RequestTable({ items, offset = 0, empty = 'ยังไม่มีคำขอ', action, onDelete, showTraining }: {
   items: RequestSummary[];
   offset?: number;
   empty?: string;
@@ -12,6 +12,8 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
   action?: { label: string; href: (r: RequestSummary) => string };
   /** ADMIN only: shows a red delete button on each row. */
   onDelete?: (r: RequestSummary) => void;
+  /** show the safety test set and how many passed (จป. queue) */
+  showTraining?: boolean;
 }) {
   if (!items.length) return <Empty>{empty}</Empty>;
   const href = (r: RequestSummary) => (action ? action.href(r) : `/requests/${r.id}`);
@@ -26,6 +28,7 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
                 <StatusBadge status={r.status} />
               </div>
               <div className="mt-1.5 text-sm text-slate-800">{r.applicantOrg}</div>
+              {showTraining && <div className="mt-1.5"><TrainingCell t={r.training} /></div>}
               <div className="mt-0.5 line-clamp-2 text-sm text-slate-500">{r.purpose}</div>
               <div className="mt-2 flex flex-wrap justify-between gap-x-3 text-xs text-slate-500">
                 <span>{fmtVisitDate(r)}</span>
@@ -42,7 +45,7 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
         ))}
       </ul>
       <div className="hidden md:block">
-    <Table head={['ลำดับ', 'เลขที่คำขอ', 'วันที่เข้าพื้นที่', 'ผู้ขออนุญาต', 'บริษัท / หน่วยงาน', 'วัตถุประสงค์', 'สถานะ', '']}>
+    <Table head={['ลำดับ', 'เลขที่คำขอ', 'วันที่เข้าพื้นที่', 'ผู้ขออนุญาต', 'บริษัท / หน่วยงาน', ...(showTraining ? ['แบบทดสอบ / อบรม'] : ['วัตถุประสงค์']), 'สถานะ', '']}>
       {items.map((r, i) => (
         <tr key={r.id} className="hover:bg-slate-50">
           <td className="px-3 py-2.5 text-slate-500">{offset + i + 1}</td>
@@ -50,9 +53,13 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
           <td className="whitespace-nowrap px-3 py-2.5">{fmtVisitDate(r)}</td>
           <td className="whitespace-nowrap px-3 py-2.5">{r.applicantName}</td>
           <td className="px-3 py-2.5">{r.applicantOrg}</td>
-          <td className="max-w-56 truncate px-3 py-2.5 text-slate-600" title={r.purpose}>
-            {r.purpose}
-          </td>
+          {showTraining ? (
+            <td className="px-3 py-2.5"><TrainingCell t={r.training} /></td>
+          ) : (
+            <td className="max-w-56 truncate px-3 py-2.5 text-slate-600" title={r.purpose}>
+              {r.purpose}
+            </td>
+          )}
           <td className="px-3 py-2.5">
             <StatusBadge status={r.status} />
           </td>
@@ -75,5 +82,19 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
     </Table>
       </div>
     </>
+  );
+}
+
+/** Test set + "ผ่าน 2/3" — green when everyone passed, red otherwise. */
+function TrainingCell({ t }: { t?: RequestSummary['training'] }) {
+  if (!t) return <span className="text-xs text-amber-700">ไม่ได้เลือกชุดอบรม</span>;
+  const ok = t.total > 0 && t.passed >= t.total;
+  return (
+    <div className="min-w-0 text-xs">
+      <div className="flex items-center gap-1 font-medium text-slate-700"><GraduationCap className="h-3.5 w-3.5 shrink-0 text-brand-600" /> <span className="line-clamp-2">{t.setName}</span></div>
+      <span className={`mt-1 inline-block rounded-full px-2 py-0.5 font-semibold ring-1 ring-inset ${ok ? 'bg-green-50 text-green-800 ring-green-200' : 'bg-red-50 text-red-700 ring-red-200'}`}>
+        {ok ? `อบรมผ่านครบ ${t.passed}/${t.total}` : `ผ่าน ${t.passed}/${t.total} · ยังไม่ครบ`}
+      </span>
+    </div>
   );
 }
