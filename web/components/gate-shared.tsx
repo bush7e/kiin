@@ -99,6 +99,9 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
   const [groupHandbook, setGroupHandbook] = useState<Visitor[] | null>(null);
   const inCount = r.visitors.filter((v) => sel.includes(v.id) && canIn(v)).length;
   const outCount = r.visitors.filter((v) => sel.includes(v.id) && canOut(v)).length;
+  // Everyone has left on the last day (or the request was closed): nothing more to record here.
+  const closed = ['COMPLETED', 'EXPIRED', 'CANCELLED', 'REJECTED'].includes(r.status) && !r.visitors.some(canOut);
+  const allPicked = r.visitors.length > 0 && r.visitors.every((v) => sel.includes(v.id));
 
   async function recordGroup(direction: 'in' | 'out', handbook = false) {
     const ids = r.visitors.filter((v) => sel.includes(v.id) && (direction === 'in' ? canIn(v) : canOut(v))).map((v) => v.id);
@@ -236,7 +239,14 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
             <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-blue-700">อยู่ข้างใน {insideCount}</span>
             {leftCount > 0 && <span className="rounded-full bg-green-100 px-2.5 py-0.5 text-green-700">ออกแล้ว {leftCount}</span>}
           </div>
-          {group && <span className="ml-auto text-sm font-medium text-violet-700">ติ๊กคนที่มาจริง แล้วกดบันทึกด้านล่าง</span>}
+          {group && canRecord && !closed && (
+            <div className="ml-auto flex items-center gap-2">
+              <span className="text-sm font-medium text-violet-700">ติ๊กคนที่มาจริง แล้วกดบันทึกด้านล่าง</span>
+              <button type="button" className="rounded-full bg-violet-100 px-3 py-1.5 text-sm font-bold text-violet-800 ring-1 ring-violet-200 hover:bg-violet-200" onClick={() => setSel(allPicked ? [] : r.visitors.map((v) => v.id))}>
+                {allPicked ? 'ไม่เลือกเลย' : `เลือกทั้งหมด (${r.visitors.length})`}
+              </button>
+            </div>
+          )}
         </div>
         <ul className="space-y-2">
           {people.map((v, idx) => {
@@ -245,7 +255,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
             return (
               <li key={v.id} className={cx('rounded-2xl bg-white px-3.5 py-3 ring-1 transition', mine ? 'ring-2 ring-brand-500 shadow-md shadow-brand-500/10' : 'ring-slate-200')}>
                 <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
-                  {group && <input type="checkbox" className="h-6 w-6 shrink-0 accent-brand-600" checked={sel.includes(v.id)} onChange={(e) => setSel((s) => (e.target.checked ? [...s, v.id] : s.filter((x) => x !== v.id)))} />}
+                  {group && !closed && <input type="checkbox" className="h-6 w-6 shrink-0 accent-brand-600" checked={sel.includes(v.id)} onChange={(e) => setSel((s) => (e.target.checked ? [...s, v.id] : s.filter((x) => x !== v.id)))} />}
                   <span className={cx('flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-base font-bold', st.avatar)}>{idx + 1}</span>
                   <div className="min-w-[9rem] flex-1">
                     {mine && <div className="text-[11px] font-bold text-brand-700">▶ ผู้ถือบัตรที่สแกน — ดูให้ตรงตัว</div>}
@@ -327,15 +337,19 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
             </ul>
           )}
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <span className="mr-auto text-sm text-slate-500">เลือกอยู่ {sel.length} คน</span>
-            {!gate ? <span className="text-sm font-medium text-amber-700">เลือกป้อมที่ประจำก่อน</span> : (
+            {closed ? (
+              <div className="flex w-full items-center justify-center gap-2 rounded-xl bg-green-50 px-4 py-3 text-base font-bold text-green-700 ring-1 ring-green-200">
+                <CheckCircle2 className="h-5 w-5" /> {r.status === 'COMPLETED' ? 'ทุกคนออกจากพื้นที่ครบแล้ว — คำขอนี้ปิดแล้ว' : 'คำขอนี้ปิดแล้ว ไม่ต้องบันทึกเพิ่ม'}
+              </div>
+            ) : <span className="mr-auto text-sm text-slate-500">เลือกอยู่ {sel.length} คน</span>}
+            {closed ? null : !gate ? <span className="text-sm font-medium text-amber-700">เลือกป้อมที่ประจำก่อน</span> : (
               <>
                 <Button variant="success" disabled={!outCount} loading={groupBusy === 'out'} onClick={() => (gate === 'FACTORY' ? recordGroup('out') : setGroupCheck(true))}><LogOut className="h-4 w-4" /> {gate === 'FACTORY' ? 'ออกจากโซนโรงงาน' : 'บันทึกออก'} ({outCount} คน)</Button>
-                <Button disabled={!inCount || !allowed} loading={groupBusy === 'in'} onClick={() => {
+                {allowed && <Button disabled={!inCount} loading={groupBusy === 'in'} onClick={() => {
                   const need = r.visitors.filter((v) => sel.includes(v.id) && canIn(v) && !v.handbookAt);
                   if (gate === 'FACTORY' && need.length) setGroupHandbook(need);
                   else void recordGroup('in');
-                }}><LogIn className="h-4 w-4" /> {gate === 'FACTORY' ? 'เข้าโซนโรงงาน' : 'บันทึกเข้า'} ({inCount} คน)</Button>
+                }}><LogIn className="h-4 w-4" /> {gate === 'FACTORY' ? 'เข้าโซนโรงงาน' : 'บันทึกเข้า'} ({inCount} คน)</Button>}
               </>
             )}
           </div>
