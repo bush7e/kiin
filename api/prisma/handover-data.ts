@@ -3,7 +3,7 @@
  * Brings over what the migrations cannot carry:
  *   - the two company PDFs (FM-51110-60, SD-50000-100) → documents page
  *   - the safety-training content as it is in the dev system (4 quizzes, 25 questions with pictures, 5 sets, video links, rules text)
- *   - the agreed starting switches: all training sets OFF, จป. approval step OFF (switch on later in the app if wanted)
+ *   - the agreed starting switches (user, 12 ธ.ค. 2569): all 5 training sets ON, จป. approval step ON (both can be switched off in the app)
  * Files come from prisma/handover-data/files and are copied into UPLOAD_DIR (default ./uploads).
  * Refuses to run once the system has requests (it would overwrite training edits) — set HANDOVER_FORCE=1 to run anyway.
  */
@@ -54,16 +54,16 @@ async function main() {
     await tx.trainingQuiz.deleteMany();
     await tx.trainingQuiz.createMany({ data: t.quizzes });
     await tx.trainingQuestion.createMany({ data: t.questions });
-    await tx.trainingSet.createMany({ data: t.sets.map((s) => ({ ...s, isActive: false })) });
+    await tx.trainingSet.createMany({ data: t.sets.map((s) => ({ ...s, isActive: true })) });
     // explicit ids were used, so move the id counters past them
     for (const table of ['training_quizzes', 'training_sets']) {
       await tx.$executeRawUnsafe(`SELECT setval(pg_get_serial_sequence('"${table}"', 'id'), (SELECT COALESCE(MAX(id), 1) FROM "${table}"))`);
     }
   });
-  console.log(`training: ${t.quizzes.length} quizzes, ${t.questions.length} questions, ${t.sets.length} sets (all off)`);
+  console.log(`training: ${t.quizzes.length} quizzes, ${t.questions.length} questions, ${t.sets.length} sets (all on)`);
 
-  await prisma.systemSetting.upsert({ where: { key: 'workflow.safetyStep' }, create: { key: 'workflow.safetyStep', value: 'off' }, update: { value: 'off' } });
-  console.log('จป. approval step: off');
+  await prisma.systemSetting.upsert({ where: { key: 'workflow.safetyStep' }, create: { key: 'workflow.safetyStep', value: 'on' }, update: { value: 'on' } });
+  console.log('จป. approval step: on');
 }
 
 main()
