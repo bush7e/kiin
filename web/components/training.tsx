@@ -4,6 +4,7 @@ import {
   BookOpenCheck,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -989,6 +990,8 @@ function PassLine({ pass }: { pass: NonNullable<RequestTraining['visitors'][numb
 export function TrainingPanel({ requestId, variant }: { requestId: number; variant: 'assess' | 'detail' }) {
   const { data, error, reload } = useApi<RequestTraining>(`/training/request/${requestId}`);
   const [linkOpen, setLinkOpen] = useState(false);
+  /** visitor rows whose details (pass line + every sitting) are shown; all closed at first, the status chip stays visible */
+  const [openRows, setOpenRows] = useState<number[]>([]);
   const passed = data ? data.visitors.filter((v) => v.pass).length : 0;
   const total = data?.visitors.length ?? 0;
   const allPassed = total > 0 && passed === total;
@@ -1011,6 +1014,7 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
   const view = [...data.views].reverse().find((v) => v.videoEndedAt || v.rulesAckAt);
   const quizzes = (v: RequestTraining['visitors'][number]) => v.attempts.filter((a) => a.method === 'QUIZ');
   const showDetail = variant === 'assess' || data.canSeeAnswers;
+  const allOpen = data.visitors.length > 0 && data.visitors.every((v) => openRows.includes(v.visitorId));
 
   return (
     <Card
@@ -1042,12 +1046,31 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
           </>
         )}
         {!allPassed && <span className="flex items-center gap-1 text-slate-500"><Loader2 className="h-3 w-3 animate-spin" /> อัปเดตเองทุก 15 วินาที</span>}
+        <button
+          type="button"
+          onClick={() => setOpenRows(allOpen ? [] : data.visitors.map((v) => v.visitorId))}
+          className="ml-auto inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 font-semibold text-brand-700 ring-1 ring-slate-200 hover:bg-slate-50"
+        >
+          <ChevronDown className={cx('h-3.5 w-3.5 transition-transform', allOpen && 'rotate-180')} /> {allOpen ? 'ปิดรายละเอียดทั้งหมด' : 'เปิดรายละเอียดทุกคน'}
+        </button>
       </div>
       <ul className="space-y-2.5">
-        {data.visitors.map((v) => (
-          <li key={v.visitorId} className={cx('rounded-2xl border p-3 sm:p-4', v.pass ? 'border-slate-200' : 'border-red-200 bg-red-50/40')}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-navy-800">{v.fullName}</span>
+        {data.visitors.map((v) => {
+          const isOpen = openRows.includes(v.visitorId);
+          const n = quizzes(v).length;
+          return (
+          <li key={v.visitorId} className={cx('rounded-2xl border', v.pass ? 'border-slate-200' : 'border-red-200 bg-red-50/40')}>
+            <button
+              type="button"
+              aria-expanded={isOpen}
+              onClick={() => setOpenRows((o) => (isOpen ? o.filter((x) => x !== v.visitorId) : [...o, v.visitorId]))}
+              className="flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl p-3 text-left hover:bg-slate-50/70 sm:px-4"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <ChevronDown className={cx('h-4 w-4 shrink-0 text-slate-400 transition-transform', isOpen && 'rotate-180')} />
+                <span className="font-semibold text-navy-800">{v.fullName}</span>
+                {n > 0 && <span className="text-xs text-slate-500">· สอบ {n} ครั้ง</span>}
+              </span>
               {v.pass ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2.5 py-0.5 text-xs font-semibold text-green-800 ring-1 ring-inset ring-green-200">
                   <CheckCircle2 className="h-3.5 w-3.5" /> {v.pass.method === 'MANUAL' ? 'ผ่าน (จป. บันทึก)' : `ผ่าน ${v.pass.score}/${v.pass.total}`}
@@ -1058,11 +1081,16 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
                   <XCircle className="h-3.5 w-3.5" /> {quizzes(v).length ? 'สอบแล้วยังไม่ผ่าน' : 'ยังไม่ได้อบรม/สอบ'}
                 </span>
               )}
-            </div>
-            {v.pass && <p className="mt-1 text-sm text-slate-600"><PassLine pass={v.pass} /></p>}
-            {showDetail && <AttemptsView attempts={quizzes(v)} canSeeAnswers={data.canSeeAnswers} />}
+            </button>
+            {isOpen && (
+              <div className="px-3 pb-3 sm:px-4 sm:pb-4">
+                {v.pass && <p className="text-sm text-slate-600"><PassLine pass={v.pass} /></p>}
+                {showDetail ? <AttemptsView attempts={quizzes(v)} canSeeAnswers={data.canSeeAnswers} /> : !v.pass && <p className="text-sm text-slate-500">ยังไม่มีผลอบรม</p>}
+              </div>
+            )}
           </li>
-        ))}
+          );
+        })}
       </ul>
       {variant === 'assess' && <p className="mt-3 text-xs text-slate-500">ข้อมูลประกอบการประเมิน — จป. ยังเลือกผลประเมินเองเหมือนเดิม</p>}
       {linkOpen && (
