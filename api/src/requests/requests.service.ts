@@ -14,6 +14,7 @@ import { randomBytes } from 'node:crypto';
 import { maskIdCard, normalizeIdCard, validIdCard } from '../common/idcard';
 import { readIdCard } from '../common/idcard-ocr';
 import { ageFrom, newTrainingCode, personKey, nameKey } from '../common/person-key';
+import { behaviorFor, behaviorText } from '../people/behavior';
 import { pastOverstays, plateKeyOf, orgKeyOf } from '../gate/factory-timer';
 
 const EDITABLE: RequestStatus[] = ['DRAFT', 'RETURNED'];
@@ -200,7 +201,11 @@ export class RequestsService {
     });
     const over = await pastOverstays(this.prisma, req.vehicles.map((c) => c.plate), [req.applicantOrg], id);
     const factoryRepeat = { plates: req.vehicles.filter((c) => over.byPlate.get(plateKeyOf(c.plate))).map((c) => ({ plate: c.plate, count: over.byPlate.get(plateKeyOf(c.plate))! })), org: over.byOrg.get(orgKeyOf(req.applicantOrg)) ?? 0 };
-    return { ...req, groupToken, visitors, pendingApprovers, canApprove, overtime, gateLogs, factoryRepeat };
+    // ประวัติพฤติกรรมที่ HR บันทึก: staff in the workflow see who has notes and what kind (user, 14 ธ.ค. 2569).
+    const behavior = hasRole(user, 'HR', 'SAFETY', 'APPROVER', 'SECURITY')
+      ? (await behaviorFor(this.prisma, req.visitors)).map((h, i) => ({ visitorId: req.visitors[i].id, fullName: req.visitors[i].fullName, ...h })).filter((h) => h.count > 0)
+      : [];
+    return { ...req, groupToken, visitors, pendingApprovers, canApprove, overtime, gateLogs, factoryRepeat, behavior };
   }
 
   async create(user: AuthUser, dto: RequestDto) {
@@ -286,6 +291,27 @@ export class RequestsService {
       message: waiting,
     });
     await this.warnRepeatOverstay(id);
+    await this.warnBehavior(id);
+  }
+
+  /** Counts only (no categories) — the host learns that HR has notes, not what they say. */
+  async historyCheck(people: { fullName: string; birthDate: string }[]) {
+    const hits = await behaviorFor(this.prisma, people.map((p) => ({ fullName: p.fullName, birthDate: p.birthDate, idCardNo: null })));
+    return hits.map((h) => h.count);
+  }
+
+  /** On submit: tell every HR user which visitors have behaviour notes. */
+  private async warnBehavior(id: number) {
+    const req = await this.prisma.request.findUniqueOrThrow({ where: { id }, select: { requestNo: true, applicantOrg: true, visitors: { select: { fullName: true, birthDate: true, idCardNo: true } } } });
+    const hits = await behaviorFor(this.prisma, req.visitors);
+    const named = req.visitors.map((v, i) => ({ v, h: hits[i] })).filter((x) => x.h.count > 0);
+    if (!named.length) return;
+    await this.notify.toRole('HR', {
+      requestId: id,
+      type: 'PERSON_HISTORY',
+      title: `คำขอ ${req.requestNo}: มีผู้เข้าพื้นที่ที่มีประวัติพฤติกรรม`,
+      message: `${req.applicantOrg} — ${named.map((x) => `${x.v.fullName} (${behaviorText(x.h)})`).join(' · ')}`,
+    });
   }
 
   /** ทำผิดซ้ำ: a car or company that stayed over 60 minutes in the factory zone before is coming again → tell ธุรการ (user, 14 ธ.ค. 2569). */

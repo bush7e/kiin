@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { IdCardCopyLink } from '@/components/idcard-copy';
+import { BehaviorCard, BehaviorTag, type BehaviorNote } from '@/components/behavior';
 import { KIND_LABEL, RecordStateBadge, type RecordState, type Standing } from '@/components/people';
 import { Alert, Button, Card, cx, Empty, Field, LinkButton, Modal, PageHeader, Spinner, StatusBadge, Table } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
@@ -43,6 +44,8 @@ interface Profile {
   training: Standing;
   certificate: Standing;
   records: PersonRecord[];
+  /** ประวัติพฤติกรรมที่ HR บันทึก (ใหม่สุดก่อน) */
+  behaviors: BehaviorNote[];
   /** รถที่เคยนำเข้ามา: ทะเบียน, จำนวนครั้ง (คำขอ), วันที่ล่าสุด */
   vehicles: { plate: string; visits: number; lastDate: string }[];
   visits: {
@@ -97,6 +100,7 @@ export default function PersonPage() {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <h2 className="text-xl font-extrabold text-navy-800">{data.fullName}</h2>
+              <BehaviorTag count={data.behaviors.length} />
               {data.idCardCopyId ? (
                 <IdCardCopyLink copyId={data.idCardCopyId} className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-700 ring-1 ring-inset ring-brand-200 hover:bg-brand-100">
                   <IdCard className="h-4 w-4" /> ดูสำเนาบัตร (ล่าสุด)
@@ -132,6 +136,8 @@ export default function PersonPage() {
           </div>
         </div>
       </Card>
+
+      <BehaviorCard notes={data.behaviors} personRef={data.ref} fullName={data.fullName} canEdit={hasRole('HR')} onChanged={() => void reload()} />
 
       {/* Plain-language verdict */}
       <Verdict training={data.training} certificate={data.certificate} />

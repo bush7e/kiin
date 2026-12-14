@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -154,4 +155,13 @@ export class ListQuery {
   /** "2026-12" (ค.ศ.): requests whose visit starts in that month. */
   @IsOptional() @Matches(/^\d{4}-(0[1-9]|1[0-2])$/) month?: string;
   @IsOptional() @Type(() => Number) @IsInt() page?: number;
+}
+
+/** The form asks whether people typed so far have HR behaviour notes (count only — no details reach the host). */
+export class HistoryCheckDto {
+  @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => HistoryPersonDto) people: HistoryPersonDto[];
+}
+export class HistoryPersonDto {
+  @IsString() @MaxLength(200) fullName: string;
+  @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) birthDate: string;
 }

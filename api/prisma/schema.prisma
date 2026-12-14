@@ -145,6 +145,7 @@ model User {
 
   roles             UserRole[]
   personRecords     PersonRecord[]
+  personBehaviors   PersonBehavior[]
   requests          Request[]           @relation("Requester")
   approvingRequests Request[]           @relation("Approver")
   assessments       RiskAssessment[]
@@ -792,4 +793,26 @@ model FactoryOverstay {
   @@index([orgKey])
   @@index([enteredAt])
   @@map("factory_overstays")
+}
+
+/**
+ * ประวัติพฤติกรรมที่ HR บันทึก (user, 14 ธ.ค. 2569): หนึ่งแถว = หนึ่งครั้ง (ขโมยของ, ทะเลาะวิวาท, ...).
+ * personKey = เลขบัตร (ถ้ามี) หรือ "P:<ชื่อ>|<วันเกิด>" เหมือน person_records — ใช้เตือนเมื่อคนนี้ถูกใส่ชื่อในคำขอใหม่.
+ * Not a block: the request still goes through the normal approvals.
+ */
+model PersonBehavior {
+  id         Int       @id @default(autoincrement())
+  personKey  String
+  category   String
+  incidentAt DateTime? @db.Date
+  detail     String?
+  /** เลขที่คำขอของครั้งที่เกิดเหตุ (ถ้ารู้) — text, kept if the request is deleted */
+  requestNo  String?
+  createdBy  Int
+  creator    User      @relation(fields: [createdBy], references: [id])
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([personKey])
+  @@map("person_behaviors")
 }

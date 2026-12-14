@@ -94,6 +94,8 @@ export interface Visitor {
   hold?: GateHold | null;
   /** เคยตรวจขาออกไม่ผ่านในการมาครั้งก่อน (นับจากเลขบัตร) */
   pastIssues?: number;
+  /** ประวัติพฤติกรรมที่ HR บันทึก (ที่ป้อม) — null = ไม่มี */
+  behavior?: { count: number; categories: string[]; last: string | null } | null;
 }
 
 export interface GateHold {
@@ -163,6 +165,8 @@ export interface RequestDetail extends RequestSummary {
   vehicles?: RequestVehicle[];
   /** รถ/บริษัทนี้เคยอยู่โซนโรงงานเกิน 60 นาทีในคำขออื่น */
   factoryRepeat?: { plates: { plate: string; count: number }[]; org: number };
+  /** ผู้เข้าพื้นที่ที่ HR บันทึกประวัติพฤติกรรมไว้ (เฉพาะเจ้าหน้าที่ในสายงาน) */
+  behavior?: { visitorId: number; fullName: string; count: number; categories: string[]; last: string | null }[];
   /** QR ใบเดียวสำหรับทั้งกลุ่มคณะ */
   groupToken?: string | null;
   approverId: number | null;

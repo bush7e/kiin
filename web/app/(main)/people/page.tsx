@@ -4,6 +4,7 @@ import { Car, ChevronRight, FileSpreadsheet, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { StandingBadge, type Standing } from '@/components/people';
+import { BehaviorTag } from '@/components/behavior';
 import { Alert, Card, Empty, PageHeader, Spinner } from '@/components/ui';
 import { useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -28,6 +29,8 @@ interface Person {
   cardExpiry?: string | null;
   training: Standing;
   certificate: Standing;
+  /** ประวัติพฤติกรรมที่ HR บันทึก (จำนวนครั้ง) */
+  behaviorCount?: number;
 }
 
 export default function PeoplePage() {
@@ -94,6 +97,7 @@ export default function PeoplePage() {
                       {p.org}{p.position && ` · ${p.position}`}
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <BehaviorTag count={p.behaviorCount ?? 0} />
                       <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700 ring-1 ring-inset ring-blue-200">
                         มา {p.visitCount} ครั้ง{p.lastVisit && ` · ล่าสุด ${fmtDate(p.lastVisit)}`}
                       </span>

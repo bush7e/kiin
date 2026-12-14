@@ -17,7 +17,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { idCardCopyOptions, uploadOptions } from '../common/files';
-import { AddVisitorDto, ApproveDto, AssessDto, AttachmentMetaDto, CancelDto, HrReviewDto, ListQuery, RequestDto, SubmitDto } from './dto';
+import { AddVisitorDto, ApproveDto, HistoryCheckDto, AssessDto, AttachmentMetaDto, CancelDto, HrReviewDto, ListQuery, RequestDto, SubmitDto } from './dto';
 import { buildFormPdf, FormData } from './form-pdf';
 import { RequestsService } from './requests.service';
 import { WorkflowService } from './workflow.service';
@@ -35,6 +35,13 @@ export class RequestsController {
   }
 
   /** สำเนาบัตรประชาชนของผู้เข้าพื้นที่: เก็บไฟล์ แล้วอ่านเลขบัตร/ชื่อ/วันเกิดให้ฟอร์มเติมเอง (ผู้กรอกตรวจแก้ได้). */
+  /** ประวัติพฤติกรรม check for the form (user, 14 ธ.ค. 2569): how many HR notes each typed person has. */
+  @Post('history-check')
+  @HttpCode(200)
+  historyCheck(@Body() dto: HistoryCheckDto) {
+    return this.requests.historyCheck(dto.people);
+  }
+
   @Post('id-card-copies')
   @Roles('REQUESTER')
   @UseInterceptors(FileInterceptor('file', idCardCopyOptions))

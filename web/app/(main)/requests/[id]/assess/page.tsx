@@ -28,6 +28,7 @@ import { TrainingPanel } from '@/components/training';
 import { ZoneCardInfo } from '@/components/zone-card';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { BehaviorLine, BehaviorTag, type BehaviorHit } from '@/components/behavior';
 import { fmtDate, fmtVisitDate, RISK_LABEL } from '@/lib/format';
 import { fmtIdCard } from '@/lib/idcard';
 import type { AssessmentResult, Master, RequestDetail, RiskItem, RiskLevel } from '@/lib/types';
@@ -49,6 +50,8 @@ interface VisitorCheckRow {
   canOpen: boolean;
   priorVisitChecked: boolean;
   previousVisits: number;
+  /** ประวัติพฤติกรรมที่ HR บันทึก */
+  behavior?: BehaviorHit;
   lastVisit: { requestId: number; requestNo: string; org: string; purpose: string; date: string } | null;
   training: Standing;
   certificate: Standing;
@@ -462,6 +465,7 @@ function VisitorCheckCard({ v, onChanged, open, onToggle }: { v: VisitorCheckRow
           </span>
           <span className="inline-flex items-center gap-1 text-slate-500">อบรม <StandingBadge value={v.training} /></span>
           <span className="inline-flex items-center gap-1 text-slate-500">ใบรับรอง <StandingBadge value={v.certificate} /></span>
+          <BehaviorTag count={v.behavior?.count ?? 0} />
           {v.priorVisitChecked && <span className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 font-semibold text-white"><Check className="h-3 w-3" /> ไม่ต้องอบรมซ้ำ</span>}
         </span>
       </button>
@@ -479,6 +483,7 @@ function VisitorCheckCard({ v, onChanged, open, onToggle }: { v: VisitorCheckRow
       </div>
 
       <div className="mt-2 text-sm">
+        <BehaviorLine hit={v.behavior} />
         {v.previousVisits > 0 && v.lastVisit ? (
           <span className="text-slate-700">
             <b>เคยมาแล้ว {v.previousVisits} ครั้ง</b> · ล่าสุด {fmtDate(v.lastVisit.date)} ({v.lastVisit.requestNo}) · งานครั้งนั้น: {v.lastVisit.purpose}

@@ -216,6 +216,17 @@ Records are not yet shown to the approvers/จป./guards and do not block appro
 Error messages and hints refer to these part numbers ("ส่วนที่ 5" etc.). Older notes below that say "section 1/2/3/4" of the form mean the earlier layout
 (old 1 = now 1–3 + 6, old 2 = 4, old 3 = 5, old 4 = 7). The printed FM-51110-60 PDF keeps its own numbering.
 
+## ประวัติพฤติกรรม (HR behaviour notes, user 14 ธ.ค. 2569)
+
+HR writes what a person did ("ขโมยของ", "ทะเลาะวิวาท", … or own text; date, request no., detail) on the person's profile in ค้นหาบุคคล — card
+"บันทึกประวัติพฤติกรรม", one row = one incident (table `person_behaviors`, migration `20261214180000_person_behaviors`; key = ID number or
+`P:name|birth` like person_records). API in people.ts: `POST /people/:ref/behaviors`, `PUT|DELETE /people/behaviors/:id` (**HR only**, ADMIN passes; จป. reads), audited
+(entity `person`, ADD/UPDATE/DELETE_BEHAVIOR). Lookup helper `behaviorFor()` in `api/src/people/behavior.ts` (follows earlier rows that tie ID ↔ name + birth date).
+**It never blocks** (user chose: only warn). Warnings: people list chip "มีประวัติพฤติกรรม N ครั้ง"; on submit every HR user gets `PERSON_HISTORY`
+(name + kinds); request page red box for HR/จป./ผู้จัดการฝ่าย/รปภ. (`behavior` in the detail API; not for the host); จป.'s history panel; gate dialog
+red line per person (`behavior` on gate visitors); the host's form shows "มีประวัติ … N ครั้ง" per person with **count only** (`POST /requests/history-check`).
+Tested 14/14 by API + profile, dialog, request page and form in the browser. Exit-check problems (`gate_issues`) are separate and still warn at the gate by ID number.
+
 ## Cars on the request form
 
 The visitor section of `RequestForm.tsx` has a "รถที่นำเข้ามา" panel: type each plate once, then every visitor picks which car they ride in

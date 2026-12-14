@@ -1,6 +1,6 @@
 'use client';
 
-import { Ban, Building2, CalendarClock, Car, Check, ClipboardList, FileText, GraduationCap, KeyRound, Paperclip, Plus, Save, Send, Tags, Trash2, UploadCloud, UserCheck, Users } from 'lucide-react';
+import { Ban, Building2, CalendarClock, Car, Check, ClipboardList, FileText, GraduationCap, KeyRound, Paperclip, Plus, Save, Send, ShieldAlert, Tags, Trash2, UploadCloud, UserCheck, Users } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ageOf, personKeyOf, nameKey } from '@/lib/person-key';
@@ -301,6 +301,20 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   // หัวหน้าคณะ (user, 12 ธ.ค. 2569): typed once at the top (part 1) = visitor row 1 — takes the quiz, gets a QR and is row 1 on the FM form.
   const head = visitors[0];
   const headName = head?.fullName.trim() ?? '';
+  // ประวัติพฤติกรรมที่ HR บันทึก (user, 14 ธ.ค. 2569): the host sees only "has a record, N times" per typed person.
+  const [history, setHistory] = useState<Record<string, number>>({});
+  const historyKey = visitors.filter((v) => v.fullName.trim() && v.birthDate).map((v) => `${v.fullName.trim()}|${v.birthDate}`).join('\n');
+  useEffect(() => {
+    if (!historyKey) return;
+    const people = historyKey.split('\n').map((k) => ({ fullName: k.slice(0, k.lastIndexOf('|')), birthDate: k.slice(k.lastIndexOf('|') + 1) }));
+    const t = setTimeout(() => {
+      api<number[]>('/requests/history-check', { body: { people } })
+        .then((counts) => setHistory(Object.fromEntries(people.map((p, i) => [`${p.fullName}|${p.birthDate}`, counts[i] ?? 0]))))
+        .catch(() => undefined);
+    }, 600);
+    return () => clearTimeout(t);
+  }, [historyKey]);
+  const historyOf = (v: VisitorRow) => history[`${v.fullName.trim()}|${v.birthDate}`] ?? 0;
   const [attachments, setAttachments] = useState(existing?.attachments ?? []);
   const [pending, setPending] = useState<PendingFile[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -627,6 +641,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
                   <span className="min-w-0 truncate text-sm font-semibold text-slate-800">{v.fullName.trim() || `คนที่ ${i + 1}`}</span>
                   {i === 0 && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">★ หัวหน้าคณะ</span>}
                   {zone != null && <ZoneCardChip factoryAccess={zone} />}
+                  {historyOf(v) > 0 && <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">มีประวัติ</span>}
                   <span className="flex-1" />
                   {i > 0 && (
                     <button type="button" onClick={() => setVisitors((rows) => rows.filter((_, j) => j !== i))} className="rounded-full p-1.5 text-red-500 hover:bg-red-50" aria-label="ลบรายชื่อ">
@@ -675,6 +690,12 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
                     {car && car.zone == null && <p className="mt-1.5 text-xs text-amber-700">ยังไม่ได้เลือกโซนของรถคันนี้ (ส่วนที่ 2)</p>}
                   </Field>
                 </div>
+                {historyOf(v) > 0 && (
+                  <div className="mx-3 mb-3 flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 ring-1 ring-red-200 sm:mx-4">
+                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span><b>คนนี้มีประวัติพฤติกรรมที่ HR บันทึกไว้ {historyOf(v)} ครั้ง</b> — ส่งคำขอได้ตามปกติ แต่ HR และผู้อนุมัติจะได้รับแจ้ง และอาจสอบถามเพิ่มเติม (สอบถามรายละเอียดได้ที่ HR)</span>
+                  </div>
+                )}
                 {v.code && (
                   <div className="mx-3 mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800 ring-1 ring-brand-100 sm:mx-4">
                     <KeyRound className="h-4 w-4 shrink-0" />

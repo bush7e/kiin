@@ -18,6 +18,7 @@ import {
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
+import { behaviorFor } from '../people/behavior';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { existsSync } from 'node:fs';
@@ -790,6 +791,8 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     // รถคันนี้ / บริษัทนี้เคยอยู่โซนโรงงานเกิน 60 นาทีมาก่อน (other requests)
     const over = await pastOverstays(this.prisma, r.vehicles.map((c) => c.plate), [r.applicantOrg], r.id);
     const zoneOf = (v: { factoryAccess: boolean | null }) => v.factoryAccess ?? r.factoryAccess ?? false;
+    // ประวัติพฤติกรรมที่ HR บันทึก (user, 14 ธ.ค. 2569) — a warning only, entry is not blocked.
+    const behavior = await behaviorFor(this.prisma, r.visitors);
     return {
       id: r.id,
       requestNo: r.requestNo,
@@ -826,8 +829,9 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       riskLevel: r.assessments[0]?.riskLevel ?? null,
       measures: r.assessments[0]?.measures.map((m) => m.measure.name) ?? [],
       riskConditions: r.assessments[0]?.result === 'CONDITIONAL' ? r.assessments[0].conditions : null,
-      visitors: r.visitors.map(({ gateIssues, ...v }) => ({
+      visitors: r.visitors.map(({ gateIssues, ...v }, i) => ({
         ...v,
+        behavior: behavior[i].count ? behavior[i] : null,
         factoryAccess: zoneOf(v),
         hold: gateIssues[0] ? holdView(gateIssues[0]) : null,
         pastIssues: v.idCardNo ? pastBy.get(v.idCardNo) ?? 0 : 0,

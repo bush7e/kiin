@@ -34,6 +34,7 @@ import { GATE_SHORT } from '@/lib/geo';
 import { IdCardCopyLink } from '@/components/idcard-copy';
 import { PhotoLink } from '@/components/photo-viewer';
 import { fmtOver } from '@/components/gate-shared';
+import { ShieldAlert as BehaviorIcon } from 'lucide-react';
 import type { AssessmentResult, Master, RequestDetail, RequestStatus } from '@/lib/types';
 
 const RESULT_STYLE: Record<AssessmentResult, string> = {
@@ -139,6 +140,20 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
           <b>เคยอยู่โซนโรงงานเกิน 60 นาที:</b>{' '}
           {[...r.factoryRepeat.plates.map((p) => `รถ ${p.plate} ${p.count} ครั้ง`), ...(r.factoryRepeat.org ? [`บริษัท ${r.applicantOrg} ${r.factoryRepeat.org} ครั้ง`] : [])].join(' · ')}
         </Alert>
+      )}
+      {!!r.behavior?.length && (
+        <div className="rounded-2xl border-2 border-red-300 bg-red-50 p-4 text-sm text-red-900">
+          <div className="mb-1.5 flex items-center gap-2 font-bold"><BehaviorIcon className="h-5 w-5" /> มีผู้เข้าพื้นที่ที่ HR บันทึกประวัติพฤติกรรมไว้ — ตรวจสอบก่อนอนุมัติ</div>
+          <ul className="space-y-1">
+            {r.behavior.map((b) => (
+              <li key={b.visitorId}>
+                <b>{b.fullName}</b> — {b.count} ครั้ง{b.categories.length > 0 && `: ${b.categories.join(', ')}`}{b.last && <span className="text-red-700"> · ล่าสุด {fmtDate(b.last)}</span>}
+                {hasRole('HR', 'SAFETY') && <Link href={`/people/${b.visitorId}`} className="ml-2 text-xs font-semibold text-red-700 underline">ดูรายละเอียด</Link>}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-xs text-red-700">ระบบไม่ห้ามเข้า — ผู้อนุมัติพิจารณาเอง</p>
+        </div>
       )}
       {!!r.gateIssues?.length && <GateIssues issues={r.gateIssues} />}
       {!!r.overtime?.length && <Overtime rows={r.overtime} timeTo={r.timeTo} />}

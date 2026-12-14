@@ -15,6 +15,7 @@ import { fmtIdCard, normalizeIdCard, validIdCard } from '@/lib/idcard';
 import { IdCardCopyLink } from './idcard-copy';
 import { PhotoLink } from './photo-viewer';
 import { NewTag } from './new-tag';
+import { BehaviorLine } from './behavior';
 import type { GateHold, RiskLevel, Visitor } from '@/lib/types';
 
 /** Pieces shared by the gate page layouts (guard console and the general view). */
@@ -318,6 +319,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
                   )}
                 </div>
                 {v.hold && v.gateStatus === 'INSIDE' && <HoldBox hold={v.hold} />}
+                <BehaviorLine hit={v.behavior} />
                 {!!v.pastIssues && !v.hold && (
                   <div className="mt-2 flex items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 ring-1 ring-amber-200">
                     <AlertTriangle className="h-4 w-4 shrink-0" /> มาครั้งก่อนเคยตรวจขาออกไม่ผ่าน {v.pastIssues} ครั้ง — ตรวจละเอียดเป็นพิเศษ

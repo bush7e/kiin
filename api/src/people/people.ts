@@ -28,6 +28,7 @@ import { originalName, storedPath, uploadOptions } from '../common/files';
 import { maskIdCard, normalizeIdCard } from '../common/idcard';
 import { personKeyOf } from '../common/person-key';
 import { PrismaService } from '../common/prisma.service';
+import { behaviorFor } from './behavior';
 
 /** Requests that actually allowed the person in (drafts, rejected and cancelled ones do not count as a visit). */
 const VISIT_STATUSES: RequestStatus[] = ['APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'];
@@ -85,6 +86,14 @@ function standing(records: { expiresAt: Date | null }[], today: string): Standin
 function bestRecord(records: PersonRecord[], kind: PersonRecordKind) {
   const rank = (r: PersonRecord) => (r.expiresAt ? r.expiresAt.getTime() : Number.MAX_SAFE_INTEGER);
   return records.filter((r) => r.kind === kind).sort((a, b) => rank(b) - rank(a))[0] ?? null;
+}
+
+/** ประวัติพฤติกรรม (HR writes, user 14 ธ.ค. 2569). One row = one incident. */
+class BehaviorDto {
+  @IsString() @MinLength(2) @MaxLength(120) category: string;
+  @Transform(emptyToUndefined) @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) incidentAt?: string;
+  @Transform(emptyToUndefined) @IsOptional() @IsString() @MaxLength(2000) detail?: string;
+  @Transform(emptyToUndefined) @IsOptional() @IsString() @MaxLength(30) requestNo?: string;
 }
 
 class PriorVisitDto {
@@ -206,10 +215,15 @@ export class PeopleController {
   async search(@CurrentUser() user: AuthUser, @Query('q') q?: string) {
     const hr = hasRole(user, 'HR');
     const list = (await this.collect(q, 800, hr)).slice(0, 60);
-    const records = await this.prisma.personRecord.findMany({ where: { idCardNo: { in: list.flatMap((p) => [...p.keys]) } } });
+    const allKeys = list.flatMap((p) => [...p.keys]);
+    const [records, notes] = await Promise.all([
+      this.prisma.personRecord.findMany({ where: { idCardNo: { in: allKeys } } }),
+      this.prisma.personBehavior.findMany({ where: { personKey: { in: allKeys } }, select: { personKey: true } }),
+    ]);
     const today = todayBkk();
     return list.map((p) => {
       const mine = records.filter((r) => p.keys.has(r.idCardNo));
+      const behaviorCount = notes.filter((n) => p.keys.has(n.personKey)).length;
       return {
         ref: p.ref,
         idCardNo: hr ? p.idCardNo : maskIdCard(p.idCardNo),
@@ -226,6 +240,7 @@ export class PeopleController {
         cardExpiry: p.cardExpiry ? dateOnly(p.cardExpiry) : null,
         training: standing(mine.filter((r) => r.kind === 'TRAINING'), today),
         certificate: standing(mine.filter((r) => r.kind === 'CERTIFICATE'), today),
+        behaviorCount,
       };
     });
   }
@@ -348,8 +363,9 @@ export class PeopleController {
       this.prisma.personRecord.findMany({ where: { idCardNo: { in: [...all] } } }),
     ]) : [[], []];
     const today = todayBkk();
+    const behavior = await behaviorFor(this.prisma, request.visitors);
     const detail = (r: PersonRecord | null) => (r ? { title: r.title, expiresAt: r.expiresAt } : null);
-    return request.visitors.map((v) => {
+    return request.visitors.map((v, i) => {
       const keys = new Set(keysOf(v));
       const mine = earlier.filter((e) => overlaps(keys, e));
       const reqs = new Map(mine.map((e) => [e.request.id, e.request]));
@@ -369,6 +385,7 @@ export class PeopleController {
         certificate: standing(rec.filter((r) => r.kind === 'CERTIFICATE'), today),
         trainingRecord: detail(bestRecord(rec, 'TRAINING')),
         certificateRecord: detail(bestRecord(rec, 'CERTIFICATE')),
+        behavior: behavior[i],
       };
     });
   }
@@ -400,6 +417,11 @@ export class PeopleController {
       }),
       this.prisma.personRecord.findMany({ where: { idCardNo: { in: [...keys] } }, orderBy: [{ kind: 'asc' }, { issuedAt: 'desc' }, { id: 'desc' }] }),
     ]);
+    const behaviors = await this.prisma.personBehavior.findMany({
+      where: { personKey: { in: [...keys] } },
+      orderBy: [{ incidentAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, category: true, incidentAt: true, detail: true, requestNo: true, createdAt: true, updatedAt: true, creator: { select: { fullName: true } } },
+    });
     const visitors = candidates.filter((v) => overlaps(keys, v));
     if (!visitors.length) throw new NotFoundException('ไม่พบบุคคลนี้');
     const idCardNo = visitors.find((v) => v.idCardNo)?.idCardNo ?? null;
@@ -493,6 +515,7 @@ export class PeopleController {
       training: standing(records.filter((r) => r.kind === 'TRAINING'), today),
       certificate: standing(records.filter((r) => r.kind === 'CERTIFICATE'), today),
       records: records.map((r) => present(r, today)),
+      behaviors: behaviors.map((b) => ({ ...b, incidentAt: b.incidentAt ? dateOnly(b.incidentAt) : null, createdBy: b.creator.fullName, creator: undefined })),
       vehicles,
       visits,
     };
@@ -544,6 +567,47 @@ export class PeopleController {
     await this.prisma.personRecord.delete({ where: { id } });
     if (row.filePath) await unlink(storedPath(row.filePath)).catch(() => undefined);
     await this.audit(user, String(id), 'DELETE_RECORD', { kind: row.kind, title: row.title });
+  }
+
+  // ----- ประวัติพฤติกรรม: HR writes (ADMIN passes), จป. reads on the profile -----
+
+  @Post(':ref/behaviors')
+  @Roles('HR')
+  async addBehavior(@CurrentUser() user: AuthUser, @Param('ref', ParseIntPipe) ref: number, @Body() dto: BehaviorDto) {
+    const { primary } = await this.keysForRef(ref);
+    const row = await this.prisma.personBehavior.create({ data: { personKey: primary, ...this.behaviorFields(dto), createdBy: user.id } });
+    await this.audit(user, String(ref), 'ADD_BEHAVIOR', { behaviorId: row.id, category: row.category });
+    return row;
+  }
+
+  @Put('behaviors/:id')
+  @Roles('HR')
+  async updateBehavior(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: BehaviorDto) {
+    const before = await this.prisma.personBehavior.findUnique({ where: { id } });
+    if (!before) throw new NotFoundException('ไม่พบรายการนี้');
+    const row = await this.prisma.personBehavior.update({ where: { id }, data: this.behaviorFields(dto) });
+    await this.audit(user, String(id), 'UPDATE_BEHAVIOR', { before: { category: before.category, detail: before.detail }, after: { category: row.category, detail: row.detail } });
+    return row;
+  }
+
+  @Delete('behaviors/:id')
+  @Roles('HR')
+  @HttpCode(204)
+  async removeBehavior(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    const row = await this.prisma.personBehavior.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException('ไม่พบรายการนี้ (อาจถูกลบไปแล้ว)');
+    await this.prisma.personBehavior.delete({ where: { id } });
+    await this.audit(user, String(id), 'DELETE_BEHAVIOR', { category: row.category, detail: row.detail, incidentAt: row.incidentAt?.toISOString() ?? null });
+  }
+
+  private behaviorFields(dto: BehaviorDto) {
+    if (dto.incidentAt && dto.incidentAt > todayBkk()) throw new BadRequestException('วันที่เกิดเหตุต้องไม่เกินวันนี้');
+    return {
+      category: dto.category.trim(),
+      incidentAt: dto.incidentAt ? parseDateOnly(dto.incidentAt) : null,
+      detail: dto.detail?.trim() || null,
+      requestNo: dto.requestNo?.trim() || null,
+    };
   }
 
   @Get('records/:id/file')
