@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
   ExternalLink,
   FileText,
@@ -98,6 +99,9 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
     return () => clearInterval(t);
   }, [trainBlock, reloadTraining]);
   const reloadVisitors = visitors.reload;
+  /** visitor cards opened in "ตรวจประวัติผู้เข้าพื้นที่" — all closed at first, the summary chips stay visible */
+  const [openChecks, setOpenChecks] = useState<number[]>([]);
+  const allChecksOpen = !!visitors.data?.length && visitors.data.every((v) => openChecks.includes(v.visitorId));
   // Training saved in another tab ("ค้นหาบุคคล") shows up as soon as จป. comes back to this one.
   useEffect(() => {
     const onVisible = () => document.visibilityState === 'visible' && void reloadVisitors();
@@ -256,12 +260,29 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
               <button type="button" onClick={() => void reloadVisitors()} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
                 <RefreshCw className="h-4 w-4" /> รีเฟรชข้อมูล
               </button>
+              {!!visitors.data?.length && (
+                <button
+                  type="button"
+                  onClick={() => setOpenChecks(allChecksOpen ? [] : visitors.data!.map((v) => v.visitorId))}
+                  className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-slate-50"
+                >
+                  <ChevronDown className={cx('h-4 w-4 transition-transform', allChecksOpen && 'rotate-180')} /> {allChecksOpen ? 'ปิดรายละเอียดทั้งหมด' : 'เปิดรายละเอียดทุกคน'}
+                </button>
+              )}
             </div>
             {!visitors.data ? (
               <Spinner />
             ) : (
               <ul className="space-y-3">
-                {visitors.data.map((v) => <VisitorCheckCard key={v.visitorId} v={v} onChanged={reloadVisitors} />)}
+                {visitors.data.map((v) => (
+                  <VisitorCheckCard
+                    key={v.visitorId}
+                    v={v}
+                    onChanged={reloadVisitors}
+                    open={openChecks.includes(v.visitorId)}
+                    onToggle={() => setOpenChecks((o) => (o.includes(v.visitorId) ? o.filter((x) => x !== v.visitorId) : [...o, v.visitorId]))}
+                  />
+                ))}
               </ul>
             )}
           </Panel>
@@ -409,7 +430,7 @@ function recordText(r: { title: string; expiresAt: string | null } | null) {
 }
 
 /** One visitor: what the system knows (earlier visits, training, certificate) and จป.'s “เคยมาแล้ว” tick. */
-function VisitorCheckCard({ v, onChanged }: { v: VisitorCheckRow; onChanged: () => void | Promise<unknown> }) {
+function VisitorCheckCard({ v, onChanged, open, onToggle }: { v: VisitorCheckRow; onChanged: () => void | Promise<unknown>; open: boolean; onToggle: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -428,10 +449,26 @@ function VisitorCheckCard({ v, onChanged }: { v: VisitorCheckRow; onChanged: () 
 
   const trained = v.training === 'VALID' || v.training === 'EXPIRING';
   return (
-    <li className={cx('rounded-2xl border p-3 sm:p-4', v.priorVisitChecked ? 'border-blue-200 bg-blue-50/40' : 'border-slate-200')}>
+    <li className={cx('rounded-2xl border', v.priorVisitChecked ? 'border-blue-200 bg-blue-50/40' : 'border-slate-200')}>
+      {/* Header = one tap to open/close; the chips keep the standing visible while closed. */}
+      <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl p-3 text-left hover:bg-slate-50/70 sm:px-4">
+        <span className="flex min-w-0 items-center gap-2">
+          <ChevronDown className={cx('h-4 w-4 shrink-0 text-slate-400 transition-transform', open && 'rotate-180')} />
+          <span className="font-semibold text-navy-800">{v.fullName}{v.position && <span className="font-normal text-slate-500"> · {v.position}</span>}</span>
+        </span>
+        <span className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className={cx('rounded-full px-2 py-0.5 ring-1 ring-inset', v.previousVisits > 0 ? 'bg-blue-50 text-blue-800 ring-blue-200' : 'bg-slate-50 text-slate-600 ring-slate-200')}>
+            {v.previousVisits > 0 ? `เคยมา ${v.previousVisits} ครั้ง` : 'ไม่เคยมา'}
+          </span>
+          <span className="inline-flex items-center gap-1 text-slate-500">อบรม <StandingBadge value={v.training} /></span>
+          <span className="inline-flex items-center gap-1 text-slate-500">ใบรับรอง <StandingBadge value={v.certificate} /></span>
+          {v.priorVisitChecked && <span className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 font-semibold text-white"><Check className="h-3 w-3" /> ไม่ต้องอบรมซ้ำ</span>}
+        </span>
+      </button>
+      {open && (
+      <div className="px-3 pb-3 sm:px-4 sm:pb-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="font-semibold text-navy-800">{v.fullName}{v.position && <span className="font-normal text-slate-500"> · {v.position}</span>}</div>
           <div className="text-xs text-slate-500">{v.birthDate && <>เกิด {fmtBirth(v.birthDate)} · </>}<span className="font-mono">{fmtIdCard(v.idCardNo) || 'ยังไม่มีเลขบัตร (รปภ. กรอกที่ป้อม 1)'}</span></div>
         </div>
         {v.canOpen && (
@@ -470,6 +507,8 @@ function VisitorCheckCard({ v, onChanged }: { v: VisitorCheckRow; onChanged: () 
         </span>
       </label>
       {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+      </div>
+      )}
     </li>
   );
 }
