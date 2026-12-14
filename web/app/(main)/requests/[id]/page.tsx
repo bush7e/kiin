@@ -304,7 +304,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
           )}
           {r.status === 'PENDING_APPROVAL' && r.canApprove && (
             <DecisionPanel
-              title="หัวหน้าฝ่ายพิจารณา"
+              title="ผู้จัดการฝ่ายพิจารณา"
               hint="เมื่ออนุมัติ คำขอจะส่งต่อให้ผู้จัดการฝ่าย HR"
               path={`/requests/${r.id}/approve`}
               options={DECISIONS}
@@ -361,7 +361,7 @@ const DECISIONS: DecisionOption[] = [
 // REJECTED is left out of "done" for later steps; the timeline shows who rejected it.
 const PROGRESS: { label: string; done: RequestStatus[]; current: RequestStatus[] }[] = [
   { label: 'พนักงานยื่นคำขอ', done: ['PENDING_SAFETY', 'PENDING_HR', 'PENDING_APPROVAL', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED', 'EXPIRED'], current: ['DRAFT', 'RETURNED'] },
-  { label: 'หัวหน้าฝ่ายอนุมัติ', done: ['PENDING_HR', 'PENDING_SAFETY', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_APPROVAL'] },
+  { label: 'ผู้จัดการฝ่ายอนุมัติ', done: ['PENDING_HR', 'PENDING_SAFETY', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_APPROVAL'] },
   { label: 'ผู้จัดการฝ่าย HR อนุมัติ', done: ['PENDING_SAFETY', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_HR'] },
   { label: 'จป. ประเมินความเสี่ยง', done: ['APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_SAFETY'] },
   { label: 'รปภ. ควบคุมการเข้า-ออก', done: ['COMPLETED'], current: ['APPROVED', 'IN_PROGRESS'] },

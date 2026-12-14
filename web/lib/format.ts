@@ -4,7 +4,7 @@ export const STATUS_LABEL: Record<RequestStatus, string> = {
   DRAFT: 'ร่าง',
   PENDING_SAFETY: 'รอ จป. ประเมิน',
   PENDING_HR: 'รอผู้จัดการฝ่าย HR อนุมัติ',
-  PENDING_APPROVAL: 'รอหัวหน้าฝ่ายอนุมัติ',
+  PENDING_APPROVAL: 'รอผู้จัดการฝ่ายอนุมัติ',
   APPROVED: 'อนุมัติแล้ว',
   IN_PROGRESS: 'อยู่ในพื้นที่',
   COMPLETED: 'เสร็จสิ้น',
@@ -45,7 +45,7 @@ export const RESULT_LABEL = {
 export const ROLE_LABEL: Record<RoleCode, string> = {
   REQUESTER: 'ผู้ขออนุญาต',
   SAFETY: 'จป. (ผู้ประเมินความเสี่ยง)',
-  APPROVER: 'หัวหน้าฝ่าย (ผู้อนุมัติ)',
+  APPROVER: 'ผู้จัดการฝ่าย (ผู้อนุมัติ)',
   HR: 'ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล',
   SECURITY: 'รปภ.',
   CLERK: 'ธุรการ',
@@ -66,7 +66,7 @@ export const ACTION_LABEL: Record<string, string> = {
   COMPLETE: 'ปิดคำขอ',
 };
 
-export const STEP_LABEL = { REQUESTER: 'ผู้ขออนุญาต', SAFETY: 'จป.', APPROVER: 'หัวหน้าฝ่าย', HR: 'ผู้จัดการฝ่าย HR', SYSTEM: 'ระบบ' };
+export const STEP_LABEL = { REQUESTER: 'ผู้ขออนุญาต', SAFETY: 'จป.', APPROVER: 'ผู้จัดการฝ่าย', HR: 'ผู้จัดการฝ่าย HR', SYSTEM: 'ระบบ' };
 
 /** Date-only values come back as UTC midnight; format them without shifting the day. */
 export function fmtDate(value: string | null | undefined, month: 'short' | 'long' = 'short') {

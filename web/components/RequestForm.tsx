@@ -706,7 +706,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
             if (!d) return <p className="mt-2 text-xs text-slate-600">คำขอจะส่งให้ผู้จัดการของหน่วยงานที่เลือกนี้อนุมัติเป็นขั้นแรก (ไม่จำเป็นต้องเป็นหน่วยงานของคุณ)</p>;
             return d.approvers.length
               ? <p className="mt-2 text-sm text-slate-700">ผู้อนุมัติ: {d.approvers.map((a, i) => <span key={a.id}>{i > 0 && ' หรือ '}<b>{a.fullName}</b>{a.position && <span className="text-slate-500"> ({a.position})</span>}</span>)}{d.approvers.length > 1 && ' (คนใดคนหนึ่งอนุมัติได้)'}</p>
-              : <p className="mt-2 text-sm text-amber-700">หน่วยงานนี้ยังไม่ได้กำหนดผู้อนุมัติในระบบ — ผู้มีสิทธิ์หัวหน้าฝ่ายทุกคนจะเห็นคำขอนี้ (แจ้งผู้ดูแลระบบให้ตั้งผู้อนุมัติ)</p>;
+              : <p className="mt-2 text-sm text-amber-700">หน่วยงานนี้ยังไม่ได้กำหนดผู้อนุมัติในระบบ — ผู้มีสิทธิ์ผู้จัดการฝ่ายทุกคนจะเห็นคำขอนี้ (แจ้งผู้ดูแลระบบให้ตั้งผู้อนุมัติ)</p>;
           })()}
         </div>
         <Field label="โปรดระบุวัตถุประสงค์" required>

@@ -2,7 +2,7 @@ import { PrismaService } from './prisma.service';
 
 /**
  * Whether the จป. (risk assessment) step is part of the approval chain. Stored in `system_settings`
- * (key below, "off" = skipped); missing row = on. Switched in ตั้งค่าระบบ → หัวหน้าฝ่าย (สายอนุมัติ), ADMIN only.
+ * (key below, "off" = skipped); missing row = on. Switched in ตั้งค่าระบบ → ผู้จัดการฝ่าย (สายอนุมัติ), ADMIN only.
  * When off, HR approval is the last step and issues the QR passes (see WorkflowService.hrReview).
  */
 const SAFETY_STEP = 'workflow.safetyStep';

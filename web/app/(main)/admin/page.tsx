@@ -15,7 +15,7 @@ import type { Division, RiskLevel, RoleCode } from '@/lib/types';
 
 const TABS = [
   { key: 'users', label: 'ผู้ใช้งานและสิทธิ์', icon: Users, group: 'ผู้ใช้และการอนุมัติ' },
-  { key: 'rules', label: 'หัวหน้าฝ่าย (สายอนุมัติ)', icon: Network, group: 'ผู้ใช้และการอนุมัติ' },
+  { key: 'rules', label: 'ผู้จัดการฝ่าย (สายอนุมัติ)', icon: Network, group: 'ผู้ใช้และการอนุมัติ' },
   { key: 'gates', label: 'ป้อม รปภ. (พื้นที่ป้อม)', icon: Shield, group: 'ผู้ใช้และการอนุมัติ' },
   { key: 'departments', label: 'หน่วยงาน', icon: Building2, group: 'ตัวเลือกในแบบฟอร์ม' },
   { key: 'visitor-types', label: 'ประเภทบุคคลภายนอก', icon: Tag, group: 'ตัวเลือกในแบบฟอร์ม' },
@@ -286,7 +286,7 @@ interface UserRow {
   roles: { role: RoleCode }[];
   gate: GateKind | null;
   source: 'HRM' | 'LOCAL';
-  /** ฝ่ายที่คนนี้เป็นหัวหน้า (ผู้อนุมัติเข้าพื้นที่) */
+  /** ฝ่ายที่คนนี้เป็นผู้จัดการ (ผู้อนุมัติเข้าพื้นที่) */
   headOf: { id: number; name: string }[];
 }
 
@@ -320,7 +320,7 @@ function GatePicker({ value, onChange }: { value: GateKind | null; onChange: (g:
 /** Roles in workflow order, with a plain description of what each one can do. */
 const ROLE_META: Record<RoleCode, { short: string; desc: string; icon: typeof Users; chip: string }> = {
   REQUESTER: { short: 'ผู้ขออนุญาต', desc: 'ยื่นคำขอพาบุคคลภายนอกเข้าพื้นที่', icon: FileText, chip: 'bg-sky-50 text-sky-700 ring-sky-200' },
-  APPROVER: { short: 'หัวหน้าฝ่าย', desc: 'อนุมัติคำขอของฝ่ายที่ตนเป็นหัวหน้า', icon: BadgeCheck, chip: 'bg-violet-50 text-violet-700 ring-violet-200' },
+  APPROVER: { short: 'ผู้จัดการฝ่าย', desc: 'อนุมัติคำขอของฝ่ายที่ตนเป็นผู้จัดการ', icon: BadgeCheck, chip: 'bg-violet-50 text-violet-700 ring-violet-200' },
   HR: { short: 'HR', desc: 'อนุมัติขั้น HR และดูแลปัญหาขาออก', icon: Users, chip: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
   SAFETY: { short: 'จป.', desc: 'ประเมินความเสี่ยง อบรมความปลอดภัย', icon: HardHat, chip: 'bg-amber-50 text-amber-700 ring-amber-200' },
   SECURITY: { short: 'รปภ.', desc: 'สแกน QR บันทึกเข้า-ออกที่ป้อม', icon: Shield, chip: 'bg-slate-100 text-slate-700 ring-slate-300' },
@@ -338,7 +338,7 @@ function RoleChip({ role }: { role: RoleCode }) {
 function missingSetup(u: UserRow): string[] {
   const out: string[] = [];
   if (!u.isActive) return out;
-  if (u.roles.some((r) => r.role === 'APPROVER') && !u.headOf.length) out.push('ยังไม่กำหนดว่าเป็นหัวหน้าฝ่ายไหน');
+  if (u.roles.some((r) => r.role === 'APPROVER') && !u.headOf.length) out.push('ยังไม่กำหนดว่าเป็นผู้จัดการฝ่ายไหน');
   return out;
 }
 
@@ -454,7 +454,7 @@ function UsersTab() {
                 <td className="px-3 py-3">
                   <div className="flex flex-wrap gap-1">{u.roles.map((r) => <RoleChip key={r.role} role={r.role} />)}</div>
                   {u.gate && <div className="mt-1 text-xs text-slate-600">ประจำ {GATE_NAME[u.gate]}</div>}
-                  {u.headOf.length > 0 && <div className="mt-1 text-xs text-slate-600">หัวหน้า: {u.headOf.map((d) => d.name).join(', ')}</div>}
+                  {u.headOf.length > 0 && <div className="mt-1 text-xs text-slate-600">ผู้จัดการของ: {u.headOf.map((d) => d.name).join(', ')}</div>}
                   {todo.map((t) => <div key={t} className="mt-1 flex items-center gap-1 text-xs font-medium text-amber-700"><AlertTriangle className="h-3 w-3" /> {t}</div>)}
                 </td>
                 <td className="whitespace-nowrap px-3 py-3 text-xs">{u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : <span className="text-slate-400">ยังไม่เคยเข้า</span>}</td>
@@ -487,7 +487,7 @@ function UserDialog({ initial, onClose, onSaved }: { initial: Editing; onClose: 
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!editing.roleCodes.length) return setError('เลือกสิทธิ์อย่างน้อย 1 อย่าง');
-    if (editing.roleCodes.includes('APPROVER') && !editing.headOfIds.length) return setError('เลือกฝ่ายที่คนนี้เป็นหัวหน้าอย่างน้อย 1 ฝ่าย');
+    if (editing.roleCodes.includes('APPROVER') && !editing.headOfIds.length) return setError('เลือกฝ่ายที่คนนี้เป็นผู้จัดการอย่างน้อย 1 ฝ่าย');
     const body = {
       employeeCode: editing.employeeCode ?? '',
       username: editing.username ?? '',
@@ -657,8 +657,8 @@ function WorkflowSwitch() {
           <div className="font-semibold text-navy-800">ขั้นตอน จป. ประเมินความเสี่ยง</div>
           <div className="mt-0.5 text-sm text-slate-600">
             {on
-              ? 'เปิดอยู่ — หัวหน้าฝ่าย → HR → จป. (จป. อนุญาตแล้วจึงออก QR)'
-              : 'ข้ามอยู่ — หัวหน้าฝ่าย → HR (HR อนุมัติแล้วออก QR ทันที ไม่มีการประเมินความเสี่ยง)'}
+              ? 'เปิดอยู่ — ผู้จัดการฝ่าย → HR → จป. (จป. อนุญาตแล้วจึงออก QR)'
+              : 'ข้ามอยู่ — ผู้จัดการฝ่าย → HR (HR อนุมัติแล้วออก QR ทันที ไม่มีการประเมินความเสี่ยง)'}
           </div>
           {!on && <div className="mt-1 text-xs text-amber-700">คำขอที่ค้างรอ จป. อยู่ก่อนปิด ยังรอ จป. ประเมินตามเดิม</div>}
         </div>
@@ -677,7 +677,7 @@ function WorkflowSwitch() {
 
 /**
  * One row per ฝ่าย with its heads. Adding/removing a head here writes the same approval_rules rows
- * (department, no risk level) as the "เป็นหัวหน้าของฝ่าย" picker in the user dialog.
+ * (department, no risk level) as the "เป็นผู้จัดการของฝ่าย" picker in the user dialog.
  */
 function HeadsTab() {
   // ADMIN and HR may add / rename / close ฝ่าย and add or remove heads (user, 14 ธ.ค. 2569).
@@ -715,7 +715,7 @@ function HeadsTab() {
   }
   const removeHead = (d: Division, a: { id: number; fullName: string }) => {
     const rule = plainRule(d.id, a.id);
-    if (!rule || !confirm(`เอา ${a.fullName} ออกจากหัวหน้า${d.name}?`)) return;
+    if (!rule || !confirm(`เอา ${a.fullName} ออกจากผู้จัดการของ${d.name}?`)) return;
     void run(d.id, () => api(`/admin/approval-rules/${rule.id}`, { method: 'DELETE' }));
   };
 
@@ -727,8 +727,8 @@ function HeadsTab() {
   return (
     <Card>
       <Intro>
-        คำขอจะส่งไปให้<b>หัวหน้าของ “ฝ่ายที่บุคคลภายนอกจะไปทำงาน”</b> (ผู้ยื่นเลือกในฟอร์ม) — ฝ่ายหนึ่งมีหัวหน้าได้หลายคน ทุกคนได้รับแจ้ง และคนใดคนหนึ่งอนุมัติก็ผ่าน
-        · กด <b>“เพิ่มคน”</b> เพื่อเลือกพนักงาน (จากในระบบ หรือค้นจาก HR) — ระบบให้สิทธิ์ “หัวหน้าฝ่าย” ให้เอง
+        คำขอจะส่งไปให้<b>ผู้จัดการของ “ฝ่ายที่บุคคลภายนอกจะไปทำงาน”</b> (ผู้ยื่นเลือกในฟอร์ม) — ฝ่ายหนึ่งมีผู้จัดการได้หลายคน ทุกคนได้รับแจ้ง และคนใดคนหนึ่งอนุมัติก็ผ่าน
+        · กด <b>“เพิ่มคน”</b> เพื่อเลือกพนักงาน (จากในระบบ หรือค้นจาก HR) — ระบบให้สิทธิ์ “ผู้จัดการฝ่าย” ให้เอง
       </Intro>
       {isAdmin && (
         <div className="mb-3 flex justify-end">
@@ -739,24 +739,24 @@ function HeadsTab() {
         <div className="mb-4 grid gap-3 sm:grid-cols-3">
           <div className="rounded-2xl bg-green-50 p-3 ring-1 ring-green-200">
             <div className="text-2xl font-extrabold text-green-700">{divisions.data.length - missing.length}</div>
-            <div className="text-sm text-green-800">ฝ่ายที่มีหัวหน้าแล้ว</div>
+            <div className="text-sm text-green-800">ฝ่ายที่มีผู้จัดการแล้ว</div>
           </div>
           <button type="button" onClick={() => setOnlyMissing((v) => !v)} disabled={!missing.length}
             className={cx('rounded-2xl p-3 text-left ring-1 transition', missing.length ? 'bg-amber-50 ring-amber-200 hover:bg-amber-100' : 'bg-slate-50 ring-slate-200',
               onlyMissing && 'ring-2 ring-amber-500')}>
             <div className={cx('text-2xl font-extrabold', missing.length ? 'text-amber-700' : 'text-slate-400')}>{missing.length}</div>
             <div className={cx('text-sm', missing.length ? 'text-amber-800' : 'text-slate-500')}>
-              ฝ่ายที่ยังไม่มีหัวหน้า {missing.length > 0 && <span className="text-xs">({onlyMissing ? 'แสดงทั้งหมด' : 'กดเพื่อดู'})</span>}
+              ฝ่ายที่ยังไม่มีผู้จัดการ {missing.length > 0 && <span className="text-xs">({onlyMissing ? 'แสดงทั้งหมด' : 'กดเพื่อดู'})</span>}
             </div>
           </button>
           <div className="rounded-2xl bg-slate-50 p-3 ring-1 ring-slate-200">
             <div className="text-2xl font-extrabold text-navy-800">{approvers.length}</div>
-            <div className="text-sm text-slate-600">คนที่มีสิทธิ์หัวหน้าฝ่าย</div>
+            <div className="text-sm text-slate-600">คนที่มีสิทธิ์ผู้จัดการฝ่าย</div>
           </div>
         </div>
       )}
       {missing.length > 0 && (
-        <div className="mb-3"><Alert kind="warning">ฝ่ายที่ยังไม่มีหัวหน้า: คำขอที่เลือกฝ่ายนั้น<b>หัวหน้าฝ่ายทุกคนในบริษัท</b>จะเห็นและอนุมัติได้ — ควรกำหนดหัวหน้าให้ครบ</Alert></div>
+        <div className="mb-3"><Alert kind="warning">ฝ่ายที่ยังไม่มีผู้จัดการ: คำขอที่เลือกฝ่ายนั้น<b>ผู้จัดการฝ่ายทุกคนในบริษัท</b>จะเห็นและอนุมัติได้ — ควรกำหนดผู้จัดการให้ครบ</Alert></div>
       )}
       <div className="mb-3"><SearchBox value={q} onChange={setQ} placeholder="ค้นหาฝ่าย" /></div>
       {error && <div className="mb-3"><Alert>{error}</Alert></div>}
@@ -777,7 +777,7 @@ function HeadsTab() {
                   )}
                 </div>
                 <div className="flex flex-1 flex-wrap items-center gap-1.5">
-                  {!d.approvers.length && <span className="text-sm font-medium text-amber-700">ยังไม่มีหัวหน้า</span>}
+                  {!d.approvers.length && <span className="text-sm font-medium text-amber-700">ยังไม่มีผู้จัดการ</span>}
                   {d.approvers.map((a) => {
                     const removable = isAdmin && !!plainRule(d.id, a.id);
                     return (
@@ -809,7 +809,7 @@ function HeadsTab() {
         <AddHeadDialog unit={headFor} users={users.data ?? []} onClose={() => setHeadFor(null)}
           onSaved={() => { void reloadAll(); }} />
       )}
-      <p className="mt-2 text-xs text-slate-500">“(ตามสังกัด)” = ยังไม่ได้กำหนดหัวหน้าของฝ่ายนี้ ระบบจึงใช้ผู้มีสิทธิ์หัวหน้าฝ่ายที่สังกัดฝ่ายนี้ใน HR แทน — กด “เพิ่มหัวหน้า” เพื่อกำหนดให้ชัดเจน</p>
+      <p className="mt-2 text-xs text-slate-500">“(ตามสังกัด)” = ยังไม่ได้กำหนดผู้จัดการของฝ่ายนี้ ระบบจึงใช้ผู้มีสิทธิ์ผู้จัดการฝ่ายที่สังกัดฝ่ายนี้ใน HR แทน — กด “เพิ่มผู้จัดการ” เพื่อกำหนดให้ชัดเจน</p>
 
       {advanced.length > 0 && (
         <details className="mt-4 rounded-2xl border border-slate-200 p-3">
@@ -861,7 +861,7 @@ function UnitDialog({ initial, onClose, onSaved }: { initial: { id?: number; nam
         <Field label="ชื่อ (ตามที่จะแสดงในฟอร์มคำขอ)" required hint="เช่น ฝ่ายบริหารคลังสินค้า, ส่วนวิศวกรรม">
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus required minLength={2} maxLength={120} />
         </Field>
-        {!initial.id && <p className="text-xs text-slate-500">เพิ่มแล้วกด “เพิ่มคน” ที่แถวของฝ่ายนี้ เพื่อกำหนดหัวหน้า — ระหว่างที่ยังไม่มีหัวหน้า หัวหน้าฝ่ายทุกคนในบริษัทจะเห็นคำขอของฝ่ายนี้</p>}
+        {!initial.id && <p className="text-xs text-slate-500">เพิ่มแล้วกด “เพิ่มคน” ที่แถวของฝ่ายนี้ เพื่อกำหนดผู้จัดการ — ระหว่างที่ยังไม่มีผู้จัดการ ผู้จัดการฝ่ายทุกคนในบริษัทจะเห็นคำขอของฝ่ายนี้</p>}
         {error && <Alert>{error}</Alert>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose}>ยกเลิก</Button>
@@ -893,7 +893,7 @@ function AddHeadDialog({ unit, users, onClose, onSaved }: { unit: Division; user
       const r = await api<{ user: { id: number; fullName: string }; grantedRole: boolean }>(`/admin/units/${unit.id}/heads`, { body });
       setAdded((a) => [...a, r.user.id]);
       setHrRows((rs) => rs?.map((x) => (x.code === body.employeeCode ? { ...x, userId: r.user.id } : x)) ?? null);
-      setMessage({ kind: 'success', text: `เพิ่ม ${r.user.fullName} เป็นหัวหน้าของ${unit.name}แล้ว${r.grantedRole ? ' (ให้สิทธิ์ “หัวหน้าฝ่าย” แล้ว)' : ''}` });
+      setMessage({ kind: 'success', text: `เพิ่ม ${r.user.fullName} เป็นผู้จัดการของ${unit.name}แล้ว${r.grantedRole ? ' (ให้สิทธิ์ “ผู้จัดการฝ่าย” แล้ว)' : ''}` });
       onSaved();
     } catch (err) {
       setMessage({ kind: 'error', text: (err as Error).message });
@@ -922,13 +922,13 @@ function AddHeadDialog({ unit, users, onClose, onSaved }: { unit: Division; user
         <div className="truncate text-xs text-slate-500">{sub}</div>
       </div>
       {already
-        ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-green-700"><Check className="h-3.5 w-3.5" /> เป็นหัวหน้าแล้ว</span>
+        ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-green-700"><Check className="h-3.5 w-3.5" /> เป็นผู้จัดการแล้ว</span>
         : <Button type="button" size="sm" loading={busy === key} disabled={!!busy} onClick={onAdd}><Plus className="h-4 w-4" /> เพิ่ม</Button>}
     </li>
   );
 
   return (
-    <Modal open title={`เพิ่มหัวหน้า — ${unit.name}`} onClose={onClose} wide>
+    <Modal open title={`เพิ่มผู้จัดการ — ${unit.name}`} onClose={onClose} wide>
       <form onSubmit={searchHr} className="flex gap-2">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -938,12 +938,12 @@ function AddHeadDialog({ unit, users, onClose, onSaved }: { unit: Division; user
       </form>
       {message && <div className="mt-3"><Alert kind={message.kind}>{message.text}</Alert></div>}
 
-      <h4 className="mb-1.5 mt-4 text-xs font-semibold text-slate-500">ผู้ใช้ในระบบ{!term && ' (ผู้มีสิทธิ์หัวหน้าฝ่ายก่อน)'}</h4>
+      <h4 className="mb-1.5 mt-4 text-xs font-semibold text-slate-500">ผู้ใช้ในระบบ{!term && ' (ผู้มีสิทธิ์ผู้จัดการฝ่ายก่อน)'}</h4>
       {!local.length ? <p className="rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">ไม่พบในระบบ — กด “ค้นใน HR” เพื่อค้นพนักงานทั้งบริษัท</p> : (
         <ul className="divide-y divide-slate-100 rounded-2xl ring-1 ring-slate-200">
           {local.map((u) => row(`u${u.id}`, u.fullName, [u.employeeCode, u.position, u.department?.name].filter(Boolean).join(' · '), isHead(u.id),
             () => void add(`u${u.id}`, { userId: u.id }),
-            u.roles.some((r) => r.role === 'APPROVER') ? <span className="ml-1 rounded-full bg-violet-50 px-1.5 py-0.5 text-[11px] text-violet-700">หัวหน้าฝ่าย</span> : undefined))}
+            u.roles.some((r) => r.role === 'APPROVER') ? <span className="ml-1 rounded-full bg-violet-50 px-1.5 py-0.5 text-[11px] text-violet-700">ผู้จัดการฝ่าย</span> : undefined))}
         </ul>
       )}
 
@@ -1111,7 +1111,7 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
     const roles = picked[emp.code] ?? [];
     if (!roles.length) return setMessage({ kind: 'error', text: 'เลือกสิทธิ์อย่างน้อย 1 อย่าง' });
     if (roles.includes('APPROVER') && !(headOf[emp.code] ?? []).length) {
-      return setMessage({ kind: 'error', text: `เลือกฝ่ายที่ ${emp.fullName} เป็นหัวหน้าอย่างน้อย 1 ฝ่าย` });
+      return setMessage({ kind: 'error', text: `เลือกฝ่ายที่ ${emp.fullName} เป็นผู้จัดการอย่างน้อย 1 ฝ่าย` });
     }
     setBusy(emp.code);
     setMessage(null);
@@ -1206,7 +1206,7 @@ function HeadOfPicker({ divisions, selected, userId, onChange }: {
 }) {
   return (
     <div className="rounded-2xl border border-violet-200 bg-violet-50/50 p-3">
-      <div className="mb-2 text-sm font-medium text-navy-800">เป็นหัวหน้า (ผู้อนุมัติเข้าพื้นที่) ของฝ่าย <span className="text-red-500">*</span></div>
+      <div className="mb-2 text-sm font-medium text-navy-800">เป็นผู้จัดการ (ผู้อนุมัติเข้าพื้นที่) ของฝ่าย <span className="text-red-500">*</span></div>
       {!divisions ? (
         <span className="text-sm text-slate-500">กำลังโหลดรายชื่อฝ่าย...</span>
       ) : (
@@ -1220,7 +1220,7 @@ function HeadOfPicker({ divisions, selected, userId, onChange }: {
                 <span>
                   <span className={cx(on && 'font-medium text-navy-800')}>{d.name}</span>
                   {others.length > 0 && (
-                    <span className="block text-xs text-slate-500">{on ? `ร่วมกับ ${others.join(', ')}` : `มีหัวหน้าแล้ว: ${others.join(', ')}`}</span>
+                    <span className="block text-xs text-slate-500">{on ? `ร่วมกับ ${others.join(', ')}` : `มีผู้จัดการแล้ว: ${others.join(', ')}`}</span>
                   )}
                 </span>
               </label>
@@ -1228,7 +1228,7 @@ function HeadOfPicker({ divisions, selected, userId, onChange }: {
           })}
         </div>
       )}
-      <p className="mt-2 text-xs text-slate-600">แต่ละฝ่ายมีหัวหน้าได้หลายคน — คำขอที่เลือกฝ่ายนี้จะส่งถึงทุกคน และคนใดคนหนึ่งอนุมัติก็ผ่าน</p>
+      <p className="mt-2 text-xs text-slate-600">แต่ละฝ่ายมีผู้จัดการได้หลายคน — คำขอที่เลือกฝ่ายนี้จะส่งถึงทุกคน และคนใดคนหนึ่งอนุมัติก็ผ่าน</p>
     </div>
   );
 }

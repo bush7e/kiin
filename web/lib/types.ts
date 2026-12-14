@@ -168,7 +168,7 @@ export interface RequestDetail extends RequestSummary {
   approverId: number | null;
   /** คนที่กดอนุมัติเข้าพื้นที่จริง */
   approver: Person | null;
-  /** ผู้จัดการที่ยังอนุมัติได้ขณะรออนุมัติ (ว่าง = ผู้มีสิทธิ์หัวหน้าฝ่ายทุกคน) */
+  /** ผู้จัดการที่ยังอนุมัติได้ขณะรออนุมัติ (ว่าง = ผู้มีสิทธิ์ผู้จัดการฝ่ายทุกคน) */
   pendingApprovers: Person[];
   /** ผู้ที่เปิดหน้านี้กดอนุมัติเข้าพื้นที่ได้หรือไม่ */
   canApprove: boolean;

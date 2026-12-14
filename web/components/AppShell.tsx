@@ -50,7 +50,7 @@ const MENU: MenuItem[] = [
   { href: '/requests', label: 'รายการคำขอ', icon: ListChecks, roles: ['REQUESTER', 'SAFETY', 'APPROVER', 'HR', 'CLERK'], badge: 'returned' },
   { href: '/tasks/assess', label: 'ประเมินความเสี่ยง', icon: ShieldCheck, roles: ['SAFETY'], badge: 'assess' },
   { href: '/tasks/hr', label: 'อนุมัติ (HR)', icon: ClipboardCheck, roles: ['HR'], badge: 'hr' },
-  { href: '/tasks/approve', label: 'อนุมัติ (หัวหน้าฝ่าย)', icon: BadgeCheck, roles: ['APPROVER'], badge: 'approve' },
+  { href: '/tasks/approve', label: 'อนุมัติ (ผู้จัดการฝ่าย)', icon: BadgeCheck, roles: ['APPROVER'], badge: 'approve' },
   { href: '/gate', label: 'ตรวจเข้า-ออก (รปภ.)', icon: ScanLine, roles: ['SECURITY', 'HR'] },
   { href: '/vehicles', label: 'รถเข้าพื้นที่ (ธุรการ)', icon: Truck, roles: ['CLERK'] },
   { href: '/gate-issues', label: 'ปัญหาขาออก', icon: ShieldAlert, roles: ['HR'], badge: 'gateIssues' },

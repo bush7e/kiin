@@ -58,7 +58,7 @@ class UserDto {
   @IsOptional() @IsIn(['ENTRANCE', 'FACTORY', null]) gate?: 'ENTRANCE' | 'FACTORY' | null;
   /** Required when creating; optional on update (blank = keep current). */
   @IsOptional() @IsString() @MinLength(8, { message: 'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร' }) password?: string;
-  /** ฝ่ายที่คนนี้เป็นหัวหน้า (ใช้เมื่อมีสิทธิ์ APPROVER); undefined = ไม่เปลี่ยน */
+  /** ฝ่ายที่คนนี้เป็นผู้จัดการ (ใช้เมื่อมีสิทธิ์ APPROVER); undefined = ไม่เปลี่ยน */
   @IsOptional() @IsArray() @IsInt({ each: true }) headOfDepartmentIds?: number[];
 }
 
@@ -374,7 +374,7 @@ export class AdminController {
 
   // ----- approval units (ฝ่าย / ส่วน in the form) — ADMIN + HR (user, 14 ธ.ค. 2569) -----
 
-  /** New unit: next APV-NN code, so it shows in the form's list and the "หัวหน้าฝ่าย" tab. */
+  /** New unit: next APV-NN code, so it shows in the form's list and the "ผู้จัดการฝ่าย" tab. */
   @Post('units')
   async createUnit(@CurrentUser() user: AuthUser, @Body() dto: UnitDto) {
     const name = dto.name.trim().replace(/\s+/g, ' ');
@@ -434,7 +434,7 @@ export class AdminController {
       const grantedRole = !u.roles.some((r) => r.role === 'APPROVER');
       if (grantedRole) await tx.userRole.create({ data: { userId, role: 'APPROVER' } });
       const exists = await tx.approvalRule.findFirst({ where: { departmentId: id, riskLevel: null, approverUserId: userId } });
-      if (exists) throw new BadRequestException(`${u.fullName} เป็นหัวหน้าของ${unit.name}อยู่แล้ว`);
+      if (exists) throw new BadRequestException(`${u.fullName} เป็นผู้จัดการของ${unit.name}อยู่แล้ว`);
       const rule = await tx.approvalRule.create({ data: { departmentId: id, riskLevel: null, approverUserId: userId } });
       return { rule, user: { id: u.id, fullName: u.fullName }, grantedRole };
     });

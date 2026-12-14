@@ -237,13 +237,13 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
         requestId: id,
         type: 'NEED_HR',
         title: `คำขอ ${req.requestNo} รอผู้จัดการฝ่าย HR อนุมัติ`,
-        message: `${req.applicantOrg} — ${req.visitorCount} คน · หัวหน้าฝ่ายอนุมัติแล้ว`,
+        message: `${req.applicantOrg} — ${req.visitorCount} คน · ผู้จัดการฝ่ายอนุมัติแล้ว`,
       });
-      await this.notifyProgress(req, `คำขอ ${req.requestNo} หัวหน้าฝ่ายอนุมัติแล้ว`, 'รอผู้จัดการฝ่าย HR อนุมัติ');
+      await this.notifyProgress(req, `คำขอ ${req.requestNo} ผู้จัดการฝ่ายอนุมัติแล้ว`, 'รอผู้จัดการฝ่าย HR อนุมัติ');
     } else if (dto.decision === 'REJECT') {
-      await this.notifyRejected(req, 'หัวหน้าฝ่าย', dto.comment);
+      await this.notifyRejected(req, 'ผู้จัดการฝ่าย', dto.comment);
     } else {
-      await this.notifyReturned(req, 'หัวหน้าฝ่าย', dto.comment);
+      await this.notifyReturned(req, 'ผู้จัดการฝ่าย', dto.comment);
     }
   }
 

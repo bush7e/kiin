@@ -165,7 +165,7 @@ export default function ReportsPage() {
   const riskTotal = b?.byRisk.reduce((n, r) => n + r.count, 0) ?? 0;
   const gateTotal = g ? g.waiting + g.inside + g.left : 0;
   // Reports are for HR and the department heads (จป. does not use them).
-  if (!hasRole('HR', 'APPROVER')) return <Alert>หน้านี้สำหรับ HR และหัวหน้าฝ่ายเท่านั้น</Alert>;
+  if (!hasRole('HR', 'APPROVER')) return <Alert>หน้านี้สำหรับ HR และผู้จัดการฝ่ายเท่านั้น</Alert>;
   const chartData = (monthly.data ?? []).slice(-range).map((m) => ({ ...m, label: monthLabel(m.month) }));
 
   const gateStats = [

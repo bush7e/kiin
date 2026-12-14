@@ -91,6 +91,8 @@ bin = `DELETE /admin/units/:id` (sets `isActive=false`: hidden from the form, ol
 `POST /admin/units/:id/heads {userId | employeeCode}` — adds the person from CyberHRM if new (roles REQUESTER + APPROVER), grants APPROVER if missing, creates the
 plain approval rule. Removing a head (×) deletes the rule only (the APPROVER role stays). All audited (entity `department` / `approvalRule`). Tested 13/13 by API.
 
+**Wording (user, 14 ธ.ค. 2569): the APPROVER role is shown as "ผู้จัดการฝ่าย" everywhere on screen** (was หัวหน้าฝ่าย: menu, role chip, settings tab "ผู้จัดการฝ่าย (สายอนุมัติ)", status "รอผู้จัดการฝ่ายอนุมัติ", notifications). Code names (APPROVER, headOf, HeadsTab) are unchanged. The FM-51110-60 PDF signature label (form-pdf.ts) still says หัวหน้าฝ่าย — the printed form was left as it is.
+
 ## HR integration (CyberHRM)
 
 - Settings in `api/.env` (`HRM_SERVER`, `HRM_DATABASE`, `HRM_USER`, `HRM_PASSWORD`); never commit `.env` or print the password.

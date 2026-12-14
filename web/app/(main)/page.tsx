@@ -76,7 +76,7 @@ export default function HomePage() {
     { href: '/requests/new', label: 'ขออนุญาตเข้าพื้นที่', icon: FilePlus2, color: 'bg-blue-50 text-blue-700', show: hasRole('REQUESTER') },
     { href: '/tasks/assess', label: 'ประเมินความเสี่ยง', icon: ShieldCheck, color: 'bg-green-50 text-green-700', show: hasRole('SAFETY') },
     { href: '/tasks/hr', label: 'อนุมัติ (HR)', icon: ClipboardCheck, color: 'bg-indigo-50 text-indigo-700', show: hasRole('HR') },
-    { href: '/tasks/approve', label: 'อนุมัติ (หัวหน้าฝ่าย)', icon: BadgeCheck, color: 'bg-amber-50 text-amber-700', show: hasRole('APPROVER') },
+    { href: '/tasks/approve', label: 'อนุมัติ (ผู้จัดการฝ่าย)', icon: BadgeCheck, color: 'bg-amber-50 text-amber-700', show: hasRole('APPROVER') },
     { href: '/gate', label: 'ตรวจเข้า-ออก', icon: ScanLine, color: 'bg-violet-50 text-violet-700', show: hasRole('SECURITY', 'HR') },
     { href: '/vehicles', label: 'รถเข้าพื้นที่วันนี้', icon: Truck, color: 'bg-teal-50 text-teal-700', show: hasRole('CLERK') },
     { href: '/requests', label: 'ติดตามสถานะ', icon: Search, color: 'bg-purple-50 text-purple-700', show: hasRole('REQUESTER', 'SAFETY', 'APPROVER', 'HR') },
@@ -88,7 +88,7 @@ export default function HomePage() {
   const heroActions = [
     { href: '/tasks/assess', label: 'ประเมินความเสี่ยง', icon: ShieldCheck, show: hasRole('SAFETY') },
     { href: '/tasks/hr', label: 'อนุมัติ (HR)', icon: ClipboardCheck, show: hasRole('HR') },
-    { href: '/tasks/approve', label: 'อนุมัติ (หัวหน้าฝ่าย)', icon: BadgeCheck, show: hasRole('APPROVER') },
+    { href: '/tasks/approve', label: 'อนุมัติ (ผู้จัดการฝ่าย)', icon: BadgeCheck, show: hasRole('APPROVER') },
     { href: '/requests/new', label: 'ขออนุญาตเข้าพื้นที่', icon: FilePlus2, show: hasRole('REQUESTER') },
     { href: '/people', label: 'ค้นหาบุคคล', icon: UserSearch, show: hasRole('SAFETY', 'HR') },
     { href: '/requests', label: 'ติดตามสถานะคำขอ', icon: Search, show: true },
@@ -186,7 +186,7 @@ export default function HomePage() {
             <Stat icon={FileText} tone="blue" label={ownOnly ? 'คำขอของฉัน' : 'คำขอทั้งหมด'} value={s.total} unit="รายการ" bar={s.total ? 100 : 0}
               sub={`เดือนนี้ ${s.thisMonth} · เดือนก่อน ${s.lastMonth}`} />
             <Stat icon={CheckCircle2} tone="green" label="อนุมัติแล้ว" value={s.approved} total={s.total} sub="รวมที่กำลังเข้า-ออกและเสร็จสิ้น" />
-            <Stat icon={Clock} tone="amber" label="อยู่ระหว่างดำเนินการ" value={s.pending} total={s.total} sub="รอหัวหน้าฝ่าย / HR / จป. / แก้ไข" />
+            <Stat icon={Clock} tone="amber" label="อยู่ระหว่างดำเนินการ" value={s.pending} total={s.total} sub="รอผู้จัดการฝ่าย / HR / จป. / แก้ไข" />
             <Stat icon={XCircle} tone="red" label="ไม่อนุมัติ / ยกเลิก" value={s.rejected + s.cancelled} total={s.total}
               sub={`ไม่อนุมัติ ${s.rejected} · ยกเลิก/หมดอายุ ${s.cancelled}`} />
           </div>
