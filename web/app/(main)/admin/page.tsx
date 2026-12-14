@@ -303,7 +303,8 @@ function GatePicker({ value, onChange }: { value: GateKind | null; onChange: (g:
   ];
   return (
     <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
-      <div className="mb-2 text-sm font-medium text-slate-700">ป้อมที่ รปภ. คนนี้ประจำ</div>
+      <div className="text-sm font-medium text-slate-700">ป้อมที่ รปภ. คนนี้ประจำ <span className="font-normal text-slate-500">(ไม่บังคับ)</span></div>
+      <p className="mb-2 text-xs text-slate-500">ถ้าเปิดการตรวจตำแหน่ง (GPS) ไว้ ระบบจะใช้ป้อมที่ รปภ. ยืนอยู่จริงแทน ไม่ต้องตั้งค่านี้</p>
       <div className="grid gap-2 sm:grid-cols-3">
         {opts.map(([g, name, sub]) => (
           <button key={name} type="button" onClick={() => onChange(g)}
@@ -337,7 +338,6 @@ function RoleChip({ role }: { role: RoleCode }) {
 function missingSetup(u: UserRow): string[] {
   const out: string[] = [];
   if (!u.isActive) return out;
-  if (u.roles.some((r) => r.role === 'SECURITY') && !u.gate) out.push('ยังไม่กำหนดป้อมที่ประจำ');
   if (u.roles.some((r) => r.role === 'APPROVER') && !u.headOf.length) out.push('ยังไม่กำหนดว่าเป็นหัวหน้าฝ่ายไหน');
   return out;
 }

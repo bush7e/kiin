@@ -97,7 +97,7 @@ The request detail API returns `pendingApprovers` and `canApprove` for the viewe
   The first version had this backwards, so no real employee could log in — never reuse `ResignStatus = 0` as "active".
 - **Never select `AccountNO` or `TaxID`** (bank account / tax ID) from `V_Bank`.
 - Settings page (`/admin`, redesigned 7 ธ.ค. 2569 for ease of use): grouped tabs remembered in the URL hash (`/admin#areas`), whole-row click to edit,
-  search + role filter chips + "ต้องตั้งค่าเพิ่ม" (guard without gate / approver without ฝ่าย) on users, role cards with descriptions in the user dialog.
+  search + role filter chips + "ต้องตั้งค่าเพิ่ม" (approver without ฝ่าย) on users, role cards with descriptions in the user dialog.
   Tab "หัวหน้าฝ่าย" is one row per ฝ่าย (from `/master/divisions`): add/remove heads there writes the same `approval_rules` rows (dept, no risk);
   "(ตามสังกัด)" = no rule, falling back to approvers in that ฝ่าย; old risk-level / any-ฝ่าย rules sit in a collapsed section.
 - Admin → ตั้งค่าระบบ → ผู้ใช้งานและสิทธิ์ → "เพิ่มพนักงานจาก HR" searches HR and grants roles before first login.
@@ -214,7 +214,9 @@ person has come with (`vehicles` in `api/src/people/people.ts`: distinct plates,
 ## Gates (ป้อม รปภ.)
 
 Two gates: `GateKind.ENTRANCE` = ป้อม 1 (โซนออฟฟิศ, everyone must pass first) and `FACTORY` = ป้อม 2 (โซนโรงงาน).
-Admin assigns each guard a gate (`User.gate`, shown in the user edit dialog when SECURITY is ticked); a guard without one picks it on the gate page.
+Admin may give a guard a home gate (`User.gate`, optional, shown in the user edit dialog when SECURITY is ticked); a guard without one picks it on the gate page.
+It only matters while the geofence is OFF — once ON the gate comes from the phone's position, so no per-guard gate is needed (user, 14 ธ.ค. 2569;
+the "ต้องตั้งค่าเพิ่ม" filter no longer flags guards without a gate).
 Rules (`GateService.checkIn/checkOut`): ป้อม 2 entry needs the visitor already INSIDE via ป้อม 1 (`RequestVisitor.inFactory` marks "in the factory zone");
 ป้อม 2 exit only clears `inFactory`; the final exit is at ป้อม 1 (allowed even if the ป้อม 2 exit was forgotten, noted in the log).
 
