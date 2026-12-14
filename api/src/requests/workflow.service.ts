@@ -253,6 +253,11 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     for (const v of visitors) {
       await tx.requestVisitor.update({ where: { id: v.id }, data: { qrToken: randomBytes(18).toString('base64url') } });
     }
+    // บัตรผ่าน 1 ใบต่อรถ 1 คัน (user, 14 ธ.ค. 2569)
+    const cars = await tx.requestVehicle.findMany({ where: { requestId: id }, select: { id: true } });
+    for (const c of cars) {
+      await tx.requestVehicle.update({ where: { id: c.id }, data: { passToken: randomBytes(18).toString('base64url') } });
+    }
   }
 
   /** Shared by every step so status changes and history rows can never drift apart. */

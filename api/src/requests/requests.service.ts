@@ -2,18 +2,19 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { Prisma, RequestStatus } from '@prisma/client';
 import { readFile, unlink } from 'node:fs/promises';
 import { AuthUser, hasRole } from '../common/auth';
-import { parseDateOnly, todayBkk, yearBe } from '../common/dates';
+import { dateOnly, parseDateOnly, todayBkk, yearBe } from '../common/dates';
 import { originalName, storedPath } from '../common/files';
 import { PrismaService } from '../common/prisma.service';
 import { NotificationsService } from '../notifications/notifications';
 import { TrainingService } from '../training/training';
 import { WorkflowService } from './workflow.service';
 import { entranceInLog, overMinutes, stayDeadline } from '../gate/overtime';
-import { AttachmentMetaDto, ListQuery, RequestDto } from './dto';
+import { AddVisitorDto, AttachmentMetaDto, ListQuery, RequestDto } from './dto';
 import { randomBytes } from 'node:crypto';
 import { maskIdCard, normalizeIdCard, validIdCard } from '../common/idcard';
 import { readIdCard } from '../common/idcard-ocr';
 import { ageFrom, newTrainingCode, personKey, nameKey } from '../common/person-key';
+import { pastOverstays, plateKeyOf, orgKeyOf } from '../gate/factory-timer';
 
 const EDITABLE: RequestStatus[] = ['DRAFT', 'RETURNED'];
 const CANCELLABLE: RequestStatus[] = ['DRAFT', 'RETURNED', 'PENDING_SAFETY', 'PENDING_APPROVAL', 'PENDING_HR', 'APPROVED'];
@@ -35,6 +36,7 @@ export const requestDetailInclude = {
   trainingSet: { select: { id: true, name: true, isActive: true } },
   areas: { include: { area: true } },
   visitors: { orderBy: { seq: 'asc' } },
+  vehicles: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, plate: true, factoryAccess: true, passToken: true, addedLateAt: true, factoryInAt: true } },
   attachments: { orderBy: { uploadedAt: 'asc' } },
   // Problems รปภ. found on the way out (anti-theft check); open ones = the person is being held at the gate.
   gateIssues: {
@@ -75,7 +77,8 @@ export class RequestsService {
 
   /** Staff who review requests may see every request; everyone else only their own. */
   canViewAll(user: AuthUser) {
-    return hasRole(user, 'SAFETY', 'APPROVER', 'HR');
+    // ธุรการ reads the form data of the cars coming in (read-only; no approval step)
+    return hasRole(user, 'SAFETY', 'APPROVER', 'HR', 'CLERK');
   }
 
   async list(user: AuthUser, q: ListQuery) {
@@ -195,7 +198,9 @@ export class RequestsService {
         visitor: { select: { fullName: true } }, guard: { select: { fullName: true } },
       },
     });
-    return { ...req, groupToken, visitors, pendingApprovers, canApprove, overtime, gateLogs };
+    const over = await pastOverstays(this.prisma, req.vehicles.map((c) => c.plate), [req.applicantOrg], id);
+    const factoryRepeat = { plates: req.vehicles.filter((c) => over.byPlate.get(plateKeyOf(c.plate))).map((c) => ({ plate: c.plate, count: over.byPlate.get(plateKeyOf(c.plate))! })), org: over.byOrg.get(orgKeyOf(req.applicantOrg)) ?? 0 };
+    return { ...req, groupToken, visitors, pendingApprovers, canApprove, overtime, gateLogs, factoryRepeat };
   }
 
   async create(user: AuthUser, dto: RequestDto) {
@@ -210,10 +215,10 @@ export class RequestsService {
           requestNo,
           requesterId: user.id,
           departmentId: user.departmentId,
-          visitors: { create: this.visitors(dto, []) },
           areas: { create: dto.areaIds.map((areaId) => ({ areaId })) },
         },
       });
+      await this.saveCarsAndVisitors(tx, req.id, dto, []);
       await tx.requestAction.create({
         data: { requestId: req.id, step: 'REQUESTER', action: 'CREATE', toStatus: 'DRAFT', actorId: user.id },
       });
@@ -230,15 +235,17 @@ export class RequestsService {
       // Keep each person's training code when the form is edited (rows are recreated), matched by name + birth date.
       const old = await tx.requestVisitor.findMany({ where: { requestId: id }, select: { fullName: true, birthDate: true, idCardNo: true, trainingCode: true } });
       await tx.requestVisitor.deleteMany({ where: { requestId: id } });
+      await tx.requestVehicle.deleteMany({ where: { requestId: id } });
       await tx.requestArea.deleteMany({ where: { requestId: id } });
-      return tx.request.update({
+      const req = await tx.request.update({
         where: { id },
         data: {
           ...this.fields(dto),
-          visitors: { create: this.visitors(dto, old) },
           areas: { create: dto.areaIds.map((areaId) => ({ areaId })) },
         },
       });
+      await this.saveCarsAndVisitors(tx, id, dto, old);
+      return req;
     });
   }
 
@@ -278,6 +285,22 @@ export class RequestsService {
       title: `${resubmit ? 'ส่งคำขออีกครั้ง' : 'ส่งคำขอ'} ${req.requestNo} แล้ว`,
       message: waiting,
     });
+    await this.warnRepeatOverstay(id);
+  }
+
+  /** ทำผิดซ้ำ: a car or company that stayed over 60 minutes in the factory zone before is coming again → tell ธุรการ (user, 14 ธ.ค. 2569). */
+  private async warnRepeatOverstay(id: number) {
+    const req = await this.prisma.request.findUniqueOrThrow({ where: { id }, select: { requestNo: true, applicantOrg: true, vehicles: { select: { plate: true } } } });
+    const past = await pastOverstays(this.prisma, req.vehicles.map((c) => c.plate), [req.applicantOrg], id);
+    const plates = req.vehicles.filter((c) => past.byPlate.get(plateKeyOf(c.plate))).map((c) => `${c.plate} (${past.byPlate.get(plateKeyOf(c.plate))} ครั้ง)`);
+    const org = past.byOrg.get(orgKeyOf(req.applicantOrg)) ?? 0;
+    if (!plates.length && !org) return;
+    await this.notify.toRole('CLERK', {
+      requestId: id,
+      type: 'FACTORY_REPEAT',
+      title: `คำขอ ${req.requestNo}: เคยอยู่โซนโรงงานเกิน 60 นาที`,
+      message: [plates.length && `รถ ${plates.join(', ')}`, org && `บริษัท ${req.applicantOrg} เคยเกิน ${org} ครั้ง`].filter(Boolean).join(' · '),
+    });
   }
 
   /** Drafts may be incomplete; a request can only be submitted once every required field is filled. */
@@ -291,7 +314,8 @@ export class RequestsService {
     if (!r.purpose.trim()) missing.push('วัตถุประสงค์');
     if (!r.approvalDepartmentId) missing.push('ฝ่ายที่บุคคลภายนอกจะไปทำงาน');
     if (!r.areas.length && !r.areaOther) missing.push('พื้นที่ที่จะเข้า');
-    if (r.factoryAccess === null) missing.push('โซนที่จะเข้า (ออฟฟิศอย่างเดียว / เข้าโรงงานด้วย)');
+    // Zone per car, or per person for those without a car (user, 14 ธ.ค. 2569); older rows fall back to the request's zone.
+    if (!r.visitors.length ? r.factoryAccess === null : r.visitors.some((v) => (v.factoryAccess ?? r.factoryAccess) === null)) missing.push('โซนที่จะเข้าของรถทุกคัน / ของคนที่ไม่ได้นำรถมา');
     if (!r.visitors.length) missing.push('รายชื่อผู้เข้าพื้นที่');
     else if (r.visitors.some((v) => !v.position?.trim())) missing.push('ตำแหน่งของผู้เข้าพื้นที่ทุกคน');
     // Since 12 ธ.ค. 2569 the form asks for the birth date; the ID number is taken by the guard at ป้อม 1.
@@ -408,6 +432,73 @@ export class RequestsService {
     return { ...att, absolutePath: storedPath(att.filePath) };
   }
 
+  /**
+   * More people came than were on the approved request (user, 14 ธ.ค. 2569): the host adds them on the visit day(s).
+   * No new approval — HR is notified (name, age, position); the person must hold a valid pass for the request's training set
+   * before ป้อม 1 lets them in (checked in GateService.checkIn). Requests without a training set cannot add people.
+   */
+  async addVisitor(user: AuthUser, id: number, dto: AddVisitorDto) {
+    const fullName = dto.fullName.normalize('NFC').replace(/\s+/g, ' ').trim();
+    if (!fullName) throw new BadRequestException('กรุณากรอกชื่อ-สกุล');
+    const today = todayBkk();
+    if (dto.birthDate > today || dto.birthDate < '1900-01-01' || isNaN(parseDateOnly(dto.birthDate).getTime())) throw new BadRequestException('วันเกิดไม่ถูกต้อง');
+    const row = await this.prisma.$transaction(async (tx) => {
+      // Lock the request so two adds at once can't take the same seq / training code.
+      await tx.$queryRaw`SELECT id FROM requests WHERE id = ${id} FOR UPDATE`;
+      const req = await tx.request.findUnique({ where: { id }, include: { visitors: true, trainingSet: true } });
+      if (!req) throw new NotFoundException('ไม่พบคำขอ');
+      if (req.requesterId !== user.id && !hasRole(user, 'ADMIN')) throw new ForbiddenException('เพิ่มผู้เข้าพื้นที่ได้เฉพาะพนักงานผู้พาเข้าของคำขอนี้');
+      if (!['APPROVED', 'IN_PROGRESS'].includes(req.status)) throw new BadRequestException('เพิ่มคนหน้างานได้เฉพาะคำขอที่อนุมัติแล้ว (ยังไม่ปิดงาน)');
+      if (today > dateOnly(req.visitDateTo)) throw new BadRequestException('เลยวันที่ขอเข้าพื้นที่แล้ว เพิ่มคนไม่ได้');
+      if (!req.trainingSet || !req.trainingSet.isActive) throw new BadRequestException('คำขอนี้ไม่มีชุดอบรมความปลอดภัย จึงเพิ่มคนหน้างานไม่ได้ — กรุณายื่นคำขอใหม่');
+      const birthDate = parseDateOnly(dto.birthDate);
+      const key = personKey({ fullName, birthDate });
+      if (req.visitors.some((v) => personKey(v) === key)) throw new BadRequestException(`${fullName} อยู่ในรายชื่อของคำขอนี้แล้ว`);
+      const taken = new Set(req.visitors.map((v) => v.trainingCode).filter((x): x is string => !!x));
+      // Car: an existing one of this request (rider takes its zone), or a new car with its own pass; no car = own zone.
+      const plate = dto.vehiclePlate?.trim() || null;
+      const pk = (p: string) => p.replace(/\s+/g, '').toLowerCase();
+      let car = plate ? await tx.requestVehicle.findFirst({ where: { requestId: id, plate: { equals: plate, mode: 'insensitive' } } }) : null;
+      if (plate && !car) car = (await tx.requestVehicle.findMany({ where: { requestId: id } })).find((c) => pk(c.plate) === pk(plate)) ?? null;
+      if (!car && typeof dto.factoryAccess !== 'boolean') throw new BadRequestException(plate ? 'รถคันใหม่ — กรุณาเลือกโซนของรถคันนี้' : 'กรุณาเลือกโซนที่จะเข้า');
+      if (plate && !car) {
+        const seqCar = Math.max(0, ...(await tx.requestVehicle.findMany({ where: { requestId: id }, select: { seq: true } })).map((c) => c.seq)) + 1;
+        car = await tx.requestVehicle.create({ data: { requestId: id, seq: seqCar, plate, factoryAccess: dto.factoryAccess!, passToken: randomBytes(18).toString('base64url'), addedLateAt: new Date() } });
+      }
+      const zone = car ? (car.factoryAccess ?? req.factoryAccess ?? false) : dto.factoryAccess!;
+      const v = await tx.requestVisitor.create({
+        data: {
+          requestId: id,
+          seq: Math.max(0, ...req.visitors.map((x) => x.seq)) + 1,
+          fullName,
+          position: dto.position?.trim() || null,
+          vehiclePlate: car?.plate ?? null,
+          vehicleId: car?.id ?? null,
+          factoryAccess: zone,
+          birthDate,
+          age: ageFrom(dto.birthDate, today),
+          trainingCode: newTrainingCode(taken),
+          qrToken: randomBytes(18).toString('base64url'),
+          addedLateAt: new Date(),
+          addedLateById: user.id,
+        },
+      });
+      await tx.request.update({ where: { id }, data: { visitorCount: req.visitors.length + 1, ...(zone && !req.factoryAccess && { factoryAccess: true }) } });
+      await tx.auditLog.create({
+        data: { userId: user.id, entity: 'request', entityId: String(id), action: 'ADD_VISITOR', newData: { visitorId: v.id, fullName, position: v.position, age: v.age } },
+      });
+      return { v, req };
+    });
+    const { v, req } = row;
+    await this.notify.toRole('HR', {
+      requestId: id,
+      type: 'VISITOR_ADDED',
+      title: `มีผู้เข้าพื้นที่เพิ่มหน้างาน · ${req.requestNo}`,
+      message: `${user.fullName} เพิ่ม ${v.fullName} (อายุ ${v.age} ปี${v.position ? ` · ${v.position}` : ''}${v.vehiclePlate ? ` · รถ ${v.vehiclePlate}` : ''} · ${v.factoryAccess ? 'โซนโรงงาน' : 'โซนออฟฟิศ'}) เข้าคณะ ${req.applicantOrg} — ต้องผ่านแบบทดสอบก่อนเข้าป้อม 1`,
+    });
+    return { id: v.id, fullName: v.fullName, trainingCode: v.trainingCode };
+  }
+
   private async ownedEditable(user: AuthUser, id: number) {
     const req = await this.prisma.request.findUnique({ where: { id } });
     if (!req) throw new NotFoundException('ไม่พบคำขอ');
@@ -458,6 +549,36 @@ export class RequestsService {
       factoryAccess: dto.factoryAccess ?? null,
       trainingSetId: dto.trainingSetId || null,
     };
+  }
+
+  /**
+   * Cars first (one row per plate, with its zone), then visitors linked to the car they ride in. A rider's zone is the car's;
+   * someone without a car has their own. Request.factoryAccess = "someone goes into the factory zone" (null while any zone is missing),
+   * kept for the FM form, the assess page and older screens.
+   */
+  private async saveCarsAndVisitors(tx: Prisma.TransactionClient, requestId: number, dto: RequestDto, old: Parameters<RequestsService['visitors']>[1]) {
+    const pk = (p: string) => p.replace(/\s+/g, '').toLowerCase();
+    const cars = new Map<string, { plate: string; factoryAccess: boolean | null }>();
+    for (const c of dto.vehicles ?? []) if (c.plate.trim() && !cars.has(pk(c.plate))) cars.set(pk(c.plate), { plate: c.plate.trim(), factoryAccess: c.factoryAccess ?? null });
+    for (const v of dto.visitors) {
+      const p = v.vehiclePlate?.trim();
+      if (p && !cars.has(pk(p))) cars.set(pk(p), { plate: p, factoryAccess: dto.vehicles ? (v.factoryAccess ?? null) : (dto.factoryAccess ?? null) });
+    }
+    const ids = new Map<string, { id: number; factoryAccess: boolean | null }>();
+    let seq = 0;
+    for (const [k, c] of cars) {
+      const row = await tx.requestVehicle.create({ data: { requestId, seq: ++seq, plate: c.plate, factoryAccess: c.factoryAccess } });
+      ids.set(k, { id: row.id, factoryAccess: c.factoryAccess });
+    }
+    const rows = this.visitors(dto, old).map((r, i) => {
+      const car = r.vehiclePlate ? ids.get(pk(r.vehiclePlate)) : undefined;
+      const own = dto.vehicles ? (dto.visitors[i].factoryAccess ?? null) : (dto.factoryAccess ?? null);
+      return { ...r, requestId, vehicleId: car?.id ?? null, factoryAccess: car ? car.factoryAccess : own };
+    });
+    if (rows.length) await tx.requestVisitor.createMany({ data: rows });
+    const zones = rows.map((r) => r.factoryAccess);
+    const factoryAccess = !rows.length ? (dto.factoryAccess ?? null) : zones.some((z) => z === null) ? null : zones.some((z) => z === true);
+    await tx.request.update({ where: { id: requestId }, data: { factoryAccess } });
   }
 
   private visitors(dto: RequestDto, old: { fullName: string; birthDate: Date | null; idCardNo: string | null; trainingCode: string | null }[]) {

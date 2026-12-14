@@ -128,6 +128,7 @@ class SetDto {
   @Transform(emptyToNull) @IsOptional() @IsString() @MaxLength(500) videoUrl?: string | null;
   @IsOptional() @IsInt() quizId?: number | null;
   @IsInt() @Min(1) @Max(3650) validDays: number;
+  @IsOptional() @IsBoolean() validUntilVisitEnd?: boolean;
   @IsBoolean() isActive: boolean;
   @IsOptional() @IsInt() sortOrder?: number;
 }
@@ -197,6 +198,20 @@ const addDays = (day: string, n: number) => new Date(parseDateOnly(day).getTime(
 export class TrainingService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * Last day a pass counts (user, 14 ธ.ค. 2569): VISITOR-type sets (`validUntilVisitEnd`) until the last day of the visit,
+   * others `validDays` from today (contractor 1 year, the other groups 1 month). With no request yet (unsaved form,
+   * จป.'s manual pass) a visit-end set falls back to `validDays`; `assertTrained` moves it to the visit end on submit.
+   */
+  passExpiry(set: Pick<TrainingSet, 'validDays' | 'validUntilVisitEnd'>, visitEnd: Date | null) {
+    const today = todayBkk();
+    if (set.validUntilVisitEnd && visitEnd) {
+      const end = dateOnly(visitEnd);
+      return parseDateOnly(end < today ? today : end);
+    }
+    return addDays(today, set.validDays);
+  }
+
   /** The pass that still counts today for each ID number (latest first). */
   async validPasses(setId: number, idCardNos: string[]) {
     const ids = [...new Set(idCardNos.filter(Boolean))];
@@ -242,14 +257,22 @@ export class TrainingService {
       },
       select: { id: true, viewId: true },
     });
-    if (!linked.length) return;
-    await this.prisma.$transaction([
-      this.prisma.trainingAttempt.updateMany({ where: { id: { in: linked.map((a) => a.id) } }, data: { requestId } }),
-      this.prisma.trainingView.updateMany({
-        where: { id: { in: linked.map((a) => a.viewId).filter((x): x is number => !!x) }, requestId: null },
-        data: { requestId },
-      }),
-    ]);
+    if (linked.length) {
+      await this.prisma.$transaction([
+        this.prisma.trainingAttempt.updateMany({ where: { id: { in: linked.map((a) => a.id) } }, data: { requestId } }),
+        this.prisma.trainingView.updateMany({
+          where: { id: { in: linked.map((a) => a.viewId).filter((x): x is number => !!x) }, requestId: null },
+          data: { requestId },
+        }),
+      ]);
+    }
+    // Visit-end passes follow this request's (possibly edited) last day.
+    if (set.validUntilVisitEnd) {
+      await this.prisma.trainingAttempt.updateMany({
+        where: { requestId, setId: set.id, passed: true, method: 'QUIZ' },
+        data: { expiresAt: this.passExpiry(set, req.visitDateTo) },
+      });
+    }
   }
 
 /**
@@ -292,7 +315,8 @@ export class TrainingService {
     });
     const score = answers.filter((x) => x.chosen === x.correct).length;
     const passed = score >= quiz.passScore;
-    const expiresAt = passed ? addDays(today, set.validDays) : null;
+    const visitEnd = a.requestId ? (await this.prisma.request.findUnique({ where: { id: a.requestId }, select: { visitDateTo: true } }))?.visitDateTo ?? null : null;
+    const expiresAt = passed ? this.passExpiry(set, visitEnd) : null;
     const durationSec = Math.min(a.durationSec ?? 0, 6 * 3600);
 
     const row = await this.prisma.$transaction(async (tx) => {
@@ -401,6 +425,7 @@ export class TrainingController {
       questionCount: s.quiz?._count.questions ?? 0,
       passScore: s.quiz?.passScore ?? 0,
       validDays: s.validDays,
+      validUntilVisitEnd: s.validUntilVisitEnd,
     }));
   }
 
@@ -416,6 +441,7 @@ export class TrainingController {
       rules: s.rulesText ? s.rulesText.split('\n').map((x) => x.trim()).filter(Boolean) : [],
       videoUrl: s.videoUrl,
       validDays: s.validDays,
+      validUntilVisitEnd: s.validUntilVisitEnd,
       passScore: s.quiz?.passScore ?? 0,
       questions: (s.quiz?.questions ?? []).map((q) => ({ id: q.id, seq: q.seq, text: q.text, choices: q.choices, image: q.image, choiceImages: q.choiceImages })),
     };
@@ -641,7 +667,7 @@ export class TrainingController {
     if (!before) throw new NotFoundException('ไม่พบชุดอบรมนี้');
     await this.checkSet(dto);
     const row = await this.prisma.trainingSet.update({ where: { id }, data: { ...this.setFields(dto), ...(dto.sortOrder !== undefined && { sortOrder: dto.sortOrder }) } });
-    await this.audit(user, String(id), 'UPDATE_SET', { name: row.name, isActive: row.isActive, videoUrl: row.videoUrl, quizId: row.quizId, validDays: row.validDays });
+    await this.audit(user, String(id), 'UPDATE_SET', { name: row.name, isActive: row.isActive, videoUrl: row.videoUrl, quizId: row.quizId, validDays: row.validDays, validUntilVisitEnd: row.validUntilVisitEnd });
     return row;
   }
 
@@ -699,7 +725,7 @@ export class TrainingController {
     if (!idCardNo) throw new BadRequestException('กรุณาระบุวันเกิด (หรือเลขบัตรประชาชน)');
     const set = await this.prisma.trainingSet.findUnique({ where: { id: dto.setId } });
     if (!set) throw new NotFoundException('ไม่พบชุดอบรมนี้');
-    const expiresAt = addDays(todayBkk(), set.validDays);
+    const expiresAt = this.training.passExpiry(set, null);
     const row = await this.prisma.$transaction(async (tx) => {
       const a = await tx.trainingAttempt.create({
         data: { setId: set.id, idCardNo, fullName: dto.fullName, method: 'MANUAL', userId: user.id, passed: true, note: dto.note, expiresAt },
@@ -720,6 +746,7 @@ export class TrainingController {
       videoUrl: dto.videoUrl ?? null,
       quizId: dto.quizId ?? null,
       validDays: dto.validDays,
+      ...(dto.validUntilVisitEnd !== undefined && { validUntilVisitEnd: dto.validUntilVisitEnd }),
       isActive: dto.isActive,
     };
   }
@@ -846,6 +873,7 @@ export class TrainingLinkController {
             rules: s.rulesText ? s.rulesText.split('\n').map((x) => x.trim()).filter(Boolean) : [],
             videoUrl: s.videoUrl,
             validDays: s.validDays,
+            validUntilVisitEnd: s.validUntilVisitEnd,
             passScore: s.quiz?.passScore ?? 0,
             questions: (s.quiz?.questions ?? []).map((q) => ({ id: q.id, seq: q.seq, text: q.text, choices: q.choices, image: q.image, choiceImages: q.choiceImages })),
           }

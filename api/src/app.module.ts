@@ -16,6 +16,7 @@ import { RequestsController } from './requests/requests.controller';
 import { RequestsService } from './requests/requests.service';
 import { WorkflowService } from './requests/workflow.service';
 import { TrainingController, TrainingLinkController, TrainingService } from './training/training';
+import { VehiclesController } from './vehicles/vehicles';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { TrainingController, TrainingLinkController, TrainingService } from './t
     IdCardsController,
     TrainingController,
     TrainingLinkController,
+    VehiclesController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { LETTERS, trainingImage, TrainingVideo, youtubeId } from '@/components/training';
+import { LETTERS, trainingImage, TrainingVideo, validityLabel, youtubeId } from '@/components/training';
 import { Alert, Button, Card, cx, Field, Modal, PageHeader, Spinner } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -54,6 +54,7 @@ interface TSet {
   videoUrl: string | null;
   quizId: number | null;
   validDays: number;
+  validUntilVisitEnd: boolean;
   isActive: boolean;
   sortOrder: number;
   passedCount: number;
@@ -121,7 +122,7 @@ export default function TrainingAdminPage() {
                       <Stat icon={<BookOpenCheck className="h-4 w-4" />} label="กฎระเบียบ" value={ruleCount(s.rulesText) ? `${ruleCount(s.rulesText)} ข้อ` : '—'} />
                       <Stat icon={<PlayCircle className="h-4 w-4" />} label="คลิป" value={s.videoUrl ? (youtubeId(s.videoUrl) ? 'YouTube' : 'ไฟล์วิดีโอ') : 'ยังไม่มี'} warn={!s.videoUrl} />
                       <Stat icon={<FileQuestion className="h-4 w-4" />} label="แบบทดสอบ" value={quiz ? `${quiz.questions.length} ข้อ · ผ่าน ${quiz.passScore}` : 'ยังไม่เลือก'} warn={!quiz} />
-                      <Stat icon={<Users className="h-4 w-4" />} label="ผ่านแล้ว" value={`${s.passedCount} ครั้ง · ใช้ได้ ${s.validDays} วัน`} />
+                      <Stat icon={<Users className="h-4 w-4" />} label="ผ่านแล้ว" value={`${s.passedCount} ครั้ง · ใช้ได้ ${validityLabel(s)}`} />
                     </dl>
                     {quiz && !quiz.answersConfirmed && (
                       <p className="mt-3 flex items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800"><ShieldAlert className="h-4 w-4 shrink-0" /> เฉลยของ “{quiz.name}” ยังเป็นร่าง — ตรวจและกดยืนยันในชุดข้อสอบ</p>
@@ -196,6 +197,7 @@ function SetDialog({ set, quizzes, onClose, onSaved }: { set: TSet | null; quizz
     videoUrl: set?.videoUrl ?? '',
     quizId: set?.quizId ?? 0,
     validDays: set?.validDays ?? 365,
+    validUntilVisitEnd: set?.validUntilVisitEnd ?? false,
     isActive: set?.isActive ?? false,
   });
   const [error, setError] = useState<string | null>(null);
@@ -233,7 +235,13 @@ function SetDialog({ set, quizzes, onClose, onSaved }: { set: TSet | null; quizz
               {quizzes.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
             </select>
           </Field>
-          <Field label="ผลผ่านใช้ได้ (วัน)" required hint="365 = 1 ปี"><input type="number" min={1} max={3650} className="input" value={f.validDays} onChange={(e) => up('validDays', Number(e.target.value))} required /></Field>
+          <div className="space-y-2">
+            <label className="flex cursor-pointer items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-0.5 h-4 w-4" checked={f.validUntilVisitEnd} onChange={(e) => up('validUntilVisitEnd', e.target.checked)} />
+              <span><b>ผลผ่านใช้ได้ถึงวันสุดท้ายที่ขอเข้า</b><span className="block text-xs text-slate-500">เช่น VISITOR — มาครั้งใหม่ต้องอบรมใหม่</span></span>
+            </label>
+            <Field label={f.validUntilVisitEnd ? 'ถ้ายังไม่รู้วันเข้า (เช่น จป. บันทึกเอง) ใช้ได้ (วัน)' : 'ผลผ่านใช้ได้ (วัน)'} required hint="365 = 1 ปี · 30 = 1 เดือน"><input type="number" min={1} max={3650} className="input" value={f.validDays} onChange={(e) => up('validDays', Number(e.target.value))} required /></Field>
+          </div>
           <Field label="ลิงก์คลิป (YouTube หรือไฟล์ .mp4)" className="sm:col-span-2" hint={f.videoUrl && !yt && !/\.(mp4|webm|ogg)(\?|$)/i.test(f.videoUrl) ? 'ไม่ใช่ลิงก์ YouTube — ตรวจว่าเป็นไฟล์วิดีโอที่เปิดได้' : undefined}>
             <input className="input" placeholder="https://www.youtube.com/watch?v=…" value={f.videoUrl} onChange={(e) => up('videoUrl', e.target.value)} />
           </Field>

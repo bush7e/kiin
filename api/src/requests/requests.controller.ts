@@ -17,7 +17,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { idCardCopyOptions, uploadOptions } from '../common/files';
-import { ApproveDto, AssessDto, AttachmentMetaDto, CancelDto, HrReviewDto, ListQuery, RequestDto, SubmitDto } from './dto';
+import { AddVisitorDto, ApproveDto, AssessDto, AttachmentMetaDto, CancelDto, HrReviewDto, ListQuery, RequestDto, SubmitDto } from './dto';
 import { buildFormPdf, FormData } from './form-pdf';
 import { RequestsService } from './requests.service';
 import { WorkflowService } from './workflow.service';
@@ -81,6 +81,12 @@ export class RequestsController {
   @HttpCode(204)
   remove(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
     return this.requests.remove(user, id);
+  }
+
+  /** The host adds someone who came with the group but was not on the approved request (they must pass the quiz before ป้อม 1). */
+  @Post(':id/visitors')
+  addVisitor(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: AddVisitorDto) {
+    return this.requests.addVisitor(user, id, dto);
   }
 
   @Post(':id/submit')

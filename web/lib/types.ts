@@ -1,4 +1,4 @@
-export type RoleCode = 'REQUESTER' | 'SAFETY' | 'APPROVER' | 'HR' | 'SECURITY' | 'ADMIN';
+export type RoleCode = 'REQUESTER' | 'SAFETY' | 'APPROVER' | 'HR' | 'SECURITY' | 'CLERK' | 'ADMIN';
 export type RiskLevel = 'LOW' | 'MEDIUM' | 'HIGH';
 export type RequestStatus =
   | 'DRAFT'
@@ -35,7 +35,7 @@ export interface Named {
 
 export interface Master {
   departments: (Named & { code: string })[];
-  visitorTypes: (Named & { requiresOtherText: boolean })[];
+  visitorTypes: (Named & { requiresOtherText: boolean; trainingSetId: number | null })[];
   areas: (Named & { defaultRiskLevel: RiskLevel })[];
   measures: Named[];
   riskCriteria: { key: string; label: string }[];
@@ -84,6 +84,12 @@ export interface Visitor {
   inFactory?: boolean;
   /** รับคู่มือความปลอดภัยจาก รปภ. ป้อม 2 แล้ว (ต้องมีก่อนเข้าโซนโรงงาน) */
   handbookAt?: string | null;
+  /** พนักงานเพิ่มหน้างานหลังอนุมัติ (มาจริงมากกว่าที่คีย์ไว้) — ต้องผ่านแบบทดสอบก่อนเข้าป้อม 1; แสดงป้าย NEW */
+  addedLateAt?: string | null;
+  /** โซนของคนนี้ (ตามรถที่นั่งมา หรือเลือกเองเมื่อไม่มีรถ); null = คำขอเก่า ใช้โซนของคำขอ */
+  factoryAccess?: boolean | null;
+  /** รถที่นั่งมา (RequestVehicle.id) */
+  vehicleId?: number | null;
   /** รปภ. ตรวจขาออกแล้วพบปัญหา — ยังไม่ให้ออก รอ HR (ที่ป้อมเท่านั้น) */
   hold?: GateHold | null;
   /** เคยตรวจขาออกไม่ผ่านในการมาครั้งก่อน (นับจากเลขบัตร) */
@@ -153,6 +159,10 @@ export interface RequestDetail extends RequestSummary {
   /** ชุดอบรมความปลอดภัยที่เลือก (ว่าง = ไม่มีชุดอบรมสำหรับงานนี้) */
   trainingSetId?: number | null;
   trainingSet?: { id: number; name: string; isActive: boolean } | null;
+  /** รถที่นำเข้ามา: โซน + บัตรผ่านต่อคัน (user, 14 ธ.ค. 2569) */
+  vehicles?: RequestVehicle[];
+  /** รถ/บริษัทนี้เคยอยู่โซนโรงงานเกิน 60 นาทีในคำขออื่น */
+  factoryRepeat?: { plates: { plate: string; count: number }[]; org: number };
   /** QR ใบเดียวสำหรับทั้งกลุ่มคณะ */
   groupToken?: string | null;
   approverId: number | null;
@@ -205,4 +215,17 @@ export interface Paged<T> {
   visitors?: number;
   page: number;
   pageSize: number;
+}
+
+export interface RequestVehicle {
+  id: number;
+  seq: number;
+  plate: string;
+  /** true = บัตรเหลือง (เข้าโซนโรงงาน), false = บัตรเขียว, null = ยังไม่เลือก */
+  factoryAccess: boolean | null;
+  /** QR บัตรผ่านของรถ (หลังอนุมัติ) */
+  passToken?: string | null;
+  addedLateAt?: string | null;
+  /** อยู่ในโซนโรงงานตั้งแต่ (จับเวลา 60 นาที) */
+  factoryInAt?: string | null;
 }

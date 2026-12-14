@@ -29,6 +29,26 @@ export class VisitorDto {
   @IsOptional() @IsInt() @Min(0) @Max(120) age?: number | null;
   /** สำเนาบัตรที่อัปโหลดผ่าน POST /requests/id-card-copies */
   @IsOptional() @IsInt() idCardCopyId?: number | null;
+  /** โซนของคนที่ไม่ได้นำรถมา (คนในรถใช้โซนของรถ) */
+  @IsOptional() @IsBoolean() factoryAccess?: boolean | null;
+}
+
+/** รถที่นำเข้ามา — โซนต่อคัน (user, 14 ธ.ค. 2569) */
+export class VehicleDto {
+  @IsString() @MinLength(1) @MaxLength(100) plate: string;
+  /** true = โซนใน (บัตรเหลือง), false = โซนนอก (บัตรเขียว), null = ยังไม่เลือก (ร่าง) */
+  @IsOptional() @IsBoolean() factoryAccess?: boolean | null;
+}
+
+/** A person who turned up at the site after approval (user, 14 ธ.ค. 2569). */
+export class AddVisitorDto {
+  @IsString() @MinLength(1) @MaxLength(150) fullName: string;
+  @IsOptional() @IsString() @MaxLength(100) position?: string;
+  @IsOptional() @IsString() @MaxLength(100) vehiclePlate?: string;
+  /** วันเกิด YYYY-MM-DD (ค.ศ.) — required: the training pass is keyed by name + birth date */
+  @Matches(DATE, { message: 'กรุณาระบุวันเกิด' }) birthDate: string;
+  /** โซน — ใช้เมื่อไม่มีรถ หรือรถคันใหม่ (รถคันเดิมใช้โซนของรถ) */
+  @IsOptional() @IsBoolean() factoryAccess?: boolean | null;
 }
 
 export class RequestDto {
@@ -70,6 +90,13 @@ export class RequestDto {
   @ValidateNested({ each: true })
   @Type(() => VisitorDto)
   visitors: VisitorDto[];
+
+  /** รถแต่ละคัน + โซน; ไม่ส่งมา = ใช้ทะเบียนของผู้เข้าพื้นที่ + โซนรวม (ฟอร์มรุ่นเก่า) */
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => VehicleDto)
+  vehicles?: VehicleDto[];
 }
 
 export class SubmitDto {

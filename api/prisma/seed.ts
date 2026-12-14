@@ -104,6 +104,8 @@ async function main() {
   await prisma.user.update({ where: { id: guard.id }, data: { gate: 'ENTRANCE' } });
   const guard2 = await user('E0007', 'g2', 'นายเฝ้าโรงงาน ระวังภัย', 'เจ้าหน้าที่รักษาความปลอดภัย (ป้อม 2)', secDept.id, ['SECURITY']);
   await prisma.user.update({ where: { id: guard2.id }, data: { gate: 'FACTORY' } });
+  // ธุรการ: sees cars coming in and cars over 60 minutes in the factory zone; no approval step (user, 14 ธ.ค. 2569).
+  await user('E0008', 'c', 'นางสาวธุรการ จัดระเบียบ', 'เจ้าหน้าที่ธุรการ', hrDept.id, ['CLERK']);
   void admin;
 
   // หัวหน้าฝ่ายของผู้ยื่นคำขอ: requests from ENG go to the ENG manager.
@@ -228,7 +230,7 @@ async function main() {
   }
   if (withSamples) await prisma.requestNoSequence.create({ data: { yearBe, lastNo: n } });
 
-  console.log(`Seeded. Demo users (password "${DEMO_PASSWORD}"): ad, h, s, ap, r, g1 (ป้อม 1), g2 (ป้อม 2)`);
+  console.log(`Seeded. Demo users (password "${DEMO_PASSWORD}"): ad, h, s, ap, r, g1 (ป้อม 1), g2 (ป้อม 2), c (ธุรการ)`);
 }
 
 main()

@@ -16,6 +16,7 @@ enum RoleCode {
   HR // ฝ่ายบริหารทรัพยากรมนุษย์
   SECURITY // รปภ.
   ADMIN // ผู้ดูแลระบบ
+  CLERK // ธุรการ — ดูรถเข้าพื้นที่ / รถอยู่โซนโรงงานเกิน 60 นาที ไม่มีสิทธิ์อนุมัติใด ๆ
 }
 
 enum RiskLevel {
@@ -179,6 +180,9 @@ model VisitorType {
   requiresOtherText Boolean   @default(false)
   sortOrder         Int       @default(0)
   isActive          Boolean   @default(true)
+  /// ชุดอบรมที่แบบคำขอเลือกให้อัตโนมัติเมื่อเลือกประเภทนี้ (ว่าง = ผู้ขอเลือกเอง; "อื่นๆ" เลือกจากชุดที่ไม่ผูกกับประเภทใด)
+  trainingSetId     Int?
+  trainingSet       TrainingSet? @relation(fields: [trainingSetId], references: [id], onDelete: SetNull)
   requests          Request[]
 
   @@map("visitor_types")
@@ -295,6 +299,7 @@ model Request {
   updatedAt    DateTime      @updatedAt
 
   visitors         RequestVisitor[]
+  vehicles         RequestVehicle[]
   areas            RequestArea[]
   attachments      RequestAttachment[]
   assessments      RiskAssessment[]
@@ -330,6 +335,9 @@ model RequestVisitor {
   /// HR copied this card into their own records (หน้า ข้อมูลบัตรผู้เข้าพื้นที่); null = still to do
   hrRecordedAt      DateTime?
   hrRecordedById    Int?
+  /// เพิ่มหน้างานหลังคำขออนุมัติแล้ว (คนที่มาจริงมากกว่าที่คีย์ไว้) — ต้องผ่านแบบทดสอบก่อนเข้าป้อม 1; null = อยู่ในคำขอตั้งแต่แรก
+  addedLateAt       DateTime?
+  addedLateById     Int?
   /// อายุ (ปี) — อ่านจากวันเกิดบนสำเนาบัตร หรือผู้พาเข้ากรอกเอง
   age                 Int?
   /// วันเกิด — ผู้พาเข้ากรอก (แทนเลขบัตรบนฟอร์ม ตั้งแต่ 12 ธ.ค. 2569); อายุคำนวณจากวันเกิด
@@ -352,6 +360,11 @@ model RequestVisitor {
   overdueHrNotifiedAt DateTime?
   gateLogs            GateLog[]
   gateIssues          GateIssue[]
+  /// รถที่นั่งมา (null = ไม่ได้นำรถเข้ามา); vehiclePlate keeps the plate as before
+  vehicleId           Int?
+  vehicle             RequestVehicle? @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  /// โซนของคนนี้: ตามรถที่นั่งมา หรือเลือกเองเมื่อไม่มีรถ (null = คำขอเก่า ใช้ Request.factoryAccess)
+  factoryAccess       Boolean?
 
   @@index([vehiclePlate])
   @@index([fullName])
@@ -646,14 +659,17 @@ model TrainingSet {
   videoUrl    String?
   quizId      Int?
   quiz        TrainingQuiz?     @relation(fields: [quizId], references: [id])
-  /// ผลสอบผ่านใช้ได้กี่วัน
+  /// ผลสอบผ่านใช้ได้กี่วัน (ถ้า validUntilVisitEnd = ใช้เมื่อยังไม่รู้วันเข้า เช่น จป. บันทึกเอง)
   validDays   Int               @default(365)
+  /// true = ผลผ่านใช้ได้ถึงวันสุดท้ายที่ขอเข้า (visitDateTo) ของคำขอนั้น เช่น VISITOR
+  validUntilVisitEnd Boolean    @default(false)
   /// ปิด = ไม่แสดงให้เลือกในแบบคำขอ และคำขอที่เลือกชุดนี้ไว้ส่งได้โดยไม่ต้องอบรม
   isActive    Boolean           @default(false)
   sortOrder   Int               @default(0)
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
   requests    Request[]
+  visitorTypes VisitorType[]
   views       TrainingView[]
   attempts    TrainingAttempt[]
 
@@ -727,4 +743,53 @@ model AuditLog {
   createdAt DateTime @default(now())
 
   @@map("audit_logs")
+}
+
+/// รถที่นำเข้ามา (user, 14 ธ.ค. 2569): โซนต่อคัน, บัตรผ่าน 1 ใบต่อคัน, จับเวลา 60 นาทีในโซนโรงงาน (ป้อม 2) ต่อคัน.
+/// Rows are recreated with the visitors while the request is editable (DRAFT/RETURNED).
+model RequestVehicle {
+  id                    Int              @id @default(autoincrement())
+  requestId             Int
+  request               Request          @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  seq                   Int
+  plate                 String
+  /// true = โซนใน (บัตรเหลือง, ป้อม 1 + ป้อม 2); false = โซนนอก (บัตรเขียว, ป้อม 1 เท่านั้น); null = ยังไม่เลือก (ร่าง)
+  factoryAccess         Boolean?
+  /// QR บัตรผ่านของรถคันนี้ — made at approval
+  passToken             String?          @unique
+  addedLateAt           DateTime?
+  /// Current stay in the factory zone: set at the first rider's ป้อม 2 entry, cleared when no rider is left in the zone
+  factoryInAt           DateTime?
+  /// 60-minute alert already sent for this stay
+  factoryOverNotifiedAt DateTime?
+  createdAt             DateTime         @default(now())
+  visitors              RequestVisitor[]
+  overstays             FactoryOverstay[]
+
+  @@index([requestId])
+  @@map("request_vehicles")
+}
+
+/// รถอยู่โซนโรงงานเกิน 60 นาที — history kept even if the request is deleted (copies of plate / company / request number).
+/// Matched by plate and by company to warn about repeat offences.
+model FactoryOverstay {
+  id           Int             @id @default(autoincrement())
+  requestId    Int?
+  vehicleId    Int?
+  vehicle      RequestVehicle? @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  requestNo    String
+  plate        String
+  plateKey     String
+  applicantOrg String
+  orgKey       String
+  enteredAt    DateTime
+  /// null = still in the factory zone when last updated
+  exitedAt     DateTime?
+  minutes      Int
+  createdAt    DateTime        @default(now())
+
+  @@index([plateKey])
+  @@index([orgKey])
+  @@index([enteredAt])
+  @@map("factory_overstays")
 }

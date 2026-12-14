@@ -4,6 +4,7 @@ import { BadgeCheck, Camera, Car, CheckCircle2, ClipboardCheck, Clock, LogIn, Lo
 import { useState } from 'react';
 import { GuardConsole } from '@/components/GuardConsole';
 import { GATE_KEY, GATE_NAME, GateButton, GateDetail, HoldTag, OverdueTag, QrScanner, type GateKind, type GateRequest, type InsideRow, type LogRow } from '@/components/gate-shared';
+import { NewTag } from '@/components/new-tag';
 import { Alert, Button, Card, cx, Empty, Modal, PageHeader, RiskBadge, Spinner, Table } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -138,7 +139,7 @@ function GeneralGate() {
               <Table head={['ชื่อ - สกุล', 'บริษัท', 'ทะเบียนรถ', 'เวลาเข้า', 'กำหนดออก', '']}>
                 {inside.data.map((v) => (
                   <tr key={v.id}>
-                    <td className="px-3 py-2.5">{v.fullName}<div className={cx('text-xs', v.inFactory ? 'text-violet-600' : 'text-blue-600')}>{v.inFactory ? 'อยู่ในโซนโรงงาน' : 'อยู่โซนออฟฟิศ'}</div>{v.hold && <HoldTag />}</td>
+                    <td className="px-3 py-2.5">{v.fullName}<NewTag at={v.addedLateAt} /><div className={cx('text-xs', v.inFactory ? 'text-violet-600' : 'text-blue-600')}>{v.inFactory ? 'อยู่ในโซนโรงงาน' : 'อยู่โซนออฟฟิศ'}</div>{v.hold && <HoldTag />}</td>
                     <td className="px-3 py-2.5">{v.request.applicantOrg}<div className="text-xs text-slate-500">{v.request.requestNo}</div></td>
                     <td className="px-3 py-2.5">{v.vehiclePlate ?? '-'}</td>
                     <td className="px-3 py-2.5">{fmtTime(v.enteredAt)}</td>

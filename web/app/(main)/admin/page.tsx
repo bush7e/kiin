@@ -2,8 +2,7 @@
 
 import {
   AlertTriangle, BadgeCheck, Building2, Check, ChevronRight, FileText, Gauge, HardHat, ListChecks, MapPin, Megaphone,
-  Network, Plus, Search, Settings, Shield, Tag, Trash2, UserPlus, Users, X,
-} from 'lucide-react';
+  Network, Pencil, Plus, Search, Settings, Shield, Tag, Trash2, UserPlus, Users, X, Truck } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { GeofenceTab } from '@/components/geofence-admin';
 import { Alert, Button, Card, cx, Empty, Field, Modal, PageHeader, Spinner, Table } from '@/components/ui';
@@ -325,6 +324,7 @@ const ROLE_META: Record<RoleCode, { short: string; desc: string; icon: typeof Us
   HR: { short: 'HR', desc: 'อนุมัติขั้น HR และดูแลปัญหาขาออก', icon: Users, chip: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
   SAFETY: { short: 'จป.', desc: 'ประเมินความเสี่ยง อบรมความปลอดภัย', icon: HardHat, chip: 'bg-amber-50 text-amber-700 ring-amber-200' },
   SECURITY: { short: 'รปภ.', desc: 'สแกน QR บันทึกเข้า-ออกที่ป้อม', icon: Shield, chip: 'bg-slate-100 text-slate-700 ring-slate-300' },
+  CLERK: { short: 'ธุรการ', desc: 'ดูรถเข้าพื้นที่รายวัน · รถอยู่โซนโรงงานเกิน 60 นาที (ไม่มีสิทธิ์อนุมัติ)', icon: Truck, chip: 'bg-teal-50 text-teal-700 ring-teal-200' },
   ADMIN: { short: 'ผู้ดูแลระบบ', desc: 'ตั้งค่าระบบและกำหนดสิทธิ์ทุกอย่าง', icon: Settings, chip: 'bg-rose-50 text-rose-700 ring-rose-200' },
 };
 const ALL_ROLES = Object.keys(ROLE_META) as RoleCode[];
@@ -680,7 +680,10 @@ function WorkflowSwitch() {
  * (department, no risk level) as the "เป็นหัวหน้าของฝ่าย" picker in the user dialog.
  */
 function HeadsTab() {
-  const isAdmin = useAuth().user.roles.includes('ADMIN');
+  // ADMIN and HR may add / rename / close ฝ่าย and add or remove heads (user, 14 ธ.ค. 2569).
+  const isAdmin = useAuth().hasRole('HR');
+  const [unitDialog, setUnitDialog] = useState<{ id?: number; name: string } | null>(null);
+  const [headFor, setHeadFor] = useState<Division | null>(null);
   const divisions = useApi<Division[]>('/master/divisions');
   const rules = useApi<Rule[]>('/admin/approval-rules');
   const users = useApi<UserRow[]>('/admin/users');
@@ -710,19 +713,28 @@ function HeadsTab() {
       setBusy(null);
     }
   }
-  const addHead = (d: Division, userId: number) => run(d.id, () => api('/admin/approval-rules', { body: { departmentId: d.id, riskLevel: null, approverUserId: userId } }));
   const removeHead = (d: Division, a: { id: number; fullName: string }) => {
     const rule = plainRule(d.id, a.id);
     if (!rule || !confirm(`เอา ${a.fullName} ออกจากหัวหน้า${d.name}?`)) return;
     void run(d.id, () => api(`/admin/approval-rules/${rule.id}`, { method: 'DELETE' }));
   };
 
+  const closeUnit = (d: Division) => {
+    if (!confirm(`ปิด "${d.name}"?\n\nฝ่ายนี้จะหายจากรายการในฟอร์มคำขอ (คำขอเก่าที่เลือกฝ่ายนี้ยังอยู่ครบ) — เพิ่มชื่อเดิมอีกครั้งเพื่อเปิดกลับได้`)) return;
+    void run(d.id, () => api(`/admin/units/${d.id}`, { method: 'DELETE' }));
+  };
+
   return (
     <Card>
       <Intro>
         คำขอจะส่งไปให้<b>หัวหน้าของ “ฝ่ายที่บุคคลภายนอกจะไปทำงาน”</b> (ผู้ยื่นเลือกในฟอร์ม) — ฝ่ายหนึ่งมีหัวหน้าได้หลายคน ทุกคนได้รับแจ้ง และคนใดคนหนึ่งอนุมัติก็ผ่าน
-        · คนที่จะเพิ่มเป็นหัวหน้าต้องมีสิทธิ์ <b>“หัวหน้าฝ่าย”</b> ก่อน (แท็บผู้ใช้งานและสิทธิ์)
+        · กด <b>“เพิ่มคน”</b> เพื่อเลือกพนักงาน (จากในระบบ หรือค้นจาก HR) — ระบบให้สิทธิ์ “หัวหน้าฝ่าย” ให้เอง
       </Intro>
+      {isAdmin && (
+        <div className="mb-3 flex justify-end">
+          <Button type="button" onClick={() => setUnitDialog({ name: '' })}><Plus className="h-4 w-4" /> เพิ่มฝ่าย / ส่วน</Button>
+        </div>
+      )}
       {divisions.data && (
         <div className="mb-4 grid gap-3 sm:grid-cols-3">
           <div className="rounded-2xl bg-green-50 p-3 ring-1 ring-green-200">
@@ -751,13 +763,18 @@ function HeadsTab() {
       {!divisions.data || !rules.data ? <Spinner /> : !shown.length ? <Empty>ไม่พบฝ่าย</Empty> : (
         <ul className="divide-y divide-slate-100 rounded-2xl ring-1 ring-slate-200">
           {shown.map((d) => {
-            const options = approvers.filter((u) => !d.approvers.some((a) => a.id === u.id));
             return (
               <li key={d.id} className={cx('flex flex-col gap-2 p-3 transition sm:flex-row sm:items-center', !d.approvers.length && 'bg-amber-50/40', busy === d.id && 'opacity-50')}>
                 <div className="flex min-w-0 items-center gap-2 sm:w-72 sm:shrink-0">
                   <Building2 className={cx('h-4 w-4 shrink-0', d.approvers.length ? 'text-brand-600' : 'text-amber-600')} />
                   <span className="font-medium text-slate-800">{d.name}</span>
                   {(divisions.data?.filter((x) => x.name === d.name).length ?? 0) > 1 && <span className="text-xs text-slate-400">({d.code})</span>}
+                  {isAdmin && d.code.startsWith('APV-') && (
+                    <span className="ml-auto flex shrink-0 sm:ml-1">
+                      <button type="button" onClick={() => setUnitDialog({ id: d.id, name: d.name })} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-brand-700" aria-label={`แก้ชื่อ ${d.name}`}><Pencil className="h-3.5 w-3.5" /></button>
+                      <button type="button" onClick={() => closeUnit(d)} className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`ปิด ${d.name}`}><Trash2 className="h-3.5 w-3.5" /></button>
+                    </span>
+                  )}
                 </div>
                 <div className="flex flex-1 flex-wrap items-center gap-1.5">
                   {!d.approvers.length && <span className="text-sm font-medium text-amber-700">ยังไม่มีหัวหน้า</span>}
@@ -778,16 +795,19 @@ function HeadsTab() {
                   })}
                 </div>
                 {isAdmin && (
-                  <select className="input sm:w-56" value="" disabled={busy === d.id || !options.length}
-                    onChange={(e) => e.target.value && void addHead(d, Number(e.target.value))}>
-                    <option value="">{busy === d.id ? 'กำลังบันทึก…' : options.length ? '+ เพิ่มหัวหน้า…' : 'ไม่มีผู้อนุมัติให้เลือก'}</option>
-                    {options.map((u) => <option key={u.id} value={u.id}>{u.fullName}{u.department ? ` (${u.department.name})` : ''}</option>)}
-                  </select>
+                  <Button type="button" variant="outline" size="sm" disabled={busy === d.id} onClick={() => setHeadFor(d)}>
+                    <UserPlus className="h-4 w-4" /> {busy === d.id ? 'กำลังบันทึก…' : 'เพิ่มคน'}
+                  </Button>
                 )}
               </li>
             );
           })}
         </ul>
+      )}
+      {unitDialog && <UnitDialog initial={unitDialog} onClose={() => setUnitDialog(null)} onSaved={() => { setUnitDialog(null); void reloadAll(); }} />}
+      {headFor && (
+        <AddHeadDialog unit={headFor} users={users.data ?? []} onClose={() => setHeadFor(null)}
+          onSaved={() => { void reloadAll(); }} />
       )}
       <p className="mt-2 text-xs text-slate-500">“(ตามสังกัด)” = ยังไม่ได้กำหนดหัวหน้าของฝ่ายนี้ ระบบจึงใช้ผู้มีสิทธิ์หัวหน้าฝ่ายที่สังกัดฝ่ายนี้ใน HR แทน — กด “เพิ่มหัวหน้า” เพื่อกำหนดให้ชัดเจน</p>
 
@@ -815,6 +835,132 @@ function HeadsTab() {
         </details>
       )}
     </Card>
+  );
+}
+
+/** Add or rename an approval unit (ฝ่าย / ส่วน). */
+function UnitDialog({ initial, onClose, onSaved }: { initial: { id?: number; name: string }; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(initial.name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api(initial.id ? `/admin/units/${initial.id}` : '/admin/units', { method: initial.id ? 'PUT' : 'POST', body: { name } });
+      onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal open title={initial.id ? 'แก้ชื่อฝ่าย / ส่วน' : 'เพิ่มฝ่าย / ส่วน'} onClose={onClose}>
+      <form onSubmit={save} className="space-y-4">
+        <Field label="ชื่อ (ตามที่จะแสดงในฟอร์มคำขอ)" required hint="เช่น ฝ่ายบริหารคลังสินค้า, ส่วนวิศวกรรม">
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus required minLength={2} maxLength={120} />
+        </Field>
+        {!initial.id && <p className="text-xs text-slate-500">เพิ่มแล้วกด “เพิ่มคน” ที่แถวของฝ่ายนี้ เพื่อกำหนดหัวหน้า — ระหว่างที่ยังไม่มีหัวหน้า หัวหน้าฝ่ายทุกคนในบริษัทจะเห็นคำขอของฝ่ายนี้</p>}
+        {error && <Alert>{error}</Alert>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>ยกเลิก</Button>
+          <Button type="submit" loading={busy}>บันทึก</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Pick a head for a unit: a user already in the system, or an employee searched in CyberHRM. */
+function AddHeadDialog({ unit, users, onClose, onSaved }: { unit: Division; users: UserRow[]; onClose: () => void; onSaved: () => void }) {
+  const [q, setQ] = useState('');
+  const [hrRows, setHrRows] = useState<HrmEmployee[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
+  const [added, setAdded] = useState<number[]>([]);
+  const isHead = (id: number | null) => !!id && (unit.approvers.some((a) => a.id === id) || added.includes(id));
+  const term = q.trim().toLowerCase();
+  const local = users
+    .filter((u) => u.isActive && (!term || u.fullName.toLowerCase().includes(term) || u.employeeCode.toLowerCase().includes(term)))
+    .sort((a, b) => Number(b.roles.some((r) => r.role === 'APPROVER')) - Number(a.roles.some((r) => r.role === 'APPROVER')) || a.fullName.localeCompare(b.fullName, 'th'))
+    .slice(0, term ? 30 : 12);
+
+  async function add(key: string, body: { userId?: number; employeeCode?: string }) {
+    setBusy(key);
+    setMessage(null);
+    try {
+      const r = await api<{ user: { id: number; fullName: string }; grantedRole: boolean }>(`/admin/units/${unit.id}/heads`, { body });
+      setAdded((a) => [...a, r.user.id]);
+      setHrRows((rs) => rs?.map((x) => (x.code === body.employeeCode ? { ...x, userId: r.user.id } : x)) ?? null);
+      setMessage({ kind: 'success', text: `เพิ่ม ${r.user.fullName} เป็นหัวหน้าของ${unit.name}แล้ว${r.grantedRole ? ' (ให้สิทธิ์ “หัวหน้าฝ่าย” แล้ว)' : ''}` });
+      onSaved();
+    } catch (err) {
+      setMessage({ kind: 'error', text: (err as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  }
+  async function searchHr(e?: FormEvent) {
+    e?.preventDefault();
+    if (term.length < 2) return setMessage({ kind: 'error', text: 'พิมพ์ชื่อหรือรหัสพนักงานอย่างน้อย 2 ตัวอักษร' });
+    setBusy('search');
+    setMessage(null);
+    try {
+      setHrRows(await api<HrmEmployee[]>(`/admin/hrm/employees?q=${encodeURIComponent(q.trim())}`));
+    } catch (err) {
+      setMessage({ kind: 'error', text: (err as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  }
+  const row = (key: string, name: string, sub: string, already: boolean, onAdd: () => void, badge?: ReactNode) => (
+    <li key={key} className="flex items-center gap-3 px-3 py-2.5">
+      <Avatar name={name} />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm font-medium text-slate-800">{name} {badge}</div>
+        <div className="truncate text-xs text-slate-500">{sub}</div>
+      </div>
+      {already
+        ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-green-700"><Check className="h-3.5 w-3.5" /> เป็นหัวหน้าแล้ว</span>
+        : <Button type="button" size="sm" loading={busy === key} disabled={!!busy} onClick={onAdd}><Plus className="h-4 w-4" /> เพิ่ม</Button>}
+    </li>
+  );
+
+  return (
+    <Modal open title={`เพิ่มหัวหน้า — ${unit.name}`} onClose={onClose} wide>
+      <form onSubmit={searchHr} className="flex gap-2">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input className="input pl-9" placeholder="พิมพ์ชื่อ หรือรหัสพนักงาน" value={q} onChange={(e) => { setQ(e.target.value); setHrRows(null); }} autoFocus />
+        </div>
+        <Button type="submit" variant="outline" loading={busy === 'search'}><Search className="h-4 w-4" /> ค้นใน HR</Button>
+      </form>
+      {message && <div className="mt-3"><Alert kind={message.kind}>{message.text}</Alert></div>}
+
+      <h4 className="mb-1.5 mt-4 text-xs font-semibold text-slate-500">ผู้ใช้ในระบบ{!term && ' (ผู้มีสิทธิ์หัวหน้าฝ่ายก่อน)'}</h4>
+      {!local.length ? <p className="rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">ไม่พบในระบบ — กด “ค้นใน HR” เพื่อค้นพนักงานทั้งบริษัท</p> : (
+        <ul className="divide-y divide-slate-100 rounded-2xl ring-1 ring-slate-200">
+          {local.map((u) => row(`u${u.id}`, u.fullName, [u.employeeCode, u.position, u.department?.name].filter(Boolean).join(' · '), isHead(u.id),
+            () => void add(`u${u.id}`, { userId: u.id }),
+            u.roles.some((r) => r.role === 'APPROVER') ? <span className="ml-1 rounded-full bg-violet-50 px-1.5 py-0.5 text-[11px] text-violet-700">หัวหน้าฝ่าย</span> : undefined))}
+        </ul>
+      )}
+
+      {hrRows && (
+        <>
+          <h4 className="mb-1.5 mt-4 text-xs font-semibold text-slate-500">พบใน HR (CyberHRM) {hrRows.length} คน</h4>
+          {!hrRows.length ? <p className="rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">ไม่พบพนักงานที่ยังทำงานอยู่</p> : (
+            <ul className="divide-y divide-slate-100 rounded-2xl ring-1 ring-slate-200">
+              {hrRows.map((e) => row(`h${e.code}`, e.fullName, [e.code, e.position, e.divisionName].filter(Boolean).join(' · '), isHead(e.userId),
+                () => void add(`h${e.code}`, { employeeCode: e.code }),
+                !e.userId ? <span className="ml-1 rounded-full bg-sky-50 px-1.5 py-0.5 text-[11px] text-sky-700">ยังไม่มีบัญชี — เพิ่มให้เลย</span> : undefined))}
+            </ul>
+          )}
+        </>
+      )}
+      <div className="mt-4 flex justify-end"><Button type="button" variant="outline" onClick={onClose}>เสร็จแล้ว</Button></div>
+    </Modal>
   );
 }
 

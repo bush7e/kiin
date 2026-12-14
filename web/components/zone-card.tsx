@@ -110,3 +110,37 @@ export function ZoneCardBanner({ factoryAccess, className }: { factoryAccess: bo
     </div>
   );
 }
+
+/**
+ * Two big buttons: บัตรเขียว · โซนออฟฟิศ / บัตรเหลือง · เข้าโซนโรงงาน — the zone of one car, or of one person without a car
+ * (user, 14 ธ.ค. 2569: zone and pass per car).
+ */
+export function ZonePicker({ value, onChange, className }: { value: boolean | null | undefined; onChange: (v: boolean) => void; className?: string }) {
+  return (
+    <div className={cx('grid grid-cols-2 gap-2', className)} role="radiogroup" aria-label="โซนที่จะเข้า">
+      {([false, true] as const).map((z) => {
+        const c = zoneCard(z)!;
+        const on = value === z;
+        return (
+          <button
+            key={String(z)}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => onChange(z)}
+            className={cx(
+              'flex min-h-11 items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left text-xs transition',
+              on ? cx(c.solid, 'border-transparent shadow-sm') : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
+            )}
+          >
+            <span className={cx('h-4 w-4 shrink-0 rounded-full ring-2', on ? 'bg-white/90 ring-white/60' : cx(c.swatch))} />
+            <span className="min-w-0 leading-tight">
+              <b className="block text-[13px]">{c.name}</b>
+              <span className={on ? '' : 'text-slate-500'}>{z ? 'เข้าโซนโรงงาน (ป้อม 2)' : 'โซนออฟฟิศเท่านั้น'}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

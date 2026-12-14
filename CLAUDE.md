@@ -82,7 +82,14 @@ row-locks the request so simultaneous clicks can't both succeed), all are notifi
 The request detail API returns `pendingApprovers` and `canApprove` for the viewer. The form's ฝ่าย list comes from `GET /master/divisions`
 (CyberHRM Cmb1 divisions, upserted as departments `HRM-<id>`, named with the "ฝ่าย" prefix) and shows which approver each ฝ่าย resolves to.
 
-**Approval units = the customer's list (12 ธ.ค. 2569):** the form's "ฝ่าย / ส่วนที่บุคคลภายนอกจะไปทำงาน" and the settings tab "หัวหน้าฝ่าย" show exactly 10 units — departments with code `APV-01`…`APV-10` (migration `20261212200000_approval_units`, customer order), a mix of ฝ่าย and ส่วน: ฝ่ายบริหารทรัพยากรมนุษย์ (วิยดา 111155), ส่วนวิศวกรรม (ศักดา SR2059), ส่วนกระบวนการผลิต (ภุชงค์ 210353), ส่วนบริหารเครื่องจักรกลการเกษตร (อดิเรก SR3001), ฝ่ายบัญชี (วิไลพร **SR4221** — the customer sheet says SR2421, which in HR is a resigned engineer), ส่วนจัดซื้อ (อัญชลี SR4001), ฝ่ายธุรการ (ณัฐฐาณิต 111259), ฝ่ายบริหารคลังสินค้า (บุตรี SR4032), ฝ่ายรัฐกิจสัมพันธ์และหลักทรัพย์ (เมธี SR1097), ฝ่ายการเงิน (ศิเรมอร SR4002). `/master/divisions` returns the APV-* departments whenever any exist (else the old HR Cmb1 list). The 10 heads were added in the dev DB via "เพิ่มพนักงานจาก HR" (roles REQUESTER + APPROVER) — **on the production server the admin must add them again** (users/rules are not in a migration). Demo `ap` heads no unit any more.
+**Approval units = the customer's list (12 ธ.ค. 2569):** the form's "ฝ่าย / ส่วนที่บุคคลภายนอกจะไปทำงาน" and the settings tab "หัวหน้าฝ่าย" show exactly 10 units — departments with code `APV-01`…`APV-10` (migration `20261212200000_approval_units`, customer order), a mix of ฝ่าย and ส่วน: ฝ่ายบริหารทรัพยากรมนุษย์ (วิยดา 111155), ส่วนวิศวกรรม (ศักดา SR2059), ส่วนกระบวนการผลิต (ภุชงค์ 210353), ส่วนบริหารเครื่องจักรกลการเกษตร (อดิเรก SR3001), ฝ่ายบัญชี (วิไลพร **SR4221** — the customer sheet says SR2421, which in HR is a resigned engineer), ส่วนจัดซื้อ (อัญชลี SR4001), ฝ่ายธุรการ (ณัฐฐาณิต 111259), ฝ่ายบริหารคลังสินค้า (บุตรี SR4032), ฝ่ายรัฐกิจสัมพันธ์และหลักทรัพย์ (เมธี SR1097), ฝ่ายการเงิน (ศิเรมอร SR4002). `/master/divisions` returns the APV-* departments whenever any exist (else the old HR Cmb1 list). The 10 heads were added in the dev DB via "เพิ่มพนักงานจาก HR" (roles REQUESTER + APPROVER) — **on the production server the admin must add them again** (users/rules are not in a migration). Demo `ap` is head of **all 10 units** in the dev DB (user, 14 ธ.ค. 2569, for presentations) alongside the real heads — rules added by script, not a migration.
+
+**ADMIN and HR manage the units and their heads (user, 14 ธ.ค. 2569)** in the tab "หัวหน้าฝ่าย (สายอนุมัติ)":
+"+ เพิ่มฝ่าย / ส่วน" → `POST /admin/units` (next `APV-NN` code; the same name as a closed unit reopens it), pencil = `PUT /admin/units/:id` (rename),
+bin = `DELETE /admin/units/:id` (sets `isActive=false`: hidden from the form, old requests keep it; at least one unit must stay).
+"เพิ่มคน" per row → dialog: users already in the system (approvers first) or "ค้นใน HR" (`GET /admin/hrm/employees`, now HR too) →
+`POST /admin/units/:id/heads {userId | employeeCode}` — adds the person from CyberHRM if new (roles REQUESTER + APPROVER), grants APPROVER if missing, creates the
+plain approval rule. Removing a head (×) deletes the rule only (the APPROVER role stays). All audited (entity `department` / `approvalRule`). Tested 13/13 by API.
 
 ## HR integration (CyberHRM)
 
@@ -141,8 +148,7 @@ Verified: HR connection, HR search, wrong-password rejection, and **a successful
   (recounted 16 พ.ย. 2569 on the correct "working" group; the earlier 153 / 3 duplicates were counted on the wrong group); 1 working `PersonCode` is duplicated.
   The position → role counts below were also taken before this fix and should be recounted on working staff before use.
 - Email / LINE Messaging API notifications (hook point: `NotificationsService.toUsers`). LINE Notify is discontinued.
-- Visitor type: contractors use "อื่นๆ" + free text for now (customer's choice); a separate type needs customer approval
-  because it changes the printed FM form.
+- Visitor type: "ผู้รับเหมา" is its own type since 14 ธ.ค. 2569 (user; created by `npm run handover-data`) — check the printed FM form shows it as the customer expects.
 - Seed (`api/prisma/seed.ts`) still creates sample requests if the DB is reset; strip them before production.
 
 ## Demo accounts (local, password `0000` since 7 ธ.ค. 2569, user request; was `demo1234`)
@@ -198,6 +204,15 @@ The profile has a "ดูสำเนาบัตร (ล่าสุด)" butto
 (`IdCardCopyViewer` / `IdCardCopyLink` in `web/components/idcard-copy.tsx`, big ปิด button — never a new tab) and every view is audited.
 URLs carry a visitor row id (`ref`), never the ID number. Every profile view and record change is written to `audit_logs` (entity `person`).
 Records are not yet shown to the approvers/จป./guards and do not block approval — informational only (a possible next step).
+
+## Request form layout (user, 14 ธ.ค. 2569: "เป็นสัดส่วน ดูง่าย ชัดเจน")
+
+`RequestForm.tsx` is split into numbered parts, each a `Section` with an id, a "ครบแล้ว / ยังไม่ครบ / ไม่บังคับ" pill and a green tick when done:
+1 วัน-เวลา และผู้ขออนุญาต (two `Group` boxes) · 2 รถที่นำเข้ามา / โซน · 3 รายชื่อผู้เข้าพื้นที่ (one card per person with a header bar) · 4 วัตถุประสงค์และพื้นที่ ·
+5 ประเภทบุคคลภายนอก และชุดอบรม · 6 เอกสารประกอบ (optional) · 7 อบรมความปลอดภัย (only when a set is chosen). A sticky `StepBar` under the app header shows
+"กรอกแล้ว N/M ส่วน" + one chip per part (click = scroll). The completion rules (`state` in the component) mirror the submit checks — keep them in step.
+Error messages and hints refer to these part numbers ("ส่วนที่ 5" etc.). Older notes below that say "section 1/2/3/4" of the form mean the earlier layout
+(old 1 = now 1–3 + 6, old 2 = 4, old 3 = 5, old 4 = 7). The printed FM-51110-60 PDF keeps its own numbering.
 
 ## Cars on the request form
 
@@ -290,6 +305,45 @@ When a guard saves a new or changed number (`setIdCard`) every HR user gets a no
 with "ไปหน้ากรอกข้อมูล" / "ไว้ทีหลัง"; what was shown is remembered per browser (`localStorage` `svp_idcard_seen`). Tested 16/16 with a fake card.
 
 
+## Cars: zone + pass per car, ป้อม 2 60-minute timer, role ธุรการ (user, 14 ธ.ค. 2569)
+
+Decisions (AskUserQuestion, all the recommended options): **one pass per car**, people without a car pick their own zone (and keep a personal pass),
+the 60-minute clock is **per car**, repeat offences are matched by **plate + company**.
+- **Cars are rows now**: `RequestVehicle` (table `request_vehicles`: plate, `factoryAccess` true = บัตรเหลือง / false = บัตรเขียว / null = not chosen (draft),
+  `passToken`, `addedLateAt`, `factoryInAt`, `factoryOverNotifiedAt`); `RequestVisitor.vehicleId` + `factoryAccess` (zone per person = the car's, or own when walking).
+  Migration `20261214150000_vehicles_clerk` also backfilled older requests (one car per distinct plate, zone = the request's). `vehiclePlate` per visitor is kept.
+  Form: each car in "รถที่นำเข้ามา" has a `ZonePicker` (zone-card.tsx); "ไม่ได้นำรถเข้ามา" shows one per person; section 2's zone radio became a note.
+  The API (`RequestsService.saveCarsAndVisitors`) saves `dto.vehicles` then links visitors by plate; `Request.factoryAccess` = "someone goes into the factory" (null while any zone missing; submit asks for every zone).
+- **Passes** (`/print/[id]/passes`): one card per car (plate in a dark box, colour by the car's zone, riders listed) + a personal card for each person without a car.
+  `issuePasses` gives every car a `passToken`. Scanning a car's pass at the gate opens the party with that car's riders ticked (`vehicleId` in the `/gate/qr` reply).
+  The group QR / typed request number still open the whole party.
+- **Gate**: ป้อม 2 entry checks the **person's** zone. The dialog shows a cars box (zone, riders, clock, "เคยเกินเวลา N ครั้ง"); per-person zone chips; the guard console has a
+  "รถในโซนโรงงาน (ป้อม 2)" panel (`components/factory-cars.tsx`, `GET /gate/factory-cars`, SECURITY + CLERK) with a countdown per car.
+- **Timer** (`api/src/gate/factory-timer.ts`, `FACTORY_LIMIT_MIN = 60`): the first rider's ป้อม 2 entry sets `factoryInAt`; when no rider of that car is left in the zone
+  (ป้อม 2 exit, or a ป้อม 1 exit with the ป้อม 2 exit forgotten) the stay ends. `GateService.notifyFactoryOver` runs every minute: past 60 min → notify the SECURITY + CLERK roles
+  (type `FACTORY_OVERTIME`, once per stay) and create a `FactoryOverstay` row (table `factory_overstays`, copies of plate / company / request number, kept if the request is deleted);
+  the exit fills `exitedAt` + final minutes. People without a car have no timer.
+- **Repeat offences**: `pastOverstays` (by `plateKeyOf` = plate without spaces/dashes, and `orgKeyOf` = company name without บริษัท/จำกัด/spaces). On submit a match → CLERK notified
+  (type `FACTORY_REPEAT`); the request page (staff roles) shows an amber warning (`factoryRepeat` in the detail API); gate dialog + factory-cars list show counts.
+- **Role ธุรการ = `CLERK`** (RoleCode, migration above). Menu "รถเข้าพื้นที่ (ธุรการ)" → `/vehicles` (API `api/src/vehicles/vehicles.ts`, `@Roles('CLERK')`):
+  day view (date picker; KPIs: cars / green / yellow / over 60; filter chips; each car → company, request, type, purpose, areas, host, riders, ป้อม 1 / ป้อม 2 times, overstays)
+  and tab "ประวัติเกิน 60 นาที" (search plate/company/request, date range, counts per plate and company). CLERK may read request details (`canViewAll`, ID numbers masked)
+  but has **no approval step**. Demo account `c` (password 0000, added to the seed and the dev DB).
+- Tested 27/27 by API (form → approval → car pass scan → ป้อม 2 deny/allow → clock moved back 61 min → alerts → exit → ธุรการ pages → repeat warning → late-added car)
+  and in the browser (form pickers, 3 passes in the right colours, ธุรการ page, guard panel + gate dialog).
+
+## Visitors added at the site (มาเพิ่มหน้างาน, user 14 ธ.ค. 2569)
+
+When more people turn up than were approved, the host (or ADMIN) presses "เพิ่มผู้เข้าพื้นที่ (มาเพิ่มหน้างาน)" in the visitor list on the request page
+(`components/add-visitor.tsx`; `POST /requests/:id/visitors` → `RequestsService.addVisitor`): title + name, birth date (required), position, car.
+Only APPROVED / IN_PROGRESS requests up to `visitDateTo`, and **only when the request has a training set that is on** (user: else "เพิ่มไม่ได้" — file a new request).
+No new approval: the row gets the next seq, a training code, its own QR token and `RequestVisitor.addedLateAt/addedLateById` (migration `20261214120000_visitor_added_late`);
+`visitorCount` +1; every HR user gets a notification (type `VISITOR_ADDED`: name, age, position, car — no ID number); audited (entity `request`, action `ADD_VISITOR`).
+**ป้อม 1 refuses the person until they hold a valid pass for the request's set** (`GateService.assertLateTrained`, single + group entry; an earlier unexpired pass
+matched by name + birth date or ID counts; a set switched off = no check). They train through the request's existing link with their own code.
+A red "NEW · เพิ่มหน้างาน" tag (`components/new-tag.tsx`) shows on the request page, the gate dialog (+ "ต้องผ่านแบบทดสอบก่อนบันทึกเข้าป้อม 1") and the guard/general gate lists.
+Tested 19/19 by API + in the browser.
+
 ## ID card copy + age on the form (user's request 8 ธ.ค. 2569)
 
 **12 ธ.ค. 2569 (user): the copy upload box was removed from the form — the employee types name / ID number / age by hand; a copy is no longer required to submit.** Age stays required. The upload/OCR code (`IdCardCopyField`, `applyRead`, API endpoints) is kept unused so it can come back; copies on older requests still show on the request detail / gate. The text below describes the old behaviour.
@@ -356,6 +410,14 @@ Plan and the customer's 5 Google Forms: see memory `safety-training-plan.md`. On
   links sent earlier die; employees must reopen the dialog and resend.** This PC must stay on. Staff keep using :3000 as before. `allowedDevOrigins`
   includes `*.trycloudflare.com`. Behind the tunnel the client IP for the wrong-ID lock is the right-most non-loopback `X-Forwarded-For` hop (`ip()`).
   When IT goes live: set `PUBLIC_URL` and stop using the tunnel (the script is not needed in production).
+- **Visitor type → training set + pass validity (user, 14 ธ.ค. 2569):** `VisitorType.trainingSetId` (migration `20261214090000_visitor_type_training_set`):
+  the 4 groups (รัฐ / สื่อ / เยี่ยมชม / ผู้ตรวจประเมิน) → VISITOR, ผู้รับเหมา → contractor set; picking a type on the form selects its set and **shows only that set** (user, 14 ธ.ค. 2569; `autoTrainingSetId` in RequestForm.tsx — the full list
+  appears only for "อื่นๆ (ระบุเอง)" or a type with no set; drafts saved with another set switch to the type's set when opened).
+  "อื่นๆ" shows the sets no type points to (ส่งของ / น้ำตาล-โมลาส-ไม้สับ / น้ำมัน-สารเคมี) + "อื่นๆ (ระบุเอง)"; the chosen name goes into `visitorTypeOther`
+  (printed on the FM form). Validity: `TrainingSet.validUntilVisitEnd` (VISITOR) = pass ends on the request's `visitDateTo` (`TrainingService.passExpiry`;
+  re-set on submit in `assertTrained` so date edits are followed; manual/unsaved fallback = `validDays` 1); contractor 365 days; the other three 30 days.
+  The mapping + validity are applied by `npm run handover-data` (`applyTypesAndValidity`, runs every time, also creates the ผู้รับเหมา type) — not by the migration.
+  จป. can change validity per set on /training ("ผลผ่านใช้ได้ถึงวันสุดท้ายที่ขอเข้า"). Tested 6/6 by API + the form in the browser.
 - API `api/src/training/training.ts` (controller `training`); UI `web/components/training.tsx`, จป. page `web/app/(main)/training/page.tsx` (menu for SAFETY).
 - Tables: `training_quizzes/questions` (quizzes are shared between sets), `training_sets` (`isActive`, `validDays` 365), `training_views` (rules read /
   clip ended, valid 12 h, required before an attempt), `training_attempts` (`expiresAt`; a pass also writes a `PersonRecord` TRAINING → shows in ค้นหาบุคคล).

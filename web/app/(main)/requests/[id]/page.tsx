@@ -23,7 +23,8 @@ import { useRouter } from 'next/navigation';
 import { use, useState, type ReactNode } from 'react';
 import { Alert, Button, Card, cx, LinkButton, Modal, RiskBadge, Spinner, StatusBadge, Table } from '@/components/ui';
 import { TrainingPanel } from '@/components/training';
-import { ZoneCardInfo } from '@/components/zone-card';
+import { AddVisitorButton, NewTag } from '@/components/add-visitor';
+import { ZoneCardChip, ZoneCardInfo } from '@/components/zone-card';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtBirth, nameKey } from '@/lib/person-key';
@@ -66,6 +67,9 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
     (isOwner || hasRole('HR')) &&
     ['DRAFT', 'RETURNED', 'PENDING_SAFETY', 'PENDING_APPROVAL', 'PENDING_HR', 'APPROVED'].includes(r.status);
   const hasPasses = ['APPROVED', 'IN_PROGRESS'].includes(r.status) && (isOwner || hasRole('HR'));
+  // มาเพิ่มหน้างาน (user, 14 ธ.ค. 2569): host/admin, approved and not yet over, only when the request has a training set that is on.
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
+  const canAddLate = (isOwner || hasRole('ADMIN')) && ['APPROVED', 'IN_PROGRESS'].includes(r.status) && today <= r.visitDateTo.slice(0, 10);
   const assessment = r.assessments[0];
   const criteria = master.data?.riskCriteria;
   const after = () => {
@@ -130,6 +134,12 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
       )}
       {r.status === 'REJECTED' && <Alert>ไม่อนุมัติ: {r.actions.filter((a) => a.action === 'REJECT').at(-1)?.comment}</Alert>}
       {r.status === 'CANCELLED' && <Alert kind="info">ยกเลิกแล้ว: {r.cancelReason}</Alert>}
+      {!!r.factoryRepeat && (r.factoryRepeat.plates.length > 0 || r.factoryRepeat.org > 0) && hasRole('CLERK', 'SECURITY', 'HR', 'APPROVER', 'SAFETY') && (
+        <Alert kind="warning">
+          <b>เคยอยู่โซนโรงงานเกิน 60 นาที:</b>{' '}
+          {[...r.factoryRepeat.plates.map((p) => `รถ ${p.plate} ${p.count} ครั้ง`), ...(r.factoryRepeat.org ? [`บริษัท ${r.applicantOrg} ${r.factoryRepeat.org} ครั้ง`] : [])].join(' · ')}
+        </Alert>
+      )}
       {!!r.gateIssues?.length && <GateIssues issues={r.gateIssues} />}
       {!!r.overtime?.length && <Overtime rows={r.overtime} timeTo={r.timeTo} />}
 
@@ -144,7 +154,15 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
               <Info label="ที่อยู่">{r.applicantAddress || '-'}</Info>
               <Info label="เบอร์ติดต่อ">{r.applicantPhone || '-'}</Info>
             </dl>
-                        <h3 className="mb-2 mt-5 font-semibold text-navy-800">รายชื่อผู้เข้าพื้นที่ ({r.visitors.length} คน)</h3>
+            <div className="mb-2 mt-5 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold text-navy-800">
+                รายชื่อผู้เข้าพื้นที่ ({r.visitors.length} คน)
+                {r.visitors.some((v) => v.addedLateAt) && <span className="ml-2 text-xs font-medium text-rose-600">· เพิ่มหน้างาน {r.visitors.filter((v) => v.addedLateAt).length} คน</span>}
+              </h3>
+              {canAddLate && (r.trainingSet?.isActive
+                ? <AddVisitorButton requestId={r.id} vehicles={r.vehicles ?? []} onAdded={() => void reload()} />
+                : <span className="text-xs text-slate-500">มาเพิ่มหน้างานไม่ได้ — คำขอนี้ไม่มีชุดอบรมความปลอดภัย (ยื่นคำขอใหม่)</span>)}
+            </div>
             {/* Since 12 ธ.ค. 2569: birth date on the form, ID number recorded by the guard at ป้อม 1, a training code per person (host only). */}
             <Table head={['ลำดับ', 'ชื่อ - สกุล', 'วันเกิด / อายุ', ...(showId ? ['เลขบัตร (ป้อม 1)'] : []), ...(hasCopies ? ['สำเนาบัตร'] : []), ...(hasCodes ? ['รหัสอบรม'] : []), 'ตำแหน่ง', 'ทะเบียนรถ', 'สถานะที่ป้อม']}>
               {r.visitors.map((v) => (
@@ -153,8 +171,9 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
                   <td className="px-3 py-2">
                     {v.fullName}
                     {nameKey(v.fullName) === nameKey(r.applicantName) && <span className="ml-2 whitespace-nowrap rounded-full bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-700 ring-1 ring-inset ring-violet-200">หัวหน้าคณะ</span>}
+                    <NewTag at={v.addedLateAt} />
                     {v.priorVisitChecked && <span className="ml-2 whitespace-nowrap rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 ring-1 ring-inset ring-blue-200">จป. ยืนยัน: เคยมาแล้ว</span>}
-                    {r.factoryAccess && v.handbookAt && <span className="ml-2 whitespace-nowrap rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium text-green-800 ring-1 ring-inset ring-green-200">รับคู่มือแล้ว {fmtDateTime(v.handbookAt)}</span>}
+                    {(v.factoryAccess ?? r.factoryAccess) && v.handbookAt && <span className="ml-2 whitespace-nowrap rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium text-green-800 ring-1 ring-inset ring-green-200">รับคู่มือแล้ว {fmtDateTime(v.handbookAt)}</span>}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2">{v.birthDate ? <>{fmtBirth(v.birthDate)}<div className="text-xs text-slate-500">{v.age != null && `${v.age} ปี`}</div></> : v.age != null ? `${v.age} ปี` : '-'}</td>
                   {showId && <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px]">{fmtIdCard(v.idCardNo) || <span className="font-sans text-xs text-slate-400">รปภ. บันทึกตอนเข้า</span>}</td>}
@@ -167,7 +186,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
                   </td>}
                   {hasCodes && <td className="whitespace-nowrap px-3 py-2 font-mono text-base font-bold tracking-[0.15em] text-brand-800">{v.trainingCode ?? '-'}</td>}
                   <td className="px-3 py-2">{v.position || '-'}</td>
-                  <td className="px-3 py-2">{v.vehiclePlate || '-'}</td>
+                  <td className="px-3 py-2">{v.vehiclePlate || '-'}<div className="mt-0.5"><ZoneCardChip factoryAccess={v.factoryAccess ?? r.factoryAccess} /></div></td>
                   <td className={cx('px-3 py-2', GATE_STYLE[v.gateStatus])}>{GATE_LABEL[v.gateStatus]}</td>
                 </tr>
               ))}
@@ -202,7 +221,19 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
                   {r.areaOther && <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs ring-1 ring-amber-200">อื่นๆ: {r.areaOther}</span>}
                 </div>
               </Info>
-              <Info label="โซนที่เข้า / สีบัตร" wide><ZoneCardInfo factoryAccess={r.factoryAccess} /></Info>
+              <Info label="โซนที่เข้า / สีบัตร" wide>
+                {r.vehicles?.length ? (
+                  // zone + pass per car since 14 ธ.ค. 2569
+                  <div className="flex flex-wrap gap-2">
+                    {r.vehicles.map((c) => (
+                      <span key={c.id} className="inline-flex items-center gap-1.5 rounded-xl bg-slate-50 px-2.5 py-1 ring-1 ring-slate-200">
+                        <b>{c.plate}</b> <ZoneCardChip factoryAccess={c.factoryAccess} />
+                      </span>
+                    ))}
+                    {r.visitors.some((v) => !v.vehicleId) && <span className="self-center text-xs text-slate-500">คนที่ไม่ได้นำรถมา: ดูโซนในรายชื่อ</span>}
+                  </div>
+                ) : <ZoneCardInfo factoryAccess={r.factoryAccess} />}
+              </Info>
               <Info label="การขออนุญาตถ่ายภาพ">
                 {r.photoRequested ? <span className="flex items-center gap-1 text-amber-700"><Camera className="h-4 w-4" /> ต้องการ — {r.photoReason}</span> : 'ไม่ต้องการ'}
               </Info>

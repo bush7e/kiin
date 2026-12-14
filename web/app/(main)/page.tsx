@@ -20,8 +20,7 @@ import {
   UserSearch,
   Users,
   XCircle,
-  type LucideIcon,
-} from 'lucide-react';
+  type LucideIcon, Truck } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -79,6 +78,7 @@ export default function HomePage() {
     { href: '/tasks/hr', label: 'อนุมัติ (HR)', icon: ClipboardCheck, color: 'bg-indigo-50 text-indigo-700', show: hasRole('HR') },
     { href: '/tasks/approve', label: 'อนุมัติ (หัวหน้าฝ่าย)', icon: BadgeCheck, color: 'bg-amber-50 text-amber-700', show: hasRole('APPROVER') },
     { href: '/gate', label: 'ตรวจเข้า-ออก', icon: ScanLine, color: 'bg-violet-50 text-violet-700', show: hasRole('SECURITY', 'HR') },
+    { href: '/vehicles', label: 'รถเข้าพื้นที่วันนี้', icon: Truck, color: 'bg-teal-50 text-teal-700', show: hasRole('CLERK') },
     { href: '/requests', label: 'ติดตามสถานะ', icon: Search, color: 'bg-purple-50 text-purple-700', show: hasRole('REQUESTER', 'SAFETY', 'APPROVER', 'HR') },
     { href: '/reports', label: 'รายงาน', icon: BarChart3, color: 'bg-pink-50 text-pink-700', show: hasRole('HR', 'APPROVER') },
     { href: '/documents', label: 'แบบฟอร์มเอกสาร', icon: BookOpen, color: 'bg-sky-50 text-sky-700', show: true },

@@ -160,7 +160,7 @@ function fill(page: PDFPage, r: FormData, pageNo: number, pages: number, f: Font
   const typeBaselines = [271.8, 252.9, 233.9, 214.9, 195];
   const ti = visitorTypeIndex(r);
   tick(98.3, typeBaselines[ti]);
-  if (ti === 4) put(r.visitorTypeOther, 157, 196.5, 350);
+  if (ti === 4) put(r.visitorTypeOther || (r.visitorType.requiresOtherText ? null : r.visitorType.name), 157, 196.5, 350);
 
   // ----- ส่วนที่ 4 (signatures from the recorded workflow) -----
   const last = (step: string, actions: string[]) => [...r.actions].reverse().find((a) => a.step === step && actions.includes(a.action));

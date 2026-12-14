@@ -9,7 +9,7 @@ import { Check, ChevronLeft, ChevronRight, CircleAlert, KeyRound, PlayCircle, Ro
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Brand } from '@/components/Brand';
-import { type AttemptResult, QuizCard, ResultCard, RulesCard, type TakeData, TrainingVideo, type View } from '@/components/training';
+import { type AttemptResult, QuizCard, ResultCard, RulesCard, type TakeData, TrainingVideo, validityLabel, type View } from '@/components/training';
 import { Alert, Button, cx, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { fmtDate } from '@/lib/format';
@@ -211,7 +211,7 @@ export default function LinkTrainingPage() {
               {t.rules.length > 0 && <li>• อ่านกฎระเบียบ {t.rules.length} ข้อ</li>}
               {t.videoUrl && <li>• ดูคลิปความปลอดภัยให้จบ</li>}
               <li>• ทำแบบทดสอบ {t.questions.length} ข้อ ตอบถูก {t.passScore} ข้อขึ้นไปจึงผ่าน (ไม่ผ่านทำใหม่ได้)</li>
-              <li>• ผ่านแล้วใช้ได้ {t.validDays % 365 === 0 ? `${t.validDays / 365} ปี` : `${t.validDays} วัน`} — มาครั้งหน้าไม่ต้องสอบซ้ำ</li>
+              <li>• ผ่านแล้วใช้ได้ {validityLabel(t)}{t.validUntilVisitEnd ? '' : ' — มาครั้งหน้าไม่ต้องสอบซ้ำ'}</li>
             </ul>
           </div>
         ) : step === 'done' && me ? (

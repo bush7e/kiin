@@ -76,6 +76,16 @@ class RuleDto {
   @IsOptional() @IsInt() priority?: number;
 }
 
+class UnitDto {
+  @IsString() @MinLength(2) @MaxLength(120) name: string;
+}
+
+/** Add a head to an approval unit: an existing user, or an employee found in CyberHRM (by code). */
+class UnitHeadDto {
+  @IsOptional() @IsInt() userId?: number;
+  @IsOptional() @IsString() @MaxLength(40) employeeCode?: string;
+}
+
 /** Which master tables the generic CRUD may touch, and the fields each accepts. */
 const MASTER = {
   departments: { model: 'department', fields: ['code', 'name', 'isActive'] },
@@ -279,7 +289,6 @@ export class AdminController {
 
   /** ค้นหาพนักงานจาก CyberHRM เพื่อเพิ่มเป็นผู้ใช้และกำหนดสิทธิ์ ก่อนที่เขาจะ login ครั้งแรก */
   @Get('hrm/employees')
-  @Roles('ADMIN')
   async searchEmployees(@Query('q') q = '') {
     if (q.trim().length < 2) throw new BadRequestException('พิมพ์รหัสพนักงานหรือชื่ออย่างน้อย 2 ตัวอักษร');
     const employees = await this.hrm.search(q);
@@ -361,6 +370,82 @@ export class AdminController {
     const { passwordHash: _hash, ...beforeSafe } = before;
     await this.audit(user, 'user', id, 'UPDATE', beforeSafe, row);
     return row;
+  }
+
+  // ----- approval units (ฝ่าย / ส่วน in the form) — ADMIN + HR (user, 14 ธ.ค. 2569) -----
+
+  /** New unit: next APV-NN code, so it shows in the form's list and the "หัวหน้าฝ่าย" tab. */
+  @Post('units')
+  async createUnit(@CurrentUser() user: AuthUser, @Body() dto: UnitDto) {
+    const name = dto.name.trim().replace(/\s+/g, ' ');
+    const units = await this.prisma.department.findMany({ where: { code: { startsWith: APPROVAL_UNIT_PREFIX } }, select: { id: true, code: true, name: true, isActive: true } });
+    const same = units.find((u) => u.name.replace(/\s+/g, '') === name.replace(/\s+/g, ''));
+    if (same?.isActive) throw new BadRequestException(`มี "${same.name}" อยู่แล้ว`);
+    // A unit closed earlier under the same name is opened again (keeps its heads and old requests).
+    if (same) {
+      const row = await this.prisma.department.update({ where: { id: same.id }, data: { isActive: true, name } });
+      await this.audit(user, 'department', row.id, 'REOPEN', same, row);
+      return row;
+    }
+    const next = Math.max(0, ...units.map((u) => Number(u.code.slice(APPROVAL_UNIT_PREFIX.length)) || 0)) + 1;
+    const row = await this.prisma.department.create({ data: { code: `${APPROVAL_UNIT_PREFIX}${String(next).padStart(2, '0')}`, name } });
+    await this.audit(user, 'department', row.id, 'CREATE', null, row);
+    return row;
+  }
+
+  @Put('units/:id')
+  async renameUnit(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: UnitDto) {
+    const before = await this.unit(id);
+    const row = await this.prisma.department.update({ where: { id }, data: { name: dto.name.trim().replace(/\s+/g, ' ') } });
+    await this.audit(user, 'department', id, 'UPDATE', before, row);
+    return row;
+  }
+
+  /** Close a unit: hidden from the form and the tab; requests that used it keep it. */
+  @Delete('units/:id')
+  @HttpCode(204)
+  async closeUnit(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    const before = await this.unit(id);
+    if ((await this.prisma.department.count({ where: { isActive: true, code: { startsWith: APPROVAL_UNIT_PREFIX } } })) <= 1) {
+      throw new BadRequestException('ต้องเหลืออย่างน้อย 1 ฝ่าย');
+    }
+    await this.prisma.department.update({ where: { id }, data: { isActive: false } });
+    await this.audit(user, 'department', id, 'CLOSE', before, { ...before, isActive: false });
+  }
+
+  /**
+   * Make someone a head of the unit. They get the APPROVER role if they lack it (and REQUESTER when new);
+   * an employee picked from CyberHRM is added as a user first. Other roles are left alone.
+   */
+  @Post('units/:id/heads')
+  async addUnitHead(@CurrentUser() actor: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: UnitHeadDto) {
+    const unit = await this.unit(id);
+    if (!dto.userId && !dto.employeeCode?.trim()) throw new BadRequestException('กรุณาเลือกพนักงาน');
+    const result = await this.prisma.$transaction(async (tx) => {
+      let userId = dto.userId ?? 0;
+      if (!userId) {
+        const emp = await this.hrm.findActive(dto.employeeCode!.trim());
+        if (!emp) throw new BadRequestException('ไม่พบพนักงานรหัสนี้ใน HR หรือพนักงานพ้นสภาพแล้ว');
+        userId = (await syncEmployee(tx, emp, ['REQUESTER', 'APPROVER'])).id;
+      }
+      const u = await tx.user.findUnique({ where: { id: userId }, include: { roles: true } });
+      if (!u) throw new BadRequestException('ไม่พบผู้ใช้นี้');
+      if (!u.isActive) throw new BadRequestException(`บัญชีของ ${u.fullName} ถูกปิดใช้งานอยู่`);
+      const grantedRole = !u.roles.some((r) => r.role === 'APPROVER');
+      if (grantedRole) await tx.userRole.create({ data: { userId, role: 'APPROVER' } });
+      const exists = await tx.approvalRule.findFirst({ where: { departmentId: id, riskLevel: null, approverUserId: userId } });
+      if (exists) throw new BadRequestException(`${u.fullName} เป็นหัวหน้าของ${unit.name}อยู่แล้ว`);
+      const rule = await tx.approvalRule.create({ data: { departmentId: id, riskLevel: null, approverUserId: userId } });
+      return { rule, user: { id: u.id, fullName: u.fullName }, grantedRole };
+    });
+    await this.audit(actor, 'approvalRule', result.rule.id, 'CREATE', null, { ...result.rule, unit: unit.name, grantedApproverRole: result.grantedRole });
+    return result;
+  }
+
+  private async unit(id: number) {
+    const d = await this.prisma.department.findUnique({ where: { id } });
+    if (!d || !d.code.startsWith(APPROVAL_UNIT_PREFIX)) throw new BadRequestException('ไม่พบฝ่ายนี้ในรายการสายอนุมัติ');
+    return d;
   }
 
   // ----- approval routing -----

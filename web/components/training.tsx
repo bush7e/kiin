@@ -47,6 +47,7 @@ export interface TrainingSetOption {
   questionCount: number;
   passScore: number;
   validDays: number;
+  validUntilVisitEnd?: boolean;
 }
 
 /** URL of a quiz picture (question or choice) stored by the API. */
@@ -59,6 +60,7 @@ export interface TakeData {
   rules: string[];
   videoUrl: string | null;
   validDays: number;
+  validUntilVisitEnd?: boolean;
   passScore: number;
   questions: { id: number; seq: number; text: string; choices: string[]; image?: string | null; choiceImages?: string[] }[];
 }
@@ -101,7 +103,9 @@ export interface Trainee {
 /** White button on the dark gradient banners. */
 const WHITE_BTN = 'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-white px-4 py-2.5 text-sm font-semibold shadow-sm transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60 sm:py-2';
 
-const validDaysLabel = (d: number) => (d % 365 === 0 ? `${d / 365} ปี` : `${d} วัน`);
+/** How long a pass lasts: VISITOR = until the last day of the visit, else 1 ปี / 1 เดือน / N วัน (user, 14 ธ.ค. 2569). */
+export const validityLabel = (s: { validDays: number; validUntilVisitEnd?: boolean }) =>
+  s.validUntilVisitEnd ? 'ถึงวันสุดท้ายที่ขอเข้า' : s.validDays % 365 === 0 ? `${s.validDays / 365} ปี` : s.validDays === 30 ? '1 เดือน' : `${s.validDays} วัน`;
 const fmtDuration = (s: number | null) => (s == null ? '' : s < 60 ? `${s} วินาที` : `${Math.floor(s / 60)} นาที ${s % 60} วินาที`);
 
 // ---------- video ----------
@@ -311,7 +315,7 @@ export function TrainingFormSection({ set, people, requestId, onAllPassed, onPre
             {set.hasRules && <span className="rounded-full bg-white/15 px-2 py-0.5">อ่านกฎระเบียบ</span>}
             {set.hasVideo && <span className="rounded-full bg-white/15 px-2 py-0.5">ดูคลิปให้จบ</span>}
             <span className="rounded-full bg-white/15 px-2 py-0.5">แบบทดสอบ {set.questionCount} ข้อ · ผ่าน {set.passScore} ข้อ</span>
-            <span className="rounded-full bg-white/15 px-2 py-0.5">ผลใช้ได้ {validDaysLabel(set.validDays)}</span>
+            <span className="rounded-full bg-white/15 px-2 py-0.5">ผลใช้ได้ {validityLabel(set)}</span>
           </div>
         </div>
         <div className="flex w-full flex-col gap-2 sm:w-auto">
@@ -338,7 +342,7 @@ export function TrainingFormSection({ set, people, requestId, onAllPassed, onPre
       </div>
 
       {!named.length ? (
-        <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-600">กรอกรายชื่อผู้เข้าพื้นที่ (ส่วนที่ 1) ก่อน แล้วจึงเริ่มอบรม</p>
+        <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-600">กรอกรายชื่อผู้เข้าพื้นที่ (ส่วนที่ 3) ก่อน แล้วจึงเริ่มอบรม</p>
       ) : (
         <ul className="grid gap-2 sm:grid-cols-2">
           {named.map((p, i) => (
@@ -1007,7 +1011,7 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
   if (!data.set) {
     return variant === 'assess' ? (
       <Alert kind="warning">
-        <b>คำขอนี้ไม่ได้เลือกชุดอบรมความปลอดภัย</b> — ถ้างานนี้ต้องอบรม ให้ “ส่งกลับแก้ไข” เพื่อให้ผู้ขอเลือกชุดอบรมในส่วนที่ 3
+        <b>คำขอนี้ไม่ได้เลือกชุดอบรมความปลอดภัย</b> — ถ้างานนี้ต้องอบรม ให้ “ส่งกลับแก้ไข” เพื่อให้ผู้ขอเลือกชุดอบรมในส่วนที่ 5
       </Alert>
     ) : null;
   }

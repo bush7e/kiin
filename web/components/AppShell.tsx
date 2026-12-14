@@ -21,8 +21,7 @@ import {
   ShieldCheck,
   ShieldAlert,
   UserSearch,
-  type LucideIcon,
-} from 'lucide-react';
+  type LucideIcon, Truck } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -48,11 +47,12 @@ interface MenuItem {
 const MENU: MenuItem[] = [
   { href: '/', label: 'หน้าหลัก', icon: Home },
   { href: '/requests/new', label: 'ขออนุญาตเข้าพื้นที่', icon: FilePlus2, roles: ['REQUESTER'] },
-  { href: '/requests', label: 'รายการคำขอ', icon: ListChecks, roles: ['REQUESTER', 'SAFETY', 'APPROVER', 'HR'], badge: 'returned' },
+  { href: '/requests', label: 'รายการคำขอ', icon: ListChecks, roles: ['REQUESTER', 'SAFETY', 'APPROVER', 'HR', 'CLERK'], badge: 'returned' },
   { href: '/tasks/assess', label: 'ประเมินความเสี่ยง', icon: ShieldCheck, roles: ['SAFETY'], badge: 'assess' },
   { href: '/tasks/hr', label: 'อนุมัติ (HR)', icon: ClipboardCheck, roles: ['HR'], badge: 'hr' },
   { href: '/tasks/approve', label: 'อนุมัติ (หัวหน้าฝ่าย)', icon: BadgeCheck, roles: ['APPROVER'], badge: 'approve' },
   { href: '/gate', label: 'ตรวจเข้า-ออก (รปภ.)', icon: ScanLine, roles: ['SECURITY', 'HR'] },
+  { href: '/vehicles', label: 'รถเข้าพื้นที่ (ธุรการ)', icon: Truck, roles: ['CLERK'] },
   { href: '/gate-issues', label: 'ปัญหาขาออก', icon: ShieldAlert, roles: ['HR'], badge: 'gateIssues' },
   { href: '/id-cards', label: 'ข้อมูลบัตรผู้เข้าพื้นที่', icon: IdCard, roles: ['HR'], badge: 'idCards' },
   { href: '/reports', label: 'รายงาน', icon: BarChart3, roles: ['HR', 'APPROVER'] },

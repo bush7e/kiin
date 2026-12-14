@@ -6,8 +6,8 @@ export function todayBkk(): string {
 }
 
 /** Current time in Thailand as HH:mm. */
-export function timeBkk(): string {
-  return new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date());
+export function timeBkk(d: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(d);
 }
 
 /** Current Buddhist-era year in Thailand, e.g. 2569. */

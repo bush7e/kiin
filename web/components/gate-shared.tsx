@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState } from 'react';
 import { Button, cx, Modal, RiskBadge, Spinner } from '@/components/ui';
 import { TrainingGateInfo } from '@/components/training';
-import { zoneCard } from '@/components/zone-card';
+import { zoneCard, ZoneCardChip } from '@/components/zone-card';
 import { api } from '@/lib/api';
 import { geoBody } from '@/lib/geo';
 import { ageOf, fmtBirth, nameKey } from '@/lib/person-key';
@@ -14,6 +14,7 @@ import { fmtVisitDate, RESULT_LABEL } from '@/lib/format';
 import { fmtIdCard, normalizeIdCard, validIdCard } from '@/lib/idcard';
 import { IdCardCopyLink } from './idcard-copy';
 import { PhotoLink } from './photo-viewer';
+import { NewTag } from './new-tag';
 import type { GateHold, RiskLevel, Visitor } from '@/lib/types';
 
 /** Pieces shared by the gate page layouts (guard console and the general view). */
@@ -46,6 +47,22 @@ export interface GateRequest {
   riskConditions: string | null;
   visitors: Visitor[];
   denyReason: string | null;
+  /** รถที่นำเข้ามา: โซนต่อคัน + จับเวลา 60 นาทีในโซนโรงงาน (user, 14 ธ.ค. 2569) */
+  vehicles?: GateVehicle[];
+  /** บริษัทนี้เคยอยู่โซนโรงงานเกิน 60 นาทีในคำขออื่น (ครั้ง) */
+  orgPastOverstays?: number;
+  factoryLimitMin?: number;
+}
+
+export interface GateVehicle {
+  id: number;
+  seq: number;
+  plate: string;
+  factoryAccess: boolean;
+  factoryInAt: string | null;
+  /** minutes in the factory zone now (null = not in) */
+  minutes: number | null;
+  pastOverstays: number;
 }
 
 export interface InsideRow {
@@ -53,6 +70,7 @@ export interface InsideRow {
   fullName: string;
   vehiclePlate: string | null;
   inFactory?: boolean;
+  addedLateAt?: string | null;
   enteredAt: string | null;
   hold?: GateHold | null;
   /** end of the allowed time for this stay, and minutes past it (0 = on time) */
@@ -78,20 +96,25 @@ export type GateKind = 'ENTRANCE' | 'FACTORY';
 export const GATE_KEY = 'svp_gate_kind';
 export const GATE_NAME: Record<GateKind, string> = { ENTRANCE: 'ป้อม 1 (โซนออฟฟิศ)', FACTORY: 'ป้อม 2 (โซนโรงงาน)' };
 
-export function GateDetail({ r, highlight, canRecord, gate, method, group = false, onDone }: {
+export function GateDetail({ r, highlight, canRecord, gate, method, group = false, vehicleId = null, onDone }: {
   r: GateRequest;
   highlight?: number;
   /** opened by scanning the group QR: pick who came and record them together */
   group?: boolean;
+  /** opened by scanning a car's pass: that car's riders are ticked */
+  vehicleId?: number | null;
   canRecord: boolean;
   gate: GateKind | null;
   method: 'QR' | 'MANUAL';
   onDone: (message?: string) => void;
 }) {
   const allowed = !r.denyReason;
-  const canIn = (v: Visitor) => (gate === 'FACTORY' ? v.gateStatus === 'INSIDE' && !v.inFactory && r.factoryAccess : v.gateStatus !== 'INSIDE');
+  // zone per person (by the car they ride in) since 14 ธ.ค. 2569
+  const zoneOf = (v: Visitor) => v.factoryAccess ?? r.factoryAccess;
+  const canIn = (v: Visitor) => (gate === 'FACTORY' ? v.gateStatus === 'INSIDE' && !v.inFactory && zoneOf(v) : v.gateStatus !== 'INSIDE');
+  const car = vehicleId ? r.vehicles?.find((c) => c.id === vehicleId) ?? null : null;
   const canOut = (v: Visitor) => (gate === 'FACTORY' ? !!v.inFactory : v.gateStatus === 'INSIDE');
-  const [sel, setSel] = useState<number[]>(() => r.visitors.filter((v) => (gate === 'FACTORY' ? v.gateStatus === 'INSIDE' && !v.inFactory : v.gateStatus !== 'INSIDE')).map((v) => v.id));
+  const [sel, setSel] = useState<number[]>(() => r.visitors.filter((v) => (!vehicleId || v.vehicleId === vehicleId) && (gate === 'FACTORY' ? v.gateStatus === 'INSIDE' && !v.inFactory : v.gateStatus !== 'INSIDE')).map((v) => v.id));
   const [groupBusy, setGroupBusy] = useState<'in' | 'out' | null>(null);
   const [groupErrors, setGroupErrors] = useState<{ name: string; reason: string }[]>([]);
   const [groupCheck, setGroupCheck] = useState(false);
@@ -118,7 +141,9 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
     }
   }
 
-  const factoryBlocked = allowed && gate === 'FACTORY' && !r.factoryAccess;
+  const one = highlight ? r.visitors.find((v) => v.id === highlight) : undefined;
+  const scopeZone = car ? car.factoryAccess : one ? zoneOf(one) : r.factoryAccess;
+  const factoryBlocked = allowed && gate === 'FACTORY' && !scopeZone;
   const verdict = !allowed ? 'deny' : factoryBlocked ? 'deny' : r.timeWarning ? 'warn' : 'ok';
   const people = highlight ? [...r.visitors].sort((a, b) => Number(b.id === highlight) - Number(a.id === highlight)) : r.visitors;
   const statusOf = (v: Visitor) =>
@@ -131,7 +156,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
   const insideCount = r.visitors.filter((v) => v.gateStatus === 'INSIDE').length;
   const leftCount = r.visitors.filter((v) => v.gateStatus === 'LEFT').length;
   const hero = verdict === 'ok' ? 'bg-gradient-to-br from-green-500 to-green-700 shadow-green-700/20' : verdict === 'warn' ? 'bg-gradient-to-br from-amber-400 to-amber-600 shadow-amber-600/20' : 'bg-gradient-to-br from-red-500 to-red-700 shadow-red-700/20';
-  const zc = zoneCard(r.factoryAccess);
+  const zc = zoneCard(scopeZone);
 
   return (
     <div className="space-y-4">
@@ -231,6 +256,8 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
       )}
 
       {/* 4. people — one row each, record button on the right */}
+      <CarsBox r={r} current={vehicleId} />
+
       <div>
         <div className="mb-2 flex flex-wrap items-end gap-x-3 gap-y-1">
           <h3 className="flex items-center gap-2 text-lg font-bold text-navy-800"><Users className="h-5 w-5 text-brand-600" /> ผู้เข้าพื้นที่ {r.visitors.length} คน</h3>
@@ -259,7 +286,8 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
                   <span className={cx('flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-base font-bold', st.avatar)}>{idx + 1}</span>
                   <div className="min-w-[9rem] flex-1">
                     {mine && <div className="text-[11px] font-bold text-brand-700">▶ ผู้ถือบัตรที่สแกน — ดูให้ตรงตัว</div>}
-                    <div className="text-[1.05rem] font-bold leading-tight text-navy-800">{v.fullName}{nameKey(v.fullName) === nameKey(r.applicantName) && <span className="ml-2 whitespace-nowrap rounded-full bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-700 ring-1 ring-inset ring-violet-200">หัวหน้าคณะ</span>}</div>
+                    <div className="text-[1.05rem] font-bold leading-tight text-navy-800">{v.fullName}{nameKey(v.fullName) === nameKey(r.applicantName) && <span className="ml-2 whitespace-nowrap rounded-full bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-700 ring-1 ring-inset ring-violet-200">หัวหน้าคณะ</span>}<NewTag at={v.addedLateAt} /></div>
+                    {v.addedLateAt && <div className="text-xs font-semibold text-rose-600">พนักงานเพิ่มหน้างาน — ต้องผ่านแบบทดสอบก่อนบันทึกเข้าป้อม 1</div>}
                     <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
                       {v.position && <span>{v.position}</span>}
                       {v.birthDate ? <span>เกิด {fmtBirth(v.birthDate)}{v.age != null && ` (อายุ ${v.age} ปี)`} — ตรวจกับบัตร</span> : v.age != null && <span>อายุ {v.age} ปี</span>}
@@ -276,14 +304,15 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
                     )}
                   </div>
                   <span className={cx('inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold', st.c)}><span className={cx('h-2 w-2 rounded-full', st.dot)} />{st.t}</span>
-                  {r.factoryAccess && <HandbookChip at={v.handbookAt} />}
+                  <ZoneCardChip factoryAccess={zoneOf(v)} />
+                  {zoneOf(v) && <HandbookChip at={v.handbookAt} />}
                   {!group && (
                     <div className="ml-auto flex shrink-0 justify-end">
                       {canRecord && gate === 'ENTRANCE' && allowed && v.gateStatus !== 'INSIDE' && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} onDone={onDone} />}
                       {canRecord && gate === 'ENTRANCE' && v.gateStatus === 'INSIDE' && <GateButton visitorId={v.id} direction="out" gate={gate} method={mine ? method : 'MANUAL'} who={v.fullName} plate={v.vehiclePlate} hold={v.hold} onDone={onDone} />}
-                      {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus === 'INSIDE' && !v.inFactory && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} handbookAt={v.handbookAt ?? null} onDone={onDone} />}
+                      {canRecord && gate === 'FACTORY' && allowed && zoneOf(v) && v.gateStatus === 'INSIDE' && !v.inFactory && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} handbookAt={v.handbookAt ?? null} onDone={onDone} />}
                       {canRecord && gate === 'FACTORY' && v.inFactory && <GateButton visitorId={v.id} direction="out" gate={gate} method={mine ? method : 'MANUAL'} who={v.fullName} plate={v.vehiclePlate} hold={v.hold} onDone={onDone} />}
-                      {canRecord && gate === 'FACTORY' && allowed && r.factoryAccess && v.gateStatus !== 'INSIDE' && <span className="text-xs font-medium text-amber-700">ต้องผ่านป้อม 1 ก่อน</span>}
+                      {canRecord && gate === 'FACTORY' && allowed && zoneOf(v) && v.gateStatus !== 'INSIDE' && <span className="text-xs font-medium text-amber-700">ต้องผ่านป้อม 1 ก่อน</span>}
                       {canRecord && !gate && <span className="text-xs font-medium text-amber-700">เลือกป้อมก่อน</span>}
                     </div>
                   )}
@@ -878,4 +907,56 @@ export function fmtOver(min: number) {
 /** Red tag for lists: still inside after the allowed time. */
 export function OverdueTag({ min }: { min: number }) {
   return <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-orange-500 px-2 py-0.5 text-xs font-bold text-white"><Clock className="h-3.5 w-3.5" /> เกินเวลา {fmtOver(min)}</span>;
+}
+
+/** ป้อม 2 time left for a car (60 minutes from its first rider's entry). */
+export function CarClock({ minutes, limit = 60, className }: { minutes: number | null; limit?: number; className?: string }) {
+  if (minutes == null) return null;
+  const left = limit - minutes;
+  return left > 0 ? (
+    <span className={cx('inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold', left <= 10 ? 'bg-orange-100 text-orange-800 ring-1 ring-orange-300' : 'bg-violet-100 text-violet-800 ring-1 ring-violet-200', className)}>
+      <Clock className="h-3.5 w-3.5" /> ในโซนโรงงาน · เหลือ {left} นาที
+    </span>
+  ) : (
+    <span className={cx('inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-red-600 px-2.5 py-0.5 text-xs font-bold text-white', className)}>
+      <Clock className="h-3.5 w-3.5" /> เกิน {limit} นาที ({-left} นาที) — ต้องออกจากโซนโรงงาน
+    </span>
+  );
+}
+
+/** Cars of this request at the gate: zone colour per car, the ป้อม 2 clock, and repeat-offence warnings (plate / company). */
+function CarsBox({ r, current }: { r: GateRequest; current: number | null }) {
+  const cars = r.vehicles ?? [];
+  if (!cars.length && !r.orgPastOverstays) return null;
+  return (
+    <div className="space-y-2">
+      {!!r.orgPastOverstays && (
+        <div className="flex items-center gap-1.5 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-800 ring-1 ring-red-200">
+          <AlertTriangle className="h-4 w-4 shrink-0" /> บริษัทนี้เคยอยู่โซนโรงงานเกิน {r.factoryLimitMin ?? 60} นาที {r.orgPastOverstays} ครั้ง — ย้ำให้ออกตามเวลา
+        </div>
+      )}
+      {!!cars.length && (
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {cars.map((c) => {
+            const riders = r.visitors.filter((v) => v.vehicleId === c.id);
+            return (
+              <li key={c.id} className={cx('rounded-2xl bg-white px-3.5 py-2.5 ring-1', current === c.id ? 'ring-2 ring-brand-500' : 'ring-slate-200')}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Car className="h-5 w-5 text-slate-500" />
+                  <b className="text-lg text-navy-800">{c.plate}</b>
+                  <ZoneCardChip factoryAccess={c.factoryAccess} />
+                  {current === c.id && <span className="text-[11px] font-bold text-brand-700">▶ บัตรที่สแกน</span>}
+                </div>
+                <div className="mt-1 text-xs text-slate-500">คนในรถ {riders.length} คน{riders.length ? `: ${riders.map((v) => v.fullName).join(', ')}` : ''}</div>
+                <CarClock minutes={c.minutes} limit={r.factoryLimitMin} className="mt-1.5" />
+                {!!c.pastOverstays && (
+                  <div className="mt-1.5 flex items-center gap-1 text-xs font-semibold text-red-700"><AlertTriangle className="h-3.5 w-3.5" /> รถคันนี้เคยอยู่โซนโรงงานเกินเวลา {c.pastOverstays} ครั้ง</div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
 }
