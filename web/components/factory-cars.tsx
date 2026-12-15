@@ -1,12 +1,13 @@
 'use client';
 
 import { AlertTriangle, Car, Timer } from 'lucide-react';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { CarClock, CarContacts } from './gate-shared';
 import { cx } from './ui';
-import { useApi } from '@/lib/api';
+import { api } from '@/lib/api';
 import { useNow } from '@/lib/clock';
 import { fmtTime } from '@/lib/format';
+import { geoBody } from '@/lib/geo';
 
 export interface FactoryCar {
   id: number;
@@ -23,10 +24,17 @@ export interface FactoryCar {
 
 /**
  * รถที่อยู่ในโซนโรงงานตอนนี้ (user, 14 ธ.ค. 2569): each car has 60 minutes from its first rider's ป้อม 2 entry.
- * Shown on the guard console and the ธุรการ page; the countdown ticks every second; the list refreshes every 30 s (and when `refreshKey` changes).
+ * Only for a guard at ป้อม 2 and ธุรการ (user, 15 ธ.ค. 2569) — the server checks the gate from the phone's position; the countdown ticks every second; the list refreshes every 30 s (and when `refreshKey` changes).
  */
 export function FactoryCarsPanel({ refreshKey, onOpen, hideWhenEmpty = true }: { refreshKey?: unknown; onOpen?: (requestId: number) => void; hideWhenEmpty?: boolean }) {
-  const { data, reload } = useApi<FactoryCar[]>('/gate/factory-cars');
+  const [data, setData] = useState<FactoryCar[] | null>(null);
+  const reload = useCallback(async () => {
+    const q = new URLSearchParams({ gate: 'FACTORY', ...Object.fromEntries(Object.entries(geoBody()).map(([k, v]) => [k, String(v)])) });
+    await api<FactoryCar[]>(`/gate/factory-cars?${q}`).then(setData, () => undefined);
+  }, []);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
   const now = useNow(!!data?.length);
   useEffect(() => {
     const t = setInterval(() => void reload(), 30_000);

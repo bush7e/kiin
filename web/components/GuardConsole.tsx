@@ -248,7 +248,8 @@ export function GuardConsole() {
       </div>
 
       {message && <Alert>{message}</Alert>}
-      <FactoryCarsPanel refreshKey={flash?.id ?? 0} onOpen={async (id) => setSelected({ request: await api<GateRequest>(`/gate/requests/${id}`) })} />
+      {/* the 60-minute clock is ป้อม 2's job: not shown at ป้อม 1 (user, 15 ธ.ค. 2569) */}
+      {factory && <FactoryCarsPanel refreshKey={flash?.id ?? 0} onOpen={async (id) => setSelected({ request: await api<GateRequest>(`/gate/requests/${id}`) })} />}
       {!here.checked && !gate && <Alert kind="warning">กรุณาเลือกป้อมที่ประจำอยู่ (มุมขวาบนของหัวหน้านี้) ก่อนบันทึกเข้า-ออก</Alert>}
 
       <div className="grid gap-4 sm:gap-5 xl:grid-cols-[1fr_340px]">

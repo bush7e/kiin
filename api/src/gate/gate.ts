@@ -170,7 +170,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
 
   private factoryTimer?: NodeJS.Timeout;
 
-  /** Cars past 60 minutes in the factory zone: one alert per stay to รปภ. + ธุรการ, and the overstay goes on record at once. */
+  /** Cars past 60 minutes in the factory zone: one alert per stay to the ป้อม 2 guards + ธุรการ, and the overstay goes on record at once. */
   async notifyFactoryOver() {
     try {
       const limit = new Date(Date.now() - FACTORY_LIMIT_MIN * 60_000);
@@ -191,7 +191,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
           title: `รถ ${car.plate} อยู่โซนโรงงานเกิน ${FACTORY_LIMIT_MIN} นาที${repeat ? ' (เคยเกินมาก่อน)' : ''}`,
           message: `${car.request.applicantOrg} · คำขอ ${car.request.requestNo} · เข้าป้อม 2 เวลา ${timeBkk(car.factoryInAt!)} น. (${minutes} นาทีแล้ว)${car.visitors.length ? ` · ในรถ: ${car.visitors.map((v) => v.fullName).join(', ')}` : ''} — ให้ออกจากโซนโรงงาน · โทร ${car.request.applicantName} ${car.request.applicantPhone || '(ไม่มีเบอร์)'} / ผู้พาเข้า ${car.request.requester.fullName} ${car.request.requester.phone || '(ไม่มีเบอร์)'}`,
         };
-        await this.notify.toRole('SECURITY', input);
+        await this.notify.toUsers(await this.factoryGateGuards(), input);
         await this.notify.toRole('CLERK', input);
       }
     } catch (e) {
@@ -199,8 +199,31 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Cars in the factory zone now, with their clock — for the guard console and ธุรการ. */
-  async factoryCars() {
+  /**
+   * Guards working ป้อม 2 (user, 15 ธ.ค. 2569: ป้อม 1 guards do not get the 60-minute alerts). With พื้นที่ป้อม on, guards swap gates freely:
+   * the gate of their latest record in the last 12 h decides, else the home gate. With it off the home gate comes first.
+   */
+  private async factoryGateGuards() {
+    const [fence, guards] = await Promise.all([
+      loadGeofence(this.prisma),
+      this.prisma.user.findMany({ where: { isActive: true, roles: { some: { role: 'SECURITY' } } }, select: { id: true, gate: true } }),
+    ]);
+    const logs = await this.prisma.gateLog.findMany({
+      where: { guardId: { in: guards.map((g) => g.id) }, gate: { not: null }, loggedAt: { gte: new Date(Date.now() - 12 * 3600_000) } },
+      orderBy: { loggedAt: 'desc' },
+      distinct: ['guardId'],
+      select: { guardId: true, gate: true },
+    });
+    const last = new Map(logs.map((l) => [l.guardId, l.gate]));
+    return guards.filter((g) => (fence.enabled ? last.get(g.id) ?? g.gate : g.gate ?? last.get(g.id)) === 'FACTORY').map((g) => g.id);
+  }
+
+  /** Cars in the factory zone now, with their clock — only for a guard at ป้อม 2 and ธุรการ (user, 15 ธ.ค. 2569); anyone else gets an empty list. */
+  async factoryCars(user: AuthUser, geo: GeoDto, picked: GateKind | null) {
+    if (!hasRole(user, 'CLERK')) {
+      const gate = await resolveGate(this.prisma, user, picked ?? undefined, geo).then((l) => l.gate, () => null);
+      if (gate !== 'FACTORY') return [];
+    }
     const cars = await this.prisma.requestVehicle.findMany({
       where: { factoryInAt: { not: null } },
       orderBy: { factoryInAt: 'asc' },
@@ -932,8 +955,8 @@ export class GateController {
   /** รถที่อยู่ในโซนโรงงานตอนนี้ + เวลาที่เหลือจาก 60 นาที */
   @Get('factory-cars')
   @Roles('SECURITY', 'CLERK')
-  factoryCars() {
-    return this.gate.factoryCars();
+  factoryCars(@CurrentUser() user: AuthUser, @Query() geo: GeoDto, @Query('gate') gate?: string) {
+    return this.gate.factoryCars(user, geo, asGate(gate));
   }
 
   @Post('visitors/:id/in')

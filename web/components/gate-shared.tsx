@@ -259,7 +259,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
       )}
 
       {/* 4. people — one row each, record button on the right */}
-      <CarsBox r={r} current={vehicleId} />
+      <CarsBox r={r} current={vehicleId} timer={gate === 'FACTORY'} />
 
       <div>
         <div className="mb-2 flex flex-wrap items-end gap-x-3 gap-y-1">
@@ -992,15 +992,17 @@ export function CarContacts({ since, limit = 60, visitor, host, className }: {
   );
 }
 
-/** Cars of this request at the gate: zone colour per car, the ป้อม 2 clock, and repeat-offence warnings (plate / company). */
-function CarsBox({ r, current }: { r: GateRequest; current: number | null }) {
+/** Cars of this request at the gate: zone colour per car, the ป้อม 2 clock, and repeat-offence warnings (plate / company).
+ *  `timer` = at ป้อม 2 only: ป้อม 1 sees the cars but nothing about the 60 minutes (user, 15 ธ.ค. 2569). */
+function CarsBox({ r, current, timer }: { r: GateRequest; current: number | null; timer: boolean }) {
   const cars = r.vehicles ?? [];
-  if (!cars.length && !r.orgPastOverstays) return null;
+  const orgPast = timer ? r.orgPastOverstays : 0;
+  if (!cars.length && !orgPast) return null;
   return (
     <div className="space-y-2">
-      {!!r.orgPastOverstays && (
+      {!!orgPast && (
         <div className="flex items-center gap-1.5 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-800 ring-1 ring-red-200">
-          <AlertTriangle className="h-4 w-4 shrink-0" /> บริษัทนี้เคยอยู่โซนโรงงานเกิน {r.factoryLimitMin ?? 60} นาที {r.orgPastOverstays} ครั้ง — ย้ำให้ออกตามเวลา
+          <AlertTriangle className="h-4 w-4 shrink-0" /> บริษัทนี้เคยอยู่โซนโรงงานเกิน {r.factoryLimitMin ?? 60} นาที {orgPast} ครั้ง — ย้ำให้ออกตามเวลา
         </div>
       )}
       {!!cars.length && (
@@ -1016,9 +1018,9 @@ function CarsBox({ r, current }: { r: GateRequest; current: number | null }) {
                   {current === c.id && <span className="text-[11px] font-bold text-brand-700">▶ บัตรที่สแกน</span>}
                 </div>
                 <div className="mt-1 text-xs text-slate-500">คนในรถ {riders.length} คน{riders.length ? `: ${riders.map((v) => v.fullName).join(', ')}` : ''}</div>
-                <CarClock since={c.factoryInAt} limit={r.factoryLimitMin} className="mt-1.5" />
-                <CarContacts since={c.factoryInAt} limit={r.factoryLimitMin} visitor={{ name: r.applicantName, phone: r.applicantPhone }} host={r.host} className="mt-2" />
-                {!!c.pastOverstays && (
+                {timer && <CarClock since={c.factoryInAt} limit={r.factoryLimitMin} className="mt-1.5" />}
+                {timer && <CarContacts since={c.factoryInAt} limit={r.factoryLimitMin} visitor={{ name: r.applicantName, phone: r.applicantPhone }} host={r.host} className="mt-2" />}
+                {timer && !!c.pastOverstays && (
                   <div className="mt-1.5 flex items-center gap-1 text-xs font-semibold text-red-700"><AlertTriangle className="h-3.5 w-3.5" /> รถคันนี้เคยอยู่โซนโรงงานเกินเวลา {c.pastOverstays} ครั้ง</div>
                 )}
               </li>
