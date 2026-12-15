@@ -264,6 +264,9 @@ powershell -ExecutionPolicy Bypass -File .\setup-db.ps1 -Export
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupDb -DumpFile D:\visitor-export-....dump -PublicUrl https://visitor.surinsugar.com
 ```
 
+`api\.env` ที่คัดลอกมาจากเครื่องพัฒนา (`DATABASE_URL` ชี้ `localhost:5433` = ฐานข้อมูลทดลอง) — รัน `.\build.ps1` แบบ Run as administrator เฉย ๆ ก็พอ
+สคริปต์เปลี่ยนไปใช้ PostgreSQL **พอร์ต 5432** ให้เอง (ทำเหมือน `-SetupDb`) · ใส่ `-DumpFile` หรือ `-PublicUrl` = ทำ `-SetupDb` ด้วยเช่นกัน
+
 ทำ (รันซ้ำได้ — **ไม่ลบและไม่ทับข้อมูลที่มีอยู่**, ไม่แสดงรหัสผ่าน):
 1. ยังไม่มี PostgreSQL → ดาวน์โหลดตัวติดตั้งของ EnterpriseDB (รุ่น 17, ~360 MB) ตรวจลายเซ็น แล้วติดตั้งแบบไม่ถาม (ไม่ลง pgAdmin/StackBuilder)
    เครื่องไม่มีอินเทอร์เน็ต: วางไฟล์ `postgresql-*-windows-x64.exe` ไว้ใน `install\` หรือใส่ `-Installer <ไฟล์>` (เรียก `setup-db.ps1` ตรง)

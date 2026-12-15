@@ -222,8 +222,8 @@ Write-Step 'ตรวจความพร้อม'
 if ($SkipInstall -and $CleanInstall) { Stop-Build 'ใส่ -SkipInstall กับ -CleanInstall พร้อมกันไม่ได้' }
 if (($SetupIis -or $IisOnly) -and -not $script:IsAdmin) { Stop-Build 'การตั้ง IIS ต้องเปิด PowerShell แบบ Run as administrator' }
 if (($SetupIis -or $IisOnly) -and -not $HostName) { Stop-Build 'ระบุโดเมนด้วย -HostName เช่น -HostName visitor.surinsugar.com' }
-if ($SetupDb -and $IisOnly) { Stop-Build 'ใส่ -SetupDb กับ -IisOnly พร้อมกันไม่ได้' }
-if (($DumpFile -or $PublicUrl) -and -not $SetupDb) { Stop-Build '-DumpFile และ -PublicUrl ใช้คู่กับ -SetupDb' }
+if ($DumpFile -or $PublicUrl) { $SetupDb = $true }   # สองตัวนี้ทำงานผ่าน setup-db.ps1
+if ($SetupDb -and $IisOnly) { Stop-Build 'ใส่ -SetupDb / -DumpFile / -PublicUrl กับ -IisOnly พร้อมกันไม่ได้' }
 
 if (-not $IisOnly) {
   if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Stop-Build 'ไม่พบ node — ติดตั้ง Node.js 22 ขึ้นไป (https://nodejs.org) แล้วเปิด PowerShell ใหม่' }
@@ -231,6 +231,26 @@ if (-not $IisOnly) {
   $script:NodeMajor = [int]($nodeVersion.TrimStart('v').Split('.')[0])
   if ($script:NodeMajor -lt 22) { Stop-Build "ต้องใช้ Node.js 22 ขึ้นไป (เครื่องนี้ $nodeVersion)" }
   Write-Ok "Node.js $nodeVersion"
+}
+
+# api\.env ที่ชี้ไปพอร์ต 5433 = ฐานข้อมูลทดลองของเครื่องพัฒนา (คัดลอก .env มา) → ย้ายไปใช้ PostgreSQL พอร์ต 5432 ให้เลย
+$envFile = Join-Path $Api '.env'
+if (-not $SetupDb -and -not $IisOnly -and (Test-Path $envFile)) {
+  $urlLine = @(Get-Content $envFile -Encoding UTF8 | Where-Object { $_ -match '^\s*DATABASE_URL\s*=' }) | Select-Object -First 1
+  if ($urlLine -match '@(localhost|127\.0\.0\.1|\[::1\]):5433/') {
+    $tcp = New-Object System.Net.Sockets.TcpClient
+    try { $devUp = $tcp.ConnectAsync('127.0.0.1', 5433).Wait(3000) -and $tcp.Connected } catch { $devUp = $false } finally { $tcp.Close() }
+    if ($script:IsAdmin) {
+      Write-Warn 'api\.env ชี้ไปพอร์ต 5433 (ฐานข้อมูลทดลองของเครื่องพัฒนา) — เปลี่ยนไปใช้ PostgreSQL พอร์ต 5432: ติดตั้งถ้ายังไม่มี + ย้ายข้อมูล + แก้ DATABASE_URL'
+      $SetupDb = $true
+    } elseif (-not $devUp) {
+      Stop-Build "api\.env ชี้ไปพอร์ต 5433 (ฐานข้อมูลทดลองของเครื่องพัฒนา) ซึ่งไม่ได้เปิดอยู่
+  เปิด PowerShell แบบ Run as administrator แล้วรัน .\build.ps1 อีกครั้ง — สคริปต์จะเปลี่ยนไปใช้ PostgreSQL พอร์ต 5432 ให้
+  (ติดตั้ง PostgreSQL ถ้ายังไม่มี, ย้ายข้อมูลเดิม, แก้ DATABASE_URL ใน api\.env)"
+    } else {
+      Write-Warn 'api\.env ใช้ฐานข้อมูลทดลองพอร์ต 5433 (เครื่องพัฒนา) — บนเซิร์ฟเวอร์ให้รันแบบ Run as administrator เพื่อเปลี่ยนไปพอร์ต 5432'
+    }
+  }
 }
 
 # ติดตั้ง/ตั้งฐานข้อมูลก่อน แล้วค่อยตรวจ api\.env ที่ setup-db.ps1 เขียนให้
@@ -244,7 +264,6 @@ if ($SetupDb) {
   Write-Step 'ตรวจ api\.env'
 }
 
-$envFile = Join-Path $Api '.env'
 if (-not (Test-Path $envFile)) { Stop-Build 'ไม่พบ api\.env — ติดตั้งครั้งแรกให้รัน install\1-setup.bat ก่อน' }
 $cfg = @{}
 foreach ($line in Get-Content $envFile -Encoding UTF8) {
