@@ -10,6 +10,7 @@ import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtDateTime, fmtVisitDate } from '@/lib/format';
 import { fmtIdCard } from '@/lib/idcard';
+import { withBase } from '@/lib/base-path';
 
 /** ผลการตรวจสอบของ HR — HR records what they found; letting the person out stays with the guard ("ปกติ — ให้ออก"). */
 const HR_RESULT: Record<string, { label: string; c: string }> = {
@@ -125,10 +126,10 @@ export default function GateIssuesPage() {
                     <span className="font-semibold text-red-800">{i.reason}</span>
                     {i.note && <span className="text-red-800">— {i.note}</span>}
                     {i.hasPhoto && (
-                      <PhotoLink src={`/api/gate/issues/${i.id}/photo`} title="รูปที่ รปภ. ถ่าย" icon={<Camera className="h-5 w-5" />}
+                      <PhotoLink src={withBase(`/api/gate/issues/${i.id}/photo`)} title="รูปที่ รปภ. ถ่าย" icon={<Camera className="h-5 w-5" />}
                         className="group relative ml-auto shrink-0 overflow-hidden rounded-lg ring-2 ring-red-200 transition hover:ring-red-400">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={`/api/gate/issues/${i.id}/photo`} alt="รูปที่ รปภ. ถ่าย" className="h-20 w-28 object-cover" />
+                        <img src={withBase(`/api/gate/issues/${i.id}/photo`)} alt="รูปที่ รปภ. ถ่าย" className="h-20 w-28 object-cover" />
                         <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-black/60 py-0.5 text-xs font-medium text-white"><Camera className="h-3.5 w-3.5" /> ดูรูป</span>
                       </PhotoLink>
                     )}
@@ -257,9 +258,9 @@ function IssueDetail({ issue: i, onClose, onEdit }: { issue: Issue; onClose: () 
               <p className="mt-1 text-red-900">{i.note || '—'}</p>
             </div>
             {i.hasPhoto && (
-              <PhotoLink src={`/api/gate/issues/${i.id}/photo`} title="รูปที่ รปภ. ถ่าย" icon={<Camera className="h-5 w-5" />} className="group relative block">
+              <PhotoLink src={withBase(`/api/gate/issues/${i.id}/photo`)} title="รูปที่ รปภ. ถ่าย" icon={<Camera className="h-5 w-5" />} className="group relative block">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/api/gate/issues/${i.id}/photo`} alt="รูปที่ รปภ. ถ่าย" className="h-40 w-56 rounded-xl object-cover ring-1 ring-red-200" />
+                <img src={withBase(`/api/gate/issues/${i.id}/photo`)} alt="รูปที่ รปภ. ถ่าย" className="h-40 w-56 rounded-xl object-cover ring-1 ring-red-200" />
                 <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-xs text-white"><Camera className="h-3.5 w-3.5" /> ขยาย</span>
               </PhotoLink>
             )}

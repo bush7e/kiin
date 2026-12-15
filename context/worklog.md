@@ -7,6 +7,7 @@
 
 ## 15 ธ.ค. 2569
 
+- ย้ายที่อยู่จาก `https://kiin.surinsugar.com` ไป `https://app.surinsugar.com/enter` (user — เจ้านายไม่ชอบชื่อ kiin): Next.js basePath จาก `PUBLIC_URL`, `withBase()` ให้ลิงก์/รูป/fetch ที่ Next ไม่เติมให้, cookie login จำกัด path `/enter`, `build.ps1` สร้าง application ย่อย `/enter` ใน site DoPlant (ไม่แตะ root/binding/ใบรับรองของ DoPlant) และปิด site `kiin` เดิม. ลอง build + launcher ใต้ `/enter` บนเครื่องนี้แล้ว (หน้า, asset, api, login/logout ผ่าน), ส่วน IIS ยังไม่ได้ลองบนเครื่องจริง. รายละเอียด: [running.md](running.md).
 - IIS รันระบบเองแทน service (user): `build.ps1 -SetupIis/-IisOnly` ใช้ site ที่ผูกโดเมนอยู่แล้ว (`kiin`) → app pool `visitor-permit` → `iis/start.cjs` เปิด web + api; ไม่แตะค่าระดับเซิร์ฟเวอร์ (มี site อื่น 15 ตัว), สำรองค่า IIS ก่อนแก้. ลอง launcher บนเครื่องนี้แล้ว, ส่วนตั้ง IIS ยังไม่ได้ลองบนเครื่องจริง.
 - เซิร์ฟเวอร์ D:\kiin: `build.ps1` ผ่านครั้งแรก — ติดตั้ง PostgreSQL 17 (พอร์ต 5432), ฐานข้อมูลใหม่ว่าง → สร้างตาราง + seed + แบบฟอร์ม/ชุดอบรม, build api/web ผ่าน. ยังเหลือ: service (NSSM), IIS + HTTPS, ปิดบัญชีทดลอง.
 - `build.ps1` (user: "เปลี่ยนให้เป็น port 5432"): `.env` ที่ชี้ฐานข้อมูลทดลอง 5433 → รันแบบ administrator แล้วย้ายไป PostgreSQL พอร์ต 5432 ให้เอง ไม่ต้องใส่ `-SetupDb`.

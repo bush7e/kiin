@@ -12,6 +12,7 @@ import { fmtDate } from '@/lib/format';
 import { cardDocName, fmtIdCard } from '@/lib/idcard';
 import { fmtBirth } from '@/lib/person-key';
 import { cx } from '@/components/ui';
+import { withBase } from '@/lib/base-path';
 
 interface Person {
   ref: number;
@@ -56,7 +57,7 @@ export default function PeoplePage() {
         subtitle="ตรวจประวัติบุคคลภายนอก: เคยมากี่ครั้ง อบรมแล้วหรือยัง ใบรับรองหมดอายุหรือไม่ — ค้นจากชื่อหรือเลขบัตรประชาชน/พาสปอร์ต"
         actions={
           // the server builds the file: everyone (or only the people matching the search), not just the 60 shown here
-          <a href={`/api/people/export${term ? `?q=${encodeURIComponent(term)}` : ''}`}
+          <a href={withBase(`/api/people/export${term ? `?q=${encodeURIComponent(term)}` : ''}`)}
             className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-green-700 shadow-sm hover:bg-green-50">
             <FileSpreadsheet className="h-4 w-4" /> {term ? 'ดาวน์โหลด Excel (ผลค้นหา)' : 'ดาวน์โหลด Excel (ทุกคน)'}
           </a>

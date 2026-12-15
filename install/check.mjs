@@ -26,7 +26,9 @@ Number(process.versions.node.split('.')[0]) >= 22 ? ok(`Node.js ${process.versio
 env.NODE_ENV === 'production' ? ok('NODE_ENV=production') : no('NODE_ENV ต้องเป็น production');
 env.HOST === '127.0.0.1' ? ok('HOST=127.0.0.1') : wa('HOST ไม่ใช่ 127.0.0.1 — API เปิดรับจากเครือข่ายโดยตรง');
 !env.JWT_SECRET || env.JWT_SECRET === 'change-this-in-production' || env.JWT_SECRET.length < 32 ? no('JWT_SECRET ยังเป็นค่าตัวอย่างหรือสั้นไป — ต้องสุ่มใหม่ยาวๆ') : ok('JWT_SECRET ตั้งแล้ว');
-/^https:\/\/[^/\s]+$/i.test(env.PUBLIC_URL ?? '') ? ok(`PUBLIC_URL=${env.PUBLIC_URL}`) : no('PUBLIC_URL ต้องเป็น https://โดเมน (ไม่มี / ท้าย)');
+/^https:\/\/[^/\s]+(\/[\w.~-]+)*$/i.test(env.PUBLIC_URL ?? '') ? ok(`PUBLIC_URL=${env.PUBLIC_URL}`) : no('PUBLIC_URL ต้องเป็น https://โดเมน หรือ https://โดเมน/path (ไม่มี / ท้าย)');
+let basePath = '';
+try { basePath = new URL(env.PUBLIC_URL).pathname.replace(/\/+$/, ''); } catch {}
 env.HRM_SERVER && env.HRM_USER && env.HRM_PASSWORD ? ok('HRM_* ตั้งแล้ว') : no('HRM_SERVER / HRM_USER / HRM_PASSWORD ยังไม่ครบ — พนักงานจะ login ไม่ได้');
 try {
   const up = path.resolve(api, env.UPLOAD_DIR ?? './uploads');
@@ -81,7 +83,11 @@ const probe = async (url, label, accept = (s) => s < 500) => {
   }
 };
 await probe(`http://127.0.0.1:${env.PORT || 4000}/api/auth/me`, 'API (พอร์ต ' + (env.PORT || 4000) + ')');
-await probe('http://127.0.0.1:3000/login', 'เว็บ (พอร์ต 3000)');
+// under IIS the web listens on a port IIS picks, so a closed 3000 is only a warning when HTTPS answers below
+const webUp = await fetch(`http://127.0.0.1:3000${basePath}/login`, { signal: AbortSignal.timeout(8000), redirect: 'manual' })
+  .then((r) => (r.status < 500 ? ok(`เว็บ (พอร์ต 3000) ตอบกลับ (${r.status})`) : no(`เว็บ (พอร์ต 3000) ตอบกลับผิดปกติ (${r.status})`), true))
+  .catch(() => false);
+if (!webUp) wa('เว็บไม่ได้ฟังที่พอร์ต 3000 — ปกติถ้ารันผ่าน IIS (ดูผลตรวจ HTTPS ด้านล่าง)');
 if (/^https:/i.test(env.PUBLIC_URL ?? '')) {
   const r = await probe(env.PUBLIC_URL + '/login', `HTTPS ${env.PUBLIC_URL}`, (s) => s < 400);
   if (!r) wa('ถ้าขึ้น CERT/ENOTFOUND แปลว่าใบรับรองยังไม่ถูกต้องหรือโดเมนยังไม่ชี้มา — กล้องมือถือจะไม่ทำงานจนกว่าจะแก้');

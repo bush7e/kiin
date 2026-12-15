@@ -26,6 +26,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
 import { Alert, cx, Empty, Spinner } from '@/components/ui';
 import { useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { withBase } from '@/lib/base-path';
 
 interface Month { month: string; total: number; approved: number; rejected: number }
 interface Summary {
@@ -153,7 +154,7 @@ export default function ReportsPage() {
   const [to, setTo] = useState('');
   const [range, setRange] = useState<6 | 12>(6);
 
-  const exportUrl = `/api/dashboard/export?${new URLSearchParams({ ...(from && { from }), ...(to && { to }) })}`;
+  const exportUrl = withBase(`/api/dashboard/export?${new URLSearchParams({ ...(from && { from }), ...(to && { to }) })}`);
   const s = summary.data;
   const b = breakdown.data;
   const g = gate.data;

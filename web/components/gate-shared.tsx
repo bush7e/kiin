@@ -18,6 +18,7 @@ import { PhotoLink } from './photo-viewer';
 import { NewTag } from './new-tag';
 import { BehaviorLine } from './behavior';
 import type { GateHold, RiskLevel, Visitor } from '@/lib/types';
+import { withBase } from '@/lib/base-path';
 
 /** Pieces shared by the gate page layouts (guard console and the general view). */
 export const QrScanner = dynamic(() => import('@/components/QrScanner').then((m) => m.QrScanner), { ssr: false });
@@ -719,7 +720,7 @@ export function HoldBox({ hold }: { hold: GateHold }) {
     <div className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-left text-sm text-red-800 ring-1 ring-red-200">
       <div className="flex items-center gap-1.5 font-bold"><AlertTriangle className="h-4 w-4 shrink-0" /> รอ HR ตรวจสอบ — ยังไม่ให้ออก</div>
       <div className="mt-0.5">{hold.reason}{hold.note && ` — ${hold.note}`}</div>
-      <div className="mt-0.5 text-xs text-red-600">แจ้งโดย {hold.by} · {timeOf(hold.at)} น.{hold.hasPhoto && <> · <PhotoLink src={`/api/gate/issues/${hold.id}/photo`} title="รูปที่ รปภ. ถ่าย" className="font-semibold underline">ดูรูป</PhotoLink></>}</div>
+      <div className="mt-0.5 text-xs text-red-600">แจ้งโดย {hold.by} · {timeOf(hold.at)} น.{hold.hasPhoto && <> · <PhotoLink src={withBase(`/api/gate/issues/${hold.id}/photo`)} title="รูปที่ รปภ. ถ่าย" className="font-semibold underline">ดูรูป</PhotoLink></>}</div>
     </div>
   );
 }

@@ -65,7 +65,7 @@ async function writeEnv() {
   const user = await ask('ผู้ใช้ฐานข้อมูล', 'visitor');
   const pass = await askSecret('รหัสผ่านฐานข้อมูล');
   let url = '';
-  while (!/^https:\/\/[^/\s]+$/i.test(url)) url = (await ask('ที่อยู่เว็บ (ต้องขึ้นต้น https:// เช่น https://visitor.surinsugar.com)')).replace(/\/+$/, '');
+  while (!/^https:\/\/[^/\s]+(\/[\w.~-]+)*$/i.test(url)) url = (await ask('ที่อยู่เว็บ (ต้องขึ้นต้น https:// เช่น https://visitor.surinsugar.com หรือ https://app.surinsugar.com/enter)')).replace(/\/+$/, '');
   let hrmServer = given.HRM_SERVER, hrmPort = given.HRM_PORT || '1433', hrmDb = given.HRM_DATABASE, hrmUser = given.HRM_USER, hrmPass = given.HRM_PASSWORD;
   if (hrmServer && hrmDb && hrmUser && hrmPass) say('✔ ใช้ค่าเชื่อมต่อ CyberHRM ที่มากับชุดติดตั้ง');
   else {

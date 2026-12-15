@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api } from './api';
 import type { Me, RoleCode } from './types';
+import { withBase } from '@/lib/base-path';
 
 export interface Tasks {
   assess: number;
@@ -46,7 +47,7 @@ export function AuthProvider({ children, fallback }: { children: ReactNode; fall
   const hasRole = (...roles: RoleCode[]) => user.roles.includes('ADMIN') || roles.some((r) => user.roles.includes(r));
   const logout = async () => {
     await api('/auth/logout', { method: 'POST' });
-    location.href = '/login';
+    location.href = withBase('/login');
   };
 
   return (

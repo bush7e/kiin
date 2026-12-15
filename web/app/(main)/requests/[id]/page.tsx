@@ -36,6 +36,7 @@ import { PhotoLink } from '@/components/photo-viewer';
 import { fmtOver } from '@/components/gate-shared';
 import { ShieldAlert as BehaviorIcon } from 'lucide-react';
 import type { AssessmentResult, Master, RequestDetail, RequestStatus } from '@/lib/types';
+import { withBase } from '@/lib/base-path';
 
 const RESULT_STYLE: Record<AssessmentResult, string> = {
   PASS: 'bg-green-50 text-green-700 ring-green-200',
@@ -99,7 +100,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
           {editable && <LinkButton href={`/requests/${r.id}/edit`} variant="outline"><Pencil className="h-4 w-4" /> แก้ไข</LinkButton>}
           {editable && <SubmitButton id={r.id} returned={r.status === 'RETURNED'} onDone={after} />}
           {hasPasses && <LinkButton href={`/print/${r.id}/passes`} variant="success"><QrCode className="h-4 w-4" /> บัตรผ่าน QR</LinkButton>}
-          <a href={`/api/requests/${r.id}/pdf`} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 sm:py-2"><Printer className="h-4 w-4 shrink-0" /> พิมพ์<span className="max-sm:hidden">แบบ</span>ฟอร์ม (PDF)</a>
+          <a href={withBase(`/api/requests/${r.id}/pdf`)} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 sm:py-2"><Printer className="h-4 w-4 shrink-0" /> พิมพ์<span className="max-sm:hidden">แบบ</span>ฟอร์ม (PDF)</a>
           {cancellable && <Button variant="ghost" className="bg-white text-red-600 hover:bg-red-50" onClick={() => setShowCancel(true)}><Ban className="h-4 w-4" /> ยกเลิกคำขอ</Button>}
         </div>
       </div>
@@ -213,7 +214,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
               <ul className="space-y-2">
                 {r.attachments.map((a) => (
                   <li key={a.id}>
-                    <a href={`/api/requests/${r.id}/attachments/${a.id}`} target="_blank" className="flex items-center gap-2 text-sm text-brand-700 hover:underline">
+                    <a href={withBase(`/api/requests/${r.id}/attachments/${a.id}`)} target="_blank" className="flex items-center gap-2 text-sm text-brand-700 hover:underline">
                       <Paperclip className="h-4 w-4" /> {a.fileName}
                       <span className="text-xs text-slate-500">
                         ({fileSize(a.fileSize)}){a.docSubject && ` · เรื่อง ${a.docSubject}`}{a.docNo && ` · เลขที่ ${a.docNo}`}{a.docDate && ` · ลงวันที่ ${fmtDate(a.docDate)}`}
@@ -547,7 +548,7 @@ function GateIssues({ issues }: { issues: NonNullable<RequestDetail['gateIssues'
             <div className="mt-1 text-red-800">{i.reason}{i.note && ` — ${i.note}`}</div>
             <div className="mt-1 text-xs text-slate-500">
               {i.gate === 'FACTORY' ? 'ป้อม 2' : 'ป้อม 1'} · {i.guard.fullName} · {fmtDateTime(i.createdAt)}
-              {i.photo && canPhoto && <> · <PhotoLink src={`/api/gate/issues/${i.id}/photo`} title="รูปที่ รปภ. ถ่าย" className="font-medium text-brand-700 underline">ดูรูป</PhotoLink></>}
+              {i.photo && canPhoto && <> · <PhotoLink src={withBase(`/api/gate/issues/${i.id}/photo`)} title="รูปที่ รปภ. ถ่าย" className="font-medium text-brand-700 underline">ดูรูป</PhotoLink></>}
             </div>
             {i.hrResult && (
               <div className="mt-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700">

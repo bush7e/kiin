@@ -283,7 +283,7 @@ if ($Export -and $DumpFile) { Stop-Setup 'ใส่ -Export กับ -DumpFile 
 if ($DbName -notmatch '^[a-z_][a-z0-9_]*$' -or $DbUser -notmatch '^[a-z_][a-z0-9_]*$') { Stop-Setup '-DbName / -DbUser ใช้ได้เฉพาะ a-z 0-9 _' }
 if ($PublicUrl) {
   $PublicUrl = $PublicUrl.TrimEnd('/')
-  if ($PublicUrl -notmatch '^https://[^/\s]+$') { Stop-Setup '-PublicUrl ต้องเป็น https://<โดเมน> เช่น https://visitor.surinsugar.com' }
+  if ($PublicUrl -notmatch '^https://[^/\s]+(/[\w.~-]+)*$') { Stop-Setup '-PublicUrl ต้องเป็น https://<โดเมน> หรือ https://<โดเมน>/<path> เช่น https://app.surinsugar.com/enter' }
 }
 if ($DumpFile) {
   if (-not (Test-Path $DumpFile)) { Stop-Setup "ไม่พบไฟล์ $DumpFile" }

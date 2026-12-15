@@ -14,6 +14,7 @@ import { fmtDate, fmtDateTime } from '@/lib/format';
 import { cardDocName, fmtIdCard } from '@/lib/idcard';
 import type { RequestStatus } from '@/lib/types';
 import { fmtBirth } from '@/lib/person-key';
+import { withBase } from '@/lib/base-path';
 
 type Kind = keyof typeof KIND_LABEL;
 
@@ -182,7 +183,7 @@ export default function PersonPage() {
                 <td className="px-3 py-2.5"><RecordStateBadge state={r.state} /></td>
                 <td className="px-3 py-2.5">
                   {r.hasFile ? (
-                    <a href={`/api/people/records/${r.id}/file`} target="_blank" className="inline-flex items-center gap-1 text-brand-700 hover:underline">
+                    <a href={withBase(`/api/people/records/${r.id}/file`)} target="_blank" className="inline-flex items-center gap-1 text-brand-700 hover:underline">
                       <FileText className="h-4 w-4" /> เปิดไฟล์
                     </a>
                   ) : '-'}

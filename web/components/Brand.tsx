@@ -1,3 +1,4 @@
+import { withBase } from '@/lib/base-path';
 /** Company logo (Korach Industry Sugar Group) with the company name beside it. The file lives in public/logo.png. */
 export function Brand({ className = 'h-10', nameFrom = 'md', onDark = false }: {
   className?: string;
@@ -11,7 +12,7 @@ export function Brand({ className = 'h-10', nameFrom = 'md', onDark = false }: {
     <div className="flex items-center gap-3">
       <span className="contents">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo.png" alt="Korach Industry Sugar Group" className={`${className} w-auto shrink-0 rounded-md${onDark ? ' shadow-md' : ''}`} />
+        <img src={withBase('/logo.png')} alt="Korach Industry Sugar Group" className={`${className} w-auto shrink-0 rounded-md${onDark ? ' shadow-md' : ''}`} />
       </span>
       <div className={`${show} text-base font-bold leading-tight ${onDark ? 'text-white' : 'text-navy-800'}`}>บริษัท น้ำตาลสุรินทร์ จำกัด</div>
     </div>

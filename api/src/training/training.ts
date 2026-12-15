@@ -72,7 +72,8 @@ function publicUrl() {
       /* no tunnel running */
     }
   }
-  return url && /^https?:\/\/[\w.-]+(:\d+)?\/?$/.test(url) ? url.replace(/\/+$/, '') : null;
+  // may include a sub-path when the site shares a domain, e.g. https://app.surinsugar.com/enter
+  return url && /^https?:\/\/[\w.-]+(:\d+)?(\/[\w.~-]+)*\/?$/.test(url) ? url.replace(/\/+$/, '') : null;
 }
 
 /** This PC's office-network address (dev / LAN use only): lets a link made on localhost still open on other phones. */

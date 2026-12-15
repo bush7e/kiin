@@ -32,6 +32,7 @@ import { BehaviorLine, BehaviorTag, type BehaviorHit } from '@/components/behavi
 import { fmtDate, fmtVisitDate, RISK_LABEL } from '@/lib/format';
 import { fmtIdCard } from '@/lib/idcard';
 import type { AssessmentResult, Master, RequestDetail, RiskItem, RiskLevel } from '@/lib/types';
+import { withBase } from '@/lib/base-path';
 
 interface Draft {
   items: RiskItem[] | null;
@@ -257,7 +258,7 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
               ถ้ายังไม่เคยอบรม ให้อบรมก่อนแล้วบันทึกอบรม/ใบรับรองที่หน้า “ค้นหาบุคคล” (กด “บันทึกอบรม/ใบรับรอง” ที่คนนั้น)
             </p>
             <div className="mb-3 flex flex-wrap gap-2">
-              <a href="/people" target="_blank" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
+              <a href={withBase('/people')} target="_blank" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
                 <Search className="h-4 w-4" /> ค้นหาบุคคลอื่น <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
               </a>
               <button type="button" onClick={() => void reloadVisitors()} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
@@ -378,7 +379,7 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
                   <li key={a.id} className="flex items-center gap-2 text-sm">
                     <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-leaf-600 text-white"><Check className="h-3.5 w-3.5" /></span>
                     <span className="min-w-0 flex-1 truncate" title={a.fileName}>{a.docSubject || a.fileName}</span>
-                    <a href={`/api/requests/${r.id}/attachments/${a.id}`} target="_blank" className="rounded-md bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-100">ดูไฟล์</a>
+                    <a href={withBase(`/api/requests/${r.id}/attachments/${a.id}`)} target="_blank" className="rounded-md bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-100">ดูไฟล์</a>
                   </li>
                 ))}
               </ul>
@@ -476,7 +477,7 @@ function VisitorCheckCard({ v, onChanged, open, onToggle }: { v: VisitorCheckRow
           <div className="text-xs text-slate-500">{v.birthDate && <>เกิด {fmtBirth(v.birthDate)} · </>}<span className="font-mono">{fmtIdCard(v.idCardNo) || 'ยังไม่มีเลขบัตร (รปภ. กรอกที่ป้อม 1)'}</span></div>
         </div>
         {v.canOpen && (
-          <a href={`/people/${v.visitorId}`} target="_blank" className="inline-flex items-center gap-1 rounded-lg bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-100">
+          <a href={withBase(`/people/${v.visitorId}`)} target="_blank" className="inline-flex items-center gap-1 rounded-lg bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-100">
             ดูประวัติ / บันทึกอบรม-ใบรับรอง <ExternalLink className="h-3.5 w-3.5" />
           </a>
         )}

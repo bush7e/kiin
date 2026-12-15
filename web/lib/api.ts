@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { stripBase, withBase } from './base-path';
 import { syncClock } from './clock';
 
 export class ApiError extends Error {
@@ -16,7 +17,7 @@ type Body = Record<string, unknown> | unknown[] | FormData;
 
 export async function api<T = unknown>(path: string, init: { method?: string; body?: Body } = {}): Promise<T> {
   const isForm = init.body instanceof FormData;
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(withBase(`/api${path}`), {
     method: init.method ?? (init.body ? 'POST' : 'GET'),
     headers: init.body && !isForm ? { 'Content-Type': 'application/json' } : undefined,
     body: isForm ? (init.body as FormData) : init.body ? JSON.stringify(init.body) : undefined,
@@ -25,8 +26,9 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   syncClock(res.headers.get('date'));
 
   if (res.status === 401 && !path.startsWith('/auth/login')) {
-    const next = encodeURIComponent(location.pathname + location.search);
-    location.href = `/login?next=${next}`;
+    // next = path without the base path: the login page hands it to router.replace(), which adds the base path itself
+    const next = encodeURIComponent(stripBase(location.pathname) + location.search);
+    location.href = withBase(`/login?next=${next}`);
     throw new ApiError(401, 'กรุณาเข้าสู่ระบบ');
   }
   if (!res.ok) {

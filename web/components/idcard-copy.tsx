@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { PhotoViewer } from './photo-viewer';
 import { api } from '@/lib/api';
 import { cx } from './ui';
+import { withBase } from '@/lib/base-path';
 
 /** What the server could read from the card (each field may be missing). */
 export interface IdCardRead {
@@ -21,7 +22,7 @@ export interface IdCardRead {
 }
 
 const MAX = 10 * 1024 * 1024;
-export const idCardCopyUrl = (id: number) => `/api/requests/id-card-copies/${id}`;
+export const idCardCopyUrl = (id: number) => withBase(`/api/requests/id-card-copies/${id}`);
 
 /** Full-size card copy over the page (see PhotoViewer). */
 export function IdCardCopyViewer({ copyId, onClose }: { copyId: number | null; onClose: () => void }) {

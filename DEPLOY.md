@@ -95,6 +95,10 @@ HRM_PASSWORD=<จากหัวหน้า>
 PUBLIC_URL=https://<โดเมน>
 ```
 
+`PUBLIC_URL` มี path ต่อท้ายได้ เมื่อระบบอยู่ใต้โดเมนที่ใช้ร่วมกับเว็บอื่น เช่น `https://app.surinsugar.com/enter`.
+เว็บจะ build ให้อยู่ใต้ `/enter` เอง (`web/next.config.ts` อ่าน path จากค่านี้) และ cookie login จะจำกัดอยู่ที่ `/enter`.
+**เปลี่ยน `PUBLIC_URL` แล้วต้อง build เว็บใหม่** (`.\build.ps1`)
+
 สร้าง `JWT_SECRET`:
 
 ```bash
@@ -237,11 +241,20 @@ IIS เปิด `iis\start.cjs` ซึ่งเปิด web (Next.js) แล�
 
    สคริปต์จะ: อ่านโดเมนจาก `PUBLIC_URL` (หรือ `-HostName`) → **สำรองค่า IIS ทั้งเครื่อง** (`appcmd restore backup visitor-permit-…` เพื่อคืนค่า)
    → ปิด service NSSM เดิมถ้ามี → สร้าง `iis\site\web.config` → สร้าง app pool `visitor-permit` (No Managed Code, ไม่ปิดเองเมื่อว่าง, ไม่ recycle ตามเวลา)
-   → ใช้ **site ที่ผูกโดเมนนั้นอยู่แล้ว** (เช่น `kiin` ที่มี https อยู่แล้ว — binding https/ใบรับรองเดิมไม่แตะ) หรือสร้าง site `visitor-permit` ถ้ายังไม่มี
+   → ใช้ **site ที่ผูกโดเมนนั้นอยู่แล้ว** (binding https/ใบรับรองเดิมไม่แตะ) หรือสร้าง site `visitor-permit` ถ้ายังไม่มี
    → ชี้ physical path ไปที่ `iis\site\` + เพิ่ม binding `http :80 <โดเมน>` (เปลี่ยนไป https) และ `http://127.0.0.1:3000` (ทดสอบจากในเครื่องเท่านั้น)
    → อนุญาต server variable 3 ตัว **เฉพาะ site นี้** → ตั้งสิทธิ์ไฟล์ให้ `IIS AppPool\visitor-permit` (อ่าน `iis\ api\ web\`, เขียนเฉพาะ `api\uploads`, `api\.tessdata`, `web\.next`, `logs\iis`)
    → เปิด app pool แล้วตรวจว่า web + api ตอบ
    **ไม่แตะค่าระดับเซิร์ฟเวอร์** — site อื่นในเครื่องเดียวกันไม่กระทบ
+
+   **ถ้า `PUBLIC_URL` มี path** (ปัจจุบันคือ `https://app.surinsugar.com/enter` ซึ่งอยู่ใต้ site **DoPlant**):
+   - สคริปต์สร้าง **application ย่อย `/enter`** ใน site ที่ผูกโดเมนนั้น ชี้ไปที่ `iis\site\` และใช้ app pool `visitor-permit`
+   - **root, app pool, binding และใบรับรองของ DoPlant ไม่ถูกแตะ** · server variables อนุญาตเฉพาะ `DoPlant/enter`
+   - ตรวจผลผ่าน binding http ของ site นั้นที่ `127.0.0.1` พร้อม Host header (ไม่เพิ่ม binding `127.0.0.1:3000`)
+   - site เดิมที่ยังใช้ app pool `visitor-permit` (เช่น `kiin`) จะถูก **ปิด** ไว้ เพราะ api ใช้พอร์ตเดียวและเปิดพร้อมกันไม่ได้ เปิดคืนได้ใน IIS Manager
+   - `iis\site\web.config` ลบ handler `aspNetCore` และ `httpPlatformHandler` ที่อาจสืบทอดมาจาก site แม่ และล้างกฎ rewrite ที่สืบทอดมา (`<clear />`)
+   - ถ้าเปิด `/enter` แล้วได้ error 500.19 หรือ 500.21 แปลว่า `web.config` ของ DoPlant มีค่าที่ application ย่อยใช้ไม่ได้ (เช่น module ของ .NET)
+     ให้ IT ครอบส่วนนั้นใน `web.config` ของ DoPlant ด้วย `<location path="." inheritInChildApplications="false">`
 3. site ใหม่ที่ยังไม่มี https: ขอใบรับรองด้วย **win-acme** (https://www.win-acme.com): `wacs.exe` แบบ administrator → เลือก site → เพิ่ม binding https :443 และต่ออายุให้เอง
    (หรือใช้ใบรับรองของบริษัท: IIS Manager → Bindings → Add https :443)
 
@@ -317,7 +330,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupIis   # build + ใ�
 | `-NoRestart` | build แล้วไม่เปิดระบบกลับ |
 | `-Force` | build ต่อแม้ `api\.env` ยังไม่ใช่ค่าเซิร์ฟเวอร์ (เครื่องทดลอง) |
 | `-SetupDb` (+ `-DumpFile`, `-PublicUrl`) | ติดตั้ง PostgreSQL / สร้างฐานข้อมูล / ย้ายข้อมูล / เขียน `api\.env` ก่อน build (ดูหัวข้อด้านบน) |
-| `-SetupIis` / `-IisOnly` | ให้ IIS รันระบบหลัง build / ตั้ง IIS อย่างเดียว · `-HostName` (ค่าเริ่มต้น: โดเมนใน `PUBLIC_URL`) · `-SiteName` (ค่าเริ่มต้น: site ที่ผูกโดเมนนั้น) · `-PoolName` (`visitor-permit`) · `-LocalPort` (3000) |
+| `-SetupIis` / `-IisOnly` | ให้ IIS รันระบบหลัง build / ตั้ง IIS อย่างเดียว · `-HostName` (ค่าเริ่มต้น: โดเมนใน `PUBLIC_URL`) · `-SiteName` (ค่าเริ่มต้น: site ที่ผูกโดเมนนั้น — ถ้า `PUBLIC_URL` มี path จะสร้างเป็น application ย่อยใน site นี้) · `-PoolName` (`visitor-permit`) · `-LocalPort` (3000) |
 
 ## 8. ไฟร์วอลล์
 

@@ -6,6 +6,7 @@ import { Alert, Button, Card, Empty, Field, Modal, PageHeader, Spinner, Table } 
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtDate } from '@/lib/format';
+import { withBase } from '@/lib/base-path';
 
 interface Doc {
   id: number;
@@ -43,7 +44,7 @@ export default function DocumentsPage() {
             {data.map((d) => (
               <tr key={d.id}>
                 <td className="px-3 py-2.5">
-                  <a href={`/api/documents/${d.id}/file`} target="_blank" className="flex items-center gap-2 font-medium text-brand-700 hover:underline">
+                  <a href={withBase(`/api/documents/${d.id}/file`)} target="_blank" className="flex items-center gap-2 font-medium text-brand-700 hover:underline">
                     <FileText className="h-4 w-4" /> {d.title}
                   </a>
                 </td>

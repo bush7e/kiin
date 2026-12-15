@@ -33,6 +33,7 @@ import { normalizeIdCard, validIdCard } from '@/lib/idcard';
 const keyOf = (k: string) => (k.startsWith('P:') ? k : normalizeIdCard(k));
 const keyOk = (k: string) => (k.startsWith('P:') ? /\|\d{4}-\d{2}-\d{2}$/.test(k) : validIdCard(k));
 import { Alert, Button, Card, cx, Modal, Spinner } from './ui';
+import { BASE_PATH, withBase } from '@/lib/base-path';
 
 export const LETTERS = ['ก', 'ข', 'ค', 'ง', 'จ', 'ฉ'];
 
@@ -51,7 +52,7 @@ export interface TrainingSetOption {
 }
 
 /** URL of a quiz picture (question or choice) stored by the API. */
-export const trainingImage = (file: string) => `/api/training/images/${encodeURIComponent(file)}`;
+export const trainingImage = (file: string) => withBase(`/api/training/images/${encodeURIComponent(file)}`);
 
 export interface TakeData {
   id: number;
@@ -455,8 +456,8 @@ export function TrainingLinkDialog({ requestId, setName, passed, total, onClose 
   useEffect(() => void make(false), [make]);
 
   // On localhost nobody else can open the link, so use this PC's office-network address instead (when known).
-  const here = typeof window !== 'undefined' && /^(localhost|127.)/.test(window.location.hostname) ? (info?.lanUrl ?? null) : null;
-  const url = info?.token ? `${info.baseUrl ?? here ?? window.location.origin}/t/${info.token}` : '';
+  const here = typeof window !== 'undefined' && /^(localhost|127.)/.test(window.location.hostname) ? (info?.lanUrl ? info.lanUrl + BASE_PATH : null) : null;
+  const url = info?.token ? `${info.baseUrl ?? here ?? window.location.origin + BASE_PATH}/t/${info.token}` : '';
   const message = `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด (${setName})\nเปิดลิงก์แล้วกรอกรหัส 6 หลักของคุณ ดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}`;
   // One message per person: the link + that person's own code.
   const personMessage = (p: { fullName: string; code: string | null }) =>

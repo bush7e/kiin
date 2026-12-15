@@ -13,7 +13,7 @@
     4. web: npm ci (เฉพาะเมื่อแพ็กเกจเปลี่ยน) → build (ลองซ้ำ 1 ครั้งถ้าโหลดฟอนต์ Google ไม่ทัน)
     5. เปิดระบบกลับ แล้วตรวจว่าหน้าเว็บและ API ตอบ
     6. (ถ้าใส่ -SetupIis / -IisOnly) ให้ IIS รันระบบเอง ไม่ต้องมี service:
-       site ของโดเมน (มีอยู่แล้วใช้ตัวนั้น เช่น kiin) → app pool visitor-permit → iis\start.cjs เปิด web + api ให้
+       site ของโดเมน (มีอยู่แล้วใช้ตัวนั้น; PUBLIC_URL มี path เช่น /enter = application ย่อยใน site นั้น) → app pool visitor-permit → iis\start.cjs เปิด web + api ให้
        ใช้ ASP.NET Core Module V2 หรือ HttpPlatformHandler ตัวที่มีในเครื่อง · ไม่แตะค่าระดับเซิร์ฟเวอร์ (site อื่นไม่กระทบ)
        สำรองค่า IIS ก่อนแก้ทุกครั้ง (appcmd restore backup <ชื่อ> เพื่อคืนค่า)
 
@@ -49,7 +49,7 @@ param(
   [switch]$SetupIis,
   # ตั้ง IIS อย่างเดียว ไม่ build
   [switch]$IisOnly,
-  # โดเมนของเว็บ เช่น kiin.surinsugar.com (ไม่ใส่ = อ่านจาก PUBLIC_URL ใน api\.env)
+  # โดเมนของเว็บ เช่น app.surinsugar.com (ไม่ใส่ = อ่านจาก PUBLIC_URL ใน api\.env)
   [string]$HostName,
   # ชื่อ site ใน IIS (ไม่ใส่ = site ที่มี binding ของโดเมนนี้, ไม่มีเลยจะสร้าง 'visitor-permit')
   [string]$SiteName,
@@ -253,22 +253,48 @@ function Start-AppPool {
 
 # ตรวจว่าระบบตอบจริง: หน้า login (web) และ /api/auth/me ผ่าน web (401 = api ทำงาน แค่ยังไม่ login)
 # ผ่าน IIS: คำขอแรกทำให้ IIS เปิด web + api — รอได้ถึง 2 นาที
-function Test-AppResponds([string]$Base) {
-  Write-Step "ตรวจว่าระบบตอบ ($Base)"
+# HTTP status ของ $Url (0 = ต่อไม่ได้) — $HostHeader ใช้ยิงเข้า site ที่ผูกโดเมนไว้ผ่าน 127.0.0.1 โดยไม่ต้องพึ่ง DNS
+function Get-HttpStatus([string]$Url, [string]$HostHeader, [int]$TimeoutSec) {
+  try {
+    $req = [Net.HttpWebRequest]::Create($Url)
+    $req.AllowAutoRedirect = $false
+    $req.Timeout = $TimeoutSec * 1000
+    if ($HostHeader) { $req.Host = $HostHeader }
+    $res = $req.GetResponse(); $code = [int]$res.StatusCode; $res.Close(); return $code
+  } catch [Net.WebException] {
+    if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode; $_.Exception.Response.Close(); return $code }
+    return 0
+  } catch { return 0 }
+}
+
+function Test-AppResponds([string]$Base, [string]$HostHeader) {
+  Write-Step "ตรวจว่าระบบตอบ ($Base$(if ($HostHeader) { " Host: $HostHeader" }))"
   $webOk = $false; $apiOk = $false
   $until = (Get-Date).AddMinutes(2)
   while (-not ($webOk -and $apiOk) -and (Get-Date) -lt $until) {
-    if (-not $webOk) {
-      try { $null = Invoke-WebRequest "$Base/login" -UseBasicParsing -TimeoutSec 30; $webOk = $true } catch { }
-    }
-    if ($webOk -and -not $apiOk) {
-      try { $null = Invoke-WebRequest "$Base/api/auth/me" -UseBasicParsing -TimeoutSec 15; $apiOk = $true }
-      catch { if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) { $apiOk = $true } }
-    }
+    if (-not $webOk) { $webOk = (Get-HttpStatus "$Base/login" $HostHeader 30) -eq 200 }
+    if ($webOk -and -not $apiOk) { $apiOk = (Get-HttpStatus "$Base/api/auth/me" $HostHeader 15) -in 200, 401 }
     if (-not ($webOk -and $apiOk)) { Start-Sleep -Seconds 3 }
   }
   if ($webOk) { Write-Ok 'web ตอบ' } else { Write-Warn "web ยังไม่ตอบ — ดู log ใน $LogDir\iis\ (หรือ web\service.log ถ้าใช้ service)" }
   if ($apiOk) { Write-Ok 'api ตอบผ่าน web (/api)' } else { Write-Warn "api ยังไม่ตอบ — ดู $LogDir\iis\api.log (ฐานข้อมูล / api\.env)" }
+}
+
+# ที่อยู่สำหรับตรวจระบบที่ IIS รันจากในเครื่อง:
+#  - ใช้โดเมนเอง: binding ทดสอบ http://127.0.0.1:$LocalPort
+#  - อยู่ใต้ path ของ site อื่น (เช่น app.surinsugar.com/enter): binding http ของ site นั้นผ่าน 127.0.0.1 + Host header
+function Get-ProbeTarget {
+  if (-not $BasePath) { return @{ Url = "http://127.0.0.1:$LocalPort"; HostHeader = $null } }
+  $s = if ($SiteName) { (Get-IisManager).Sites[$SiteName] } else { Find-IisSite }
+  if (-not $s) { return $null }
+  $b = @($s.Bindings | Where-Object { $_.Protocol -eq 'http' -and ($_.Host -eq $HostName -or -not $_.Host) }) | Select-Object -First 1
+  if (-not $b) { return $null }
+  @{ Url = "http://127.0.0.1:$($b.EndPoint.Port)$BasePath"; HostHeader = $HostName }
+}
+
+# site ใน IIS ที่ผูกโดเมน $HostName ไว้
+function Find-IisSite {
+  (Get-IisManager).Sites | Where-Object { @($_.Bindings | Where-Object { $_.Host -eq $HostName }).Count -gt 0 } | Select-Object -First 1
 }
 
 # ข้อผิดพลาดที่ไม่คาดคิดตรงไหนก็ตาม: คืนไฟล์ build เดิม + เปิด service กลับ เหมือน build ล้มปกติ
@@ -341,15 +367,19 @@ foreach ($line in Get-Content $envFile -Encoding UTF8) {
 }
 # โดเมนของ IIS: ไม่ใส่ -HostName = ใช้โดเมนใน PUBLIC_URL
 if (-not $HostName -and $cfg['PUBLIC_URL'] -match '^https://([^/:\s]+)') { $HostName = $Matches[1] }
-if (($SetupIis -or $IisOnly) -and -not $HostName) { Stop-Build 'ระบุโดเมนด้วย -HostName เช่น -HostName kiin.surinsugar.com (หรือตั้ง PUBLIC_URL ใน api\.env)' }
+if (($SetupIis -or $IisOnly) -and -not $HostName) { Stop-Build 'ระบุโดเมนด้วย -HostName เช่น -HostName app.surinsugar.com (หรือตั้ง PUBLIC_URL ใน api\.env)' }
 
 # แสดงเฉพาะว่าตั้งแล้วหรือยัง — ไม่พิมพ์ค่าในไฟล์ (มีรหัสผ่าน)
 $envProblems = @()
+$BasePath = ''
 if ($cfg['NODE_ENV'] -eq 'production') { Write-Ok 'NODE_ENV=production' } else { $envProblems += 'NODE_ENV ต้องเป็น production' }
-if ($cfg['PUBLIC_URL'] -match '^https://([^/\s]+)$') {
+if ($cfg['PUBLIC_URL'] -match '^https://([^/\s]+)((/[\w.~-]+)*)/?$') {
   Write-Ok "PUBLIC_URL=$($cfg['PUBLIC_URL'])"
   if ($HostName -and $Matches[1] -ne $HostName) { Write-Warn "PUBLIC_URL ($($Matches[1])) ไม่ตรงกับ -HostName ($HostName) — ลิงก์และ QR จะชี้ไปโดเมนใน PUBLIC_URL" }
-} else { $envProblems += 'PUBLIC_URL ต้องเป็น https://<โดเมน> (ใช้ในลิงก์และ QR)' }
+  # https://app.surinsugar.com/enter → เว็บอยู่ใต้ /enter (Next.js อ่าน path นี้จาก PUBLIC_URL ตอน build, IIS สร้างเป็น application ย่อย)
+  $BasePath = $Matches[2]
+  if ($BasePath) { Write-Ok "เว็บอยู่ใต้ path $BasePath" }
+} else { $envProblems += 'PUBLIC_URL ต้องเป็น https://<โดเมน> หรือ https://<โดเมน>/<path> (ใช้ในลิงก์และ QR)' }
 $jwt = [string]$cfg['JWT_SECRET']
 if ($jwt.Length -ge 32 -and $jwt -ne 'change-this-in-production') { Write-Ok 'JWT_SECRET ตั้งแล้ว' } else { $envProblems += 'JWT_SECRET ยังเป็นค่าตัวอย่างหรือสั้นกว่า 32 ตัว' }
 if ($cfg['HOST'] -eq '127.0.0.1') { Write-Ok 'HOST=127.0.0.1' } else { Write-Warn 'api\.env ควรตั้ง HOST=127.0.0.1 (ให้ API รับเฉพาะจากเครื่องนี้)' }
@@ -414,6 +444,9 @@ if (-not $IisOnly) {
     $env:API_URL = "http://${apiHost}:$apiPort"
   }
   Write-Ok "web จะส่ง /api ต่อไปที่ $env:API_URL"
+  # path ของเว็บ (เช่น /enter) ฝังไว้ตอน build — ตั้งให้ตรงกับ PUBLIC_URL ทับค่าที่อาจค้างใน PowerShell นี้
+  $env:BASE_PATH = $BasePath
+  if ($BasePath) { Write-Ok "web build สำหรับ path $BasePath" }
 
   # หยุดระบบก่อน: api ล็อกไฟล์ engine ของ Prisma (EPERM ตอน generate), web ล็อกโฟลเดอร์ .next
   if ($script:IisMode) { Stop-AppPool }
@@ -456,7 +489,11 @@ if (-not $IisOnly) {
     # web\.next ถูกสร้างใหม่ — ให้ app pool เขียน cache ได้อีกครั้ง
     & icacls (Join-Path $Web '.next') /grant "IIS AppPool\${PoolName}:(OI)(CI)M" /Q | Out-Null
     if ($NoRestart) { Write-Warn "ไม่ได้เปิด IIS app pool $PoolName (-NoRestart)"; $script:StoppedPool = $null }
-    elseif (-not $SetupIis) { Start-AppPool; Test-AppResponds "http://127.0.0.1:$LocalPort" }
+    elseif (-not $SetupIis) {
+      Start-AppPool
+      $t = Get-ProbeTarget
+      if ($t) { Test-AppResponds $t.Url $t.HostHeader } else { Write-Warn 'ไม่มี binding http ให้ตรวจจากในเครื่อง — เปิดหน้าเว็บตรวจเอง' }
+    }
   } elseif ($NoRestart) {
     Write-Warn 'ไม่ได้เปิด service (-NoRestart)'
   } elseif ($services.Count -eq 0) {
@@ -499,6 +536,12 @@ if ($SetupIis -or $IisOnly) {
   if (-not (Test-Path (Join-Path $Api 'dist\main.js')) -or -not (Test-Path (Join-Path $Web '.next\BUILD_ID'))) {
     Stop-Build 'ยังไม่ได้ build — รัน .\build.ps1 -SetupIis'
   }
+  # เว็บที่ build ไว้ต้องอยู่ใต้ path เดียวกับ PUBLIC_URL (เปลี่ยน PUBLIC_URL แล้วต้อง build ใหม่)
+  try { $builtBase = [string](Get-Content (Join-Path $Web '.next\required-server-files.json') -Raw -Encoding UTF8 | ConvertFrom-Json).config.basePath } catch { $builtBase = $BasePath }
+  if ($builtBase -ne $BasePath) {
+    Stop-Build "เว็บที่ build ไว้อยู่ใต้ path '$builtBase' แต่ PUBLIC_URL ต้องการ '$BasePath' — build ใหม่ด้วย .\build.ps1 -SetupIis"
+  }
+  $siteUrl = "https://$HostName$BasePath"
   $launcher = Join-Path $IisDir 'start.cjs'
   $apiPort = if ($cfg['PORT']) { [int]$cfg['PORT'] } else { 4000 }
 
@@ -546,7 +589,9 @@ if ($SetupIis -or $IisOnly) {
 <configuration>
   <system.webServer>
     <handlers>
-      <remove name="$handler" />
+      <!-- ลบทั้งสองชื่อ: ถ้าอยู่ใต้ site อื่น (เช่น /enter) site แม่อาจตั้ง handler ชื่อนี้ไว้ส่งไปโปรแกรมของมันเอง -->
+      <remove name="aspNetCore" />
+      <remove name="httpPlatformHandler" />
       <add name="$handler" path="*" verb="*" modules="$module" resourceType="Unspecified" />
     </handlers>
     $open
@@ -621,43 +666,86 @@ if ($SetupIis -or $IisOnly) {
   $pool.Recycling.PeriodicRestart.Time = [TimeSpan]::Zero
   $pool.Recycling.DisallowOverlappingRotation = $true
 
-  # site: ใช้ตัวที่ผูกโดเมนนี้อยู่แล้ว (เช่น kiin) — ไม่มีจึงสร้างใหม่
-  if ($SiteName) { $site = $iis.Sites[$SiteName] }
-  else { $site = $iis.Sites | Where-Object { @($_.Bindings | Where-Object { $_.Host -eq $HostName }).Count -gt 0 } | Select-Object -First 1 }
-  if (-not $site) {
-    $name = if ($SiteName) { $SiteName } else { 'visitor-permit' }
-    $site = $iis.Sites.Add($name, 'http', "*:80:$HostName", $siteDir)
-    Write-Ok "สร้าง site $name (http :80 $HostName)"
+  # site: ใช้ตัวที่ผูกโดเมนนี้อยู่แล้ว — ไม่มีจึงสร้างใหม่ (เฉพาะแบบใช้โดเมนเอง)
+  if ($SiteName) { $site = $iis.Sites[$SiteName] } else { $site = Find-IisSite }
+  $probe = $null; $probeHost = $null
+  if ($BasePath) {
+    # ---- อยู่ใต้ path ของ site ที่มีอยู่ (เช่น DoPlant ที่ผูก app.surinsugar.com) → application ย่อย $BasePath
+    #      ไม่แตะ root, app pool, binding และใบรับรองของ site นั้น
+    if (-not $site) { Stop-Build "ไม่พบ site ใน IIS ที่ผูกโดเมน $HostName — PUBLIC_URL มี path ($BasePath) จึงต้องมี site ของโดเมนนี้อยู่แล้ว (หรือระบุ -SiteName)" }
+    $siteRoot = $site.Applications['/']
+    if ($siteRoot.ApplicationPoolName -eq $PoolName) {
+      Stop-Build "root ของ site '$($site.Name)' ใช้ app pool $PoolName อยู่ (ตั้งไว้แบบใช้โดเมนเอง) — คืนค่า root ของ site นั้นก่อน (IIS Manager หรือ appcmd restore backup) แล้วรันใหม่"
+    }
+    $app = $site.Applications[$BasePath]
+    if (-not $app) {
+      $app = $site.Applications.Add($BasePath, $siteDir)
+      Write-Ok "สร้าง application $BasePath ใน site '$($site.Name)'"
+    } else {
+      Write-Ok "ใช้ application $BasePath ใน site '$($site.Name)' ที่มีอยู่ (เดิม: โฟลเดอร์ $($app.VirtualDirectories['/'].PhysicalPath), app pool $($app.ApplicationPoolName))"
+    }
+    $app.ApplicationPoolName = $PoolName
+    $app.VirtualDirectories['/'].PhysicalPath = $siteDir
+    try { $app.SetAttributeValue('preloadEnabled', $true) } catch { }
+    Write-Ok "root ของ '$($site.Name)' ไม่เปลี่ยน (โฟลเดอร์ $($siteRoot.VirtualDirectories['/'].PhysicalPath), app pool $($siteRoot.ApplicationPoolName))"
+    $varsPath = "$($site.Name)$BasePath"
+    $t = Get-ProbeTarget
+    if ($t) { $probe = $t.Url; $probeHost = $t.HostHeader }
   } else {
-    $old = $site.Applications['/']
-    Write-Ok "ใช้ site '$($site.Name)' ที่มีอยู่ (เดิม: โฟลเดอร์ $($old.VirtualDirectories['/'].PhysicalPath), app pool $($old.ApplicationPoolName))"
-  }
-  $rootApp = $site.Applications['/']
-  $rootApp.ApplicationPoolName = $PoolName
-  $rootApp.VirtualDirectories['/'].PhysicalPath = $siteDir
-  try { $rootApp.SetAttributeValue('preloadEnabled', $true) } catch { }
+    # ---- ใช้โดเมนเอง: root ของ site คือระบบนี้
+    if (-not $site) {
+      $name = if ($SiteName) { $SiteName } else { 'visitor-permit' }
+      $site = $iis.Sites.Add($name, 'http', "*:80:$HostName", $siteDir)
+      Write-Ok "สร้าง site $name (http :80 $HostName)"
+    } else {
+      $old = $site.Applications['/']
+      Write-Ok "ใช้ site '$($site.Name)' ที่มีอยู่ (เดิม: โฟลเดอร์ $($old.VirtualDirectories['/'].PhysicalPath), app pool $($old.ApplicationPoolName))"
+    }
+    $rootApp = $site.Applications['/']
+    $rootApp.ApplicationPoolName = $PoolName
+    $rootApp.VirtualDirectories['/'].PhysicalPath = $siteDir
+    try { $rootApp.SetAttributeValue('preloadEnabled', $true) } catch { }
 
-  $allBindings = @(foreach ($s in $iis.Sites) { foreach ($b in $s.Bindings) { [pscustomobject]@{ Site = $s.Name; Protocol = $b.Protocol; Info = $b.BindingInformation } } })
-  # http :80 ของโดเมน → เปลี่ยนไป https ให้ (ถ้ายังไม่มี site ไหนรับ)
-  if (-not ($allBindings | Where-Object { $_.Protocol -eq 'http' -and $_.Info -like "*:80:$HostName" })) {
-    $null = $site.Bindings.Add("*:80:$HostName", 'http')
-    Write-Ok "เพิ่ม binding http :80 $HostName (เปลี่ยนไป https ให้เอง)"
-  }
-  # binding ทดสอบจากในเครื่องเท่านั้น (เปิดหน้าเว็บจากเครื่องนี้ได้โดยไม่ต้องผ่าน https)
-  $localInfo = "127.0.0.1:${LocalPort}:"
-  $probe = "http://127.0.0.1:$LocalPort"
-  if ($allBindings | Where-Object { $_.Site -eq $site.Name -and $_.Info -eq $localInfo }) { }
-  elseif (($allBindings | Where-Object { $_.Info -like "*:${LocalPort}:*" }) -or
-          (Get-NetTCPConnection -LocalPort $LocalPort -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -ne 4 })) {
-    Write-Warn "พอร์ต $LocalPort ถูกใช้อยู่ — ไม่เพิ่ม binding ทดสอบ (ใส่ -LocalPort <พอร์ตอื่น> ถ้าต้องการ)"
-    $probe = $null
-  } else {
-    $null = $site.Bindings.Add($localInfo, 'http')
-    Write-Ok "เพิ่ม binding ทดสอบ http://127.0.0.1:$LocalPort (เข้าได้จากเครื่องนี้เท่านั้น)"
+    $allBindings = @(foreach ($s in $iis.Sites) { foreach ($b in $s.Bindings) { [pscustomobject]@{ Site = $s.Name; Protocol = $b.Protocol; Info = $b.BindingInformation } } })
+    # http :80 ของโดเมน → เปลี่ยนไป https ให้ (ถ้ายังไม่มี site ไหนรับ)
+    if (-not ($allBindings | Where-Object { $_.Protocol -eq 'http' -and $_.Info -like "*:80:$HostName" })) {
+      $null = $site.Bindings.Add("*:80:$HostName", 'http')
+      Write-Ok "เพิ่ม binding http :80 $HostName (เปลี่ยนไป https ให้เอง)"
+    }
+    # binding ทดสอบจากในเครื่องเท่านั้น (เปิดหน้าเว็บจากเครื่องนี้ได้โดยไม่ต้องผ่าน https)
+    $localInfo = "127.0.0.1:${LocalPort}:"
+    $probe = "http://127.0.0.1:$LocalPort"
+    if ($allBindings | Where-Object { $_.Site -eq $site.Name -and $_.Info -eq $localInfo }) { }
+    elseif (($allBindings | Where-Object { $_.Info -like "*:${LocalPort}:*" }) -or
+            (Get-NetTCPConnection -LocalPort $LocalPort -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -ne 4 })) {
+      Write-Warn "พอร์ต $LocalPort ถูกใช้อยู่ — ไม่เพิ่ม binding ทดสอบ (ใส่ -LocalPort <พอร์ตอื่น> ถ้าต้องการ)"
+      $probe = $null
+    } else {
+      $null = $site.Bindings.Add($localInfo, 'http')
+      Write-Ok "เพิ่ม binding ทดสอบ http://127.0.0.1:$LocalPort (เข้าได้จากเครื่องนี้เท่านั้น)"
+    }
+    $varsPath = $site.Name
   }
 
-  # server variables ที่ web.config ตั้ง — อนุญาตเฉพาะ site นี้ (ไม่แตะค่าระดับเซิร์ฟเวอร์) ไม่งั้น IIS ตอบ 500.50
-  $vars = $apphost.GetSection('system.webServer/rewrite/allowedServerVariables', $site.Name).GetCollection()
+  # app pool นี้รันได้ที่เดียว (api ใช้พอร์ตเดียว) — ที่อื่นที่ยังใช้อยู่ (เช่น site kiin เดิมก่อนย้ายมา /enter) ปิดไว้
+  $target = if ($BasePath) { $BasePath } else { '/' }
+  foreach ($s in @($iis.Sites)) {
+    foreach ($a in @($s.Applications | Where-Object { $_.ApplicationPoolName -eq $PoolName })) {
+      if ($s.Name -eq $site.Name -and $a.Path -eq $target) { continue }
+      if ($a.Path -ne '/') {
+        Stop-Build "application $($a.Path) ใน site '$($s.Name)' ใช้ app pool $PoolName อยู่ด้วย — ลบ application นั้นใน IIS Manager ก่อน แล้วรันใหม่"
+      }
+      if (@($s.Applications).Count -gt 1) {
+        Stop-Build "site '$($s.Name)' ใช้ app pool $PoolName อยู่ด้วย (และมี application อื่น) — เปลี่ยน app pool ของ site นั้นใน IIS Manager ก่อน แล้วรันใหม่"
+      }
+      $s.ServerAutoStart = $false
+      try { if ([string]$s.State -eq 'Started') { $null = $s.Stop() } } catch { }
+      Write-Warn "ปิด site '$($s.Name)' (ที่อยู่เดิมของระบบนี้ — ใช้ app pool เดียวกัน เปิดพร้อมกันไม่ได้) เปิดคืนได้ใน IIS Manager"
+    }
+  }
+
+  # server variables ที่ web.config ตั้ง — อนุญาตเฉพาะ site/application นี้ (ไม่แตะค่าระดับเซิร์ฟเวอร์) ไม่งั้น IIS ตอบ 500.50
+  $vars = $apphost.GetSection('system.webServer/rewrite/allowedServerVariables', $varsPath).GetCollection()
   $have = @($vars | ForEach-Object { [string]$_['name'] })
   foreach ($v in 'HTTP_X_FORWARDED_PROTO', 'HTTP_X_FORWARDED_HOST', 'HTTP_X_FORWARDED_FOR') {
     if ($have -notcontains $v) { $e = $vars.CreateElement('add'); $e['name'] = $v; $null = $vars.Add($e) }
@@ -699,7 +787,7 @@ if ($SetupIis -or $IisOnly) {
   if ($siteState -ne 'Started') {
     try { $null = $site.Start(); Write-Ok "เปิด site $($site.Name)" } catch { Write-Warn "เปิด site $($site.Name) ไม่ได้: $($_.Exception.Message) — เปิดเองใน IIS Manager" }
   }
-  if ($probe) { Test-AppResponds $probe }
+  if ($probe) { Test-AppResponds $probe $probeHost }
 
   $hasHttps = @($site.Bindings | Where-Object { $_.Protocol -eq 'https' }).Count -gt 0
   $certNote = if ($hasHttps) { '' } else {
@@ -708,7 +796,7 @@ if ($SetupIis -or $IisOnly) {
   Write-Host @"
 
   ✔ IIS รันระบบแล้ว — ไม่ต้องใช้ service / install\2-services.bat
-    - เปิด https://$HostName ต้องเห็นหน้า login (IIS เปิด web + api ให้เองเมื่อมีคำขอแรก และหลังรีสตาร์ทเครื่อง)$certNote
+    - เปิด $siteUrl ต้องเห็นหน้า login (IIS เปิด web + api ให้เองเมื่อมีคำขอแรก และหลังรีสตาร์ทเครื่อง)$certNote
     - log: $iisLogs\web_*.log (web) และ $iisLogs\api.log (api)
     - อัปเดตเวอร์ชันใหม่: git pull แล้ว .\build.ps1 (Run as administrator) — หยุด/เปิด app pool ให้เอง
     - มีปัญหากับ site อื่น: คืนค่า IIS ทั้งหมดด้วย $inetsrv\appcmd.exe restore backup $iisBackup

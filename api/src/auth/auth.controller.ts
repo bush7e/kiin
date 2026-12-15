@@ -20,6 +20,16 @@ class ChangePasswordDto {
 
 const SESSION_HOURS = 12;
 
+/** Cookie path = the sub-path of PUBLIC_URL (e.g. /enter), so the session cookie is not sent to other apps on the same host. */
+function cookiePath(): string {
+  try {
+    const p = new URL(process.env.PUBLIC_URL ?? '').pathname.replace(/\/+$/, '');
+    return p || '/';
+  } catch {
+    return '/';
+  }
+}
+
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -46,6 +56,7 @@ export class AuthController {
       sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',
       maxAge: SESSION_HOURS * 3600 * 1000,
+      path: cookiePath(),
     });
     await this.prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     return this.me(payload);
@@ -55,7 +66,7 @@ export class AuthController {
   @Post('logout')
   @HttpCode(204)
   logout(@Res({ passthrough: true }) res: Response) {
-    res.clearCookie(AUTH_COOKIE);
+    res.clearCookie(AUTH_COOKIE, { path: cookiePath() });
   }
 
   /**
