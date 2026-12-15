@@ -7,6 +7,7 @@
 
 ## 15 ธ.ค. 2569
 
+- Deploy บน IIS (user): เพิ่ม `build.ps1` (build/อัปเดต + ตั้ง IIS ด้วย `-SetupIis`/`-IisOnly`) และ `iis/web.config` (reverse proxy → :3000, http→https, win-acme, 15 MB) — DEPLOY.md ข้อ 7 / 11 แก้ตาม, รายละเอียดใน running.md. ยังไม่ได้ลองบน IIS จริง.
 - ล้างข้อมูลเดโมใน dev DB (user, ~11:45): คำขอ 34 รายการ ผู้เข้าพื้นที่ รถ บันทึกป้อม รูปบัตร ประวัติอบรม/พฤติกรรม แจ้งเตือน audit log — เลขคำขอเริ่ม 0001 ใหม่ (id ในตารางนับต่อ).
   เก็บผู้ใช้ 23 คน, ผู้จัดการฝ่าย, การตั้งค่า, ชุดอบรม, เอกสาร. สำรองไว้ที่ `handover/backup-before-demo-wipe-20261215/` (pg_dump + uploads, มีข้อมูลบัตร — ห้ามส่งต่อ).
 - สแกนบัตรรถให้เห็นเฉพาะคนในรถ: ทำแล้ว user ให้ย้อนกลับ (ยังแสดงทั้งคณะ) — patch เก็บที่ `handover/old/scan-pass-own-people-only.patch`.

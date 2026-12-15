@@ -65,7 +65,7 @@ CREATE DATABASE visitor_permit OWNER visitor ENCODING 'UTF8' TEMPLATE template0;
 
 1. `install\1-setup.bat` — ถามค่า (ฐานข้อมูล, https://โดเมน, รหัส CyberHRM) แล้วสร้าง `api/.env` (สุ่ม `JWT_SECRET` ให้เอง; ชุด zip READY ไม่ต้องใส่ค่า CyberHRM เพราะมีให้แล้ว) → ติดตั้ง → สร้างตาราง → seed → นำเข้าแบบฟอร์มและชุดอบรม → build ทำซ้ำได้ ไม่ทับข้อมูลเดิม
 2. `install\2-services.bat` — รัน "ในฐานะผู้ดูแล (Run as administrator)" ลงทะเบียน api + web เป็น service ด้วย NSSM (ต้องมี `nssm.exe` ในโฟลเดอร์ `install\` หรือใน PATH)
-3. ตั้ง HTTPS ที่ IIS ตามข้อ 7 แล้วรัน `install\3-check.bat` — ตรวจ `.env`, ฐานข้อมูล, CyberHRM, service ทั้งสองตัว, HTTPS และบัญชีทดลองที่ยังใช้รหัส 0000 (✔ ผ่าน / ⚠ เตือน / ✖ ต้องแก้)
+3. ตั้ง HTTPS ที่ IIS ตามข้อ 7 (`build.ps1 -IisOnly -HostName <โดเมน>` + win-acme) แล้วรัน `install\3-check.bat` — ตรวจ `.env`, ฐานข้อมูล, CyberHRM, service ทั้งสองตัว, HTTPS และบัญชีทดลองที่ยังใช้รหัส 0000 (✔ ผ่าน / ⚠ เตือน / ✖ ต้องแก้)
 
 > สคริปต์ทดสอบบน Windows แล้ว (ติดตั้งจาก zip บนฐานข้อมูลเปล่า) ยกเว้นส่วน service (NSSM) และ HTTPS ซึ่งขึ้นกับเซิร์ฟเวอร์จริง
 > ถ้าใช้ Linux ทำตามข้อ 4–6 ด้านล่างแทน
@@ -220,9 +220,38 @@ server {
 
 ### IIS (Windows)
 
-ติดตั้ง **URL Rewrite** + **Application Request Routing (ARR)** → เปิด proxy ใน ARR → สร้าง site ผูกโดเมนกับใบรับรองที่พอร์ต 443
-→ กฎ Rewrite ทุก URL ไปที่ `http://127.0.0.1:3000/{R:1}` · ตั้ง `maxAllowedContentLength` ≥ 15 MB
-ใบรับรองฟรี: **win-acme** (https://www.win-acme.com)
+ไฟล์ที่ใช้: **`iis\web.config`** (กฎ reverse proxy) และ **`build.ps1`** (build + ตั้ง IIS ให้อัตโนมัติ)
+
+1. ติดตั้ง **URL Rewrite 2.1** (https://www.iis.net/downloads/microsoft/url-rewrite) และ **Application Request Routing 3.0** (https://www.iis.net/downloads/microsoft/application-request-routing)
+2. เปิด PowerShell แบบ **Run as administrator** ที่โฟลเดอร์ระบบ แล้วรัน
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\build.ps1 -IisOnly -HostName visitor.surinsugar.com
+   ```
+
+   สคริปต์จะ: เปิด proxy ของ ARR (ส่ง Host เดิมต่อ, ไม่พักข้อมูล, timeout 5 นาที, ไม่ใส่พอร์ตใน X-Forwarded-For) → อนุญาต server variable
+   `HTTP_X_FORWARDED_PROTO` / `HTTP_X_FORWARDED_HOST` → สร้าง app pool `visitor-permit` (No Managed Code) → สร้าง site `visitor-permit`
+   ที่ http :80 ผูกโดเมน ชี้ physical path ไปที่ **โฟลเดอร์ `iis\`** → ให้ IIS อ่านโฟลเดอร์นั้นได้
+3. ขอใบรับรองด้วย **win-acme** (https://www.win-acme.com): รัน `wacs.exe` แบบ administrator → เลือก site `visitor-permit` → จะเพิ่ม binding https :443 และต่ออายุให้เอง
+   (หรือใช้ใบรับรองของบริษัท: IIS Manager → Bindings → Add https :443)
+
+กฎใน `iis\web.config`: ปล่อย `/.well-known/acme-challenge/` ให้ IIS ตอบเอง (win-acme) · `http://` → `https://` · ที่เหลือส่งต่อ `http://127.0.0.1:3000`
+พร้อม `X-Forwarded-Proto: https` · รับไฟล์สูงสุด 15 MB · ปิดการบีบอัดของ IIS (Next.js บีบอัดเอง) · ส่งหน้า error ของระบบผ่านไปตรง ๆ
+
+> **ห้ามชี้ physical path ของ site ไปที่โฟลเดอร์หลักของระบบ** — ในนั้นมี `api\.env` (รหัสผ่าน) ให้ชี้ไปที่ `iis\` ซึ่งมีแค่ `web.config`
+> IIS ตอบ **500.50** = ยังไม่ได้อนุญาต server variables (รัน `build.ps1 -IisOnly` ซ้ำ) · **502.3** = service visitor-web ไม่ทำงาน
+
+#### build / อัปเดตด้วย `build.ps1`
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1            # build ใหม่ทั้ง api + web แล้วเปิด service
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupIis -HostName visitor.surinsugar.com   # build + ตั้ง IIS
+```
+
+ทำ: หยุด service `visitor-api` / `visitor-web` → `npm ci` → `prisma generate` → `prisma migrate deploy` → build api → `npm ci` → build web
+→ เปิด service → ตรวจว่า `http://127.0.0.1:3000/login` และ `/api` ตอบ — **ไม่ seed และไม่ลบข้อมูล** (ติดตั้งครั้งแรกยังใช้ `install\1-setup.bat`)
+ตัวเลือก: `-SkipInstall` (ข้าม `npm ci`), `-NoRestart` (ไม่เปิด service), `-SiteName` (ชื่อ site/app pool, ค่าเริ่มต้น `visitor-permit`)
+ต้อง Run as administrator เมื่อมี service อยู่แล้ว (ต้องหยุด service ก่อน build)
 
 ## 8. ไฟร์วอลล์
 
@@ -279,6 +308,8 @@ cd api && npm ci && npx prisma migrate deploy && npm run build
 cd ../web && npm ci && npm run build
 # เปิด service ทั้งสอง
 ```
+
+Windows: หลังแตกโค้ดใหม่ทับ รัน `powershell -ExecutionPolicy Bypass -File .\build.ps1` (Run as administrator) — หยุด service, build, เปิด service ให้เอง
 
 **ห้ามใช้ `prisma migrate reset` หรือ `prisma migrate dev` บนเซิร์ฟเวอร์จริง** — จะลบข้อมูลทั้งหมด
 
