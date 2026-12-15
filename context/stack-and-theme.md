@@ -5,7 +5,7 @@
 - `api/` — NestJS 11 + Prisma 6 + PostgreSQL, port 4000, global prefix `/api`. JWT in httpOnly cookie `svp_token`.
 - `web/` — Next.js 15 (App Router, client components) + React 19 + Tailwind 4, port 3000.
   `/api/*` is proxied to the API by `next.config.ts` rewrites, so the cookie is same-origin.
-- Dev DB: `npm run db` (in `api/`) starts `embedded-postgres` on port 5433, data in `api/.pgdata` (forced UTF-8).
+- Dev DB: `npm run db` (in `api/`) starts `embedded-postgres` on port 5433, data in `api/.pgdata` (forced UTF-8). User, password, port and database name come from `DATABASE_URL` in `api/.env` (15 ธ.ค. 2569, user) — nothing is hard-coded in `dev-db.mjs`. The password is stored in the cluster when it is first created, so editing `.env` alone does not change it (the script then stops with a clear message).
 - Employee login: CyberHRM on SQL Server `192.168.20.9`, view `V_Bank` (see "HR integration").
 
 Key files: `api/prisma/schema.prisma`, `api/src/requests/workflow.service.ts` (all approval steps),
