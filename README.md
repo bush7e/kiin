@@ -13,7 +13,7 @@
 |---|---|
 | `api/` | หลังบ้าน — NestJS 11 + Prisma 6 + PostgreSQL (port 4000, prefix `/api`) |
 | `api/prisma/schema.prisma` | โครงสร้าง database ทั้งหมด |
-| `api/prisma/seed.ts` | ข้อมูลตั้งต้น + บัญชีทดลอง + คำขอตัวอย่าง |
+| `api/prisma/seed.ts` | ข้อมูลตั้งต้น + บัญชีทดลอง (ไม่มีคำขอตัวอย่าง) |
 | `web/` | หน้าบ้าน — Next.js 15 + React 19 + Tailwind 4 (port 3000) |
 
 หน้าบ้านเรียก `/api/*` แล้ว Next.js ส่งต่อไปหลังบ้าน (ดู `web/next.config.ts`) ทำให้ cookie login อยู่ domain เดียวกัน

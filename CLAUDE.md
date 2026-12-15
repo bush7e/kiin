@@ -151,7 +151,7 @@ Verified: HR connection, HR search, wrong-password rejection, and **a successful
   The position → role counts below were also taken before this fix and should be recounted on working staff before use.
 - Email / LINE Messaging API notifications (hook point: `NotificationsService.toUsers`). LINE Notify is discontinued.
 - Visitor type: "ผู้รับเหมา" is its own type since 14 ธ.ค. 2569 (user; created by `npm run handover-data`) — check the printed FM form shows it as the customer expects.
-- Seed (`api/prisma/seed.ts`) still creates sample requests if the DB is reset; strip them before production.
+- Seed (`api/prisma/seed.ts`) creates master data + the 8 demo users only; the sample requests/news code was removed 15 ธ.ค. 2569 (user: no demo data in the zip). `.gitattributes` `export-ignore` keeps CLAUDE.md, `.claude`, `presentation/`, the mockups and qr-lan.html out of the IT zip.
 
 ## Demo accounts (local, password `0000` since 7 ธ.ค. 2569, user request; was `demo1234`)
 
