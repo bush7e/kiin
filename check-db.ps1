@@ -220,7 +220,11 @@ foreach ($t in $script:Todo) { $n++; Write-Host "  $n) $t" -ForegroundColor Yell
 if ($script:Bad -gt 0 -and ($installs.Count -eq 0 -or -not $db -or $db.Port -eq 5433)) {
   Write-Host @"
 
-  ลำดับติดตั้งฐานข้อมูลบนเซิร์ฟเวอร์ใหม่:
+  ทางลัด — ให้สคริปต์ทำให้ทั้งหมด (PowerShell แบบ Run as administrator):
+    .\build.ps1 -SetupDb -PublicUrl https://<โดเมน>
+    (ติดตั้ง PostgreSQL ถ้ายังไม่มี, สร้างผู้ใช้ + ฐานข้อมูล, ย้ายข้อมูลเดิม, เขียน api\.env แล้ว build)
+
+  หรือทำเอง:
     ก) ติดตั้ง PostgreSQL 16/17 (พอร์ต 5432) → ข) เปิด SQL Shell (psql) เข้าด้วยผู้ใช้ postgres แล้วรัน
          CREATE USER visitor WITH PASSWORD 'ตั้งรหัสยาวๆ';
          CREATE DATABASE visitor_permit OWNER visitor ENCODING 'UTF8' TEMPLATE template0;

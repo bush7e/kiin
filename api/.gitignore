@@ -3,4 +3,5 @@ dist
 .pgdata
 uploads
 .env
+.env.bak-*
 .tessdata

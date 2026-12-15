@@ -59,6 +59,8 @@ CREATE USER visitor WITH PASSWORD 'ตั้งรหัสยาวๆ';
 CREATE DATABASE visitor_permit OWNER visitor ENCODING 'UTF8' TEMPLATE template0;
 ```
 
+Windows: ข้ามข้อนี้ได้ — `build.ps1 -SetupDb` ติดตั้ง PostgreSQL และสร้างฐานข้อมูลให้ (ดู "ติดตั้งฐานข้อมูล + ย้ายข้อมูลด้วย `setup-db.ps1`" ในข้อ 7)
+
 ## ทางลัดบน Windows (แนะนำ) — 3 ไฟล์ในโฟลเดอร์ `install\`
 
 แทนที่จะทำข้อ 4–6 ด้วยมือ ใช้ 3 ไฟล์นี้ตามลำดับ (ดับเบิลคลิก หรือรันใน Command Prompt) — ต้องมี Node.js 22+ และ PostgreSQL (สร้างฐานข้อมูล UTF-8 ไว้แล้วตามข้อ 3) ก่อน
@@ -250,6 +252,31 @@ powershell -ExecutionPolicy Bypass -File .\check-db.ps1
 อ่านอย่างเดียว (ไม่แก้อะไร ไม่แสดงรหัสผ่าน): ติดตั้ง PostgreSQL หรือยัง → service ทำงาน/เปิดเองตอนบูตไหม → เปิดพอร์ตไหน
 → `DATABASE_URL` ใน `api\.env` ชี้ถูกพอร์ตไหม → login ได้ไหม, เป็น UTF8 ไหม, มีตาราง/ผู้ใช้หรือยัง — ท้ายสุดสรุปสิ่งที่ต้องทำตามลำดับ
 
+#### ติดตั้งฐานข้อมูล + ย้ายข้อมูลด้วย `setup-db.ps1`
+
+```powershell
+# เซิร์ฟเวอร์ (Run as administrator): ติดตั้ง/ตั้งฐานข้อมูล แล้ว build ต่อในคำสั่งเดียว
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupDb -PublicUrl https://visitor.surinsugar.com
+
+# ย้ายข้อมูลจากเครื่องอื่น: บนเครื่องเดิมส่งออกก่อน → ได้ backup\visitor-export-*.dump (+ -uploads.zip)
+powershell -ExecutionPolicy Bypass -File .\setup-db.ps1 -Export
+# คัดลอกทั้งสองไฟล์ไว้โฟลเดอร์เดียวกันบนเซิร์ฟเวอร์ แล้ว
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupDb -DumpFile D:\visitor-export-....dump -PublicUrl https://visitor.surinsugar.com
+```
+
+ทำ (รันซ้ำได้ — **ไม่ลบและไม่ทับข้อมูลที่มีอยู่**, ไม่แสดงรหัสผ่าน):
+1. ยังไม่มี PostgreSQL → ดาวน์โหลดตัวติดตั้งของ EnterpriseDB (รุ่น 17, ~360 MB) ตรวจลายเซ็น แล้วติดตั้งแบบไม่ถาม (ไม่ลง pgAdmin/StackBuilder)
+   เครื่องไม่มีอินเทอร์เน็ต: วางไฟล์ `postgresql-*-windows-x64.exe` ไว้ใน `install\` หรือใส่ `-Installer <ไฟล์>` (เรียก `setup-db.ps1` ตรง)
+   รหัสผู้ใช้ `postgres` สุ่มให้และเก็บไว้ใน `api\.env` (`POSTGRES_PASSWORD` — ระบบไม่ได้ใช้ เก็บไว้ให้ IT) · มี PostgreSQL อยู่แล้ว = ถามรหัส `postgres`
+2. สร้างผู้ใช้ `visitor` (รหัสสุ่ม) + ฐานข้อมูล `visitor_permit` แบบ UTF8
+3. ฐานข้อมูลใหม่ยังว่าง → ย้ายข้อมูลเข้ามาจาก `-DumpFile` (พร้อมไฟล์แนบใน `-uploads.zip`) หรือจาก `DATABASE_URL` เดิมใน `api\.env`
+   (เช่น ฐานข้อมูลทดลองพอร์ต 5433 ใน `api\.pgdata` — สคริปต์เปิดให้ชั่วคราวแล้วปิด) แล้วนับผู้ใช้/คำขอเทียบกับต้นทาง
+   ไม่มีข้อมูลให้ย้าย → `build.ps1` ใส่ข้อมูลตั้งต้นให้ (seed + แบบฟอร์ม PDF + ชุดอบรม) เหมือน `install\1-setup.bat`
+4. แก้ `DATABASE_URL` ใน `api\.env` (สำรองไฟล์เดิมเป็น `api\.env.bak-วันที่`) — ใส่ `-PublicUrl` ด้วย จะตั้ง `NODE_ENV=production`, `HOST=127.0.0.1`, `PUBLIC_URL` และสุ่ม `JWT_SECRET` ถ้ายังเป็นค่าตัวอย่าง
+5. ค่าอื่นใน `api\.env` (CyberHRM ฯลฯ) ไม่แตะ · บันทึกการทำงาน `logs\setup-db-*.log`
+
+> ไฟล์ `.dump` / `-uploads.zip` มีข้อมูลส่วนบุคคล — ส่งต่อทางที่ปลอดภัยและลบเมื่อนำเข้าเสร็จ · ข้อมูลจากเครื่องทดลองมีบัญชีทดลอง (รหัส 0000) ติดมาด้วย ปิด/ลบก่อนเปิดใช้งาน (ข้อ 9)
+
 #### build / อัปเดตด้วย `build.ps1`
 
 ```powershell
@@ -266,7 +293,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupIis -HostName visitor
 - **build ล้มกลางทาง:** คืนไฟล์ build ชุดเดิม (`api\dist`, `web\.next`) แล้วเปิด service กลับ — ระบบใช้งานต่อด้วยเวอร์ชันเดิม (ตารางที่ migrate แล้วไม่ย้อนกลับ)
 - **บันทึกการทำงาน:** `logs\build-*.log` (20 ครั้งล่าสุด, ไม่มีรหัสผ่าน) — มีปัญหาส่งไฟล์นี้ให้ผู้พัฒนา
 - **ไฟล์สำรอง:** `backup\visitor-*.dump` (10 ชุดล่าสุด) มีข้อมูลส่วนบุคคล — สคริปต์ตั้งสิทธิ์ให้เฉพาะ Administrators/SYSTEM เปิดได้ · ใช้ `pg_dump` รุ่นใหม่สุดใน `C:\Program Files\PostgreSQL\` (ต้องไม่เก่ากว่า server) ไม่พบ = เตือนแล้วข้าม · ไม่แทนการสำรองรายวันในข้อ 10
-- **ไม่ seed และไม่ลบข้อมูล** — ติดตั้งครั้งแรกยังใช้ `install\1-setup.bat`
+- **ไม่ลบข้อมูล** และ seed เฉพาะฐานข้อมูลใหม่ที่ว่างจาก `-SetupDb` — ติดตั้งครั้งแรกใช้ `-SetupDb` หรือ `install\1-setup.bat`
 - ต้อง Run as administrator เมื่อมี service อยู่แล้ว (ต้องหยุด service ก่อน build)
 
 | ตัวเลือก | ความหมาย |
@@ -276,6 +303,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupIis -HostName visitor
 | `-NoBackup` | ไม่สำรองฐานข้อมูล (สำรองเองแล้ว / `pg_dump` คนละรุ่นกับ server) |
 | `-NoRestart` | build แล้วไม่เปิด service |
 | `-Force` | build ต่อแม้ `api\.env` ยังไม่ใช่ค่าเซิร์ฟเวอร์ (เครื่องทดลอง) |
+| `-SetupDb` (+ `-DumpFile`, `-PublicUrl`) | ติดตั้ง PostgreSQL / สร้างฐานข้อมูล / ย้ายข้อมูล / เขียน `api\.env` ก่อน build (ดูหัวข้อด้านบน) |
 | `-SetupIis` / `-IisOnly` + `-HostName` | ตั้ง IIS หลัง build / ตั้ง IIS อย่างเดียว · `-SiteName` ชื่อ site และ app pool (ค่าเริ่มต้น `visitor-permit`) |
 
 ## 8. ไฟร์วอลล์

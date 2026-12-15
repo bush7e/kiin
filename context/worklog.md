@@ -7,6 +7,7 @@
 
 ## 15 ธ.ค. 2569
 
+- เพิ่ม `setup-db.ps1` + `build.ps1 -SetupDb` (user): ติดตั้ง PostgreSQL ถ้ายังไม่มี, สร้างผู้ใช้/ฐานข้อมูล, ย้ายข้อมูลเดิม (จากฐานข้อมูลทดลอง 5433 หรือไฟล์ `-Export`), เขียน `DATABASE_URL` ลง `api/.env` — ลองย้ายจริงบนเครื่องนี้เข้า cluster ทดลองแล้ว, ส่วนดาวน์โหลด/ติดตั้ง PostgreSQL ยังไม่ได้ลอง. รายละเอียดใน running.md.
 - `api/scripts/dev-db.mjs` อ่านค่าเชื่อมต่อฐานข้อมูลจาก `DATABASE_URL` ใน `api/.env` แทนค่าที่เขียนไว้ในโค้ด (user); ไม่พิมพ์รหัสผ่านบนหน้าจอแล้ว.
 - Deploy บน IIS (user): เพิ่ม `build.ps1` (build/อัปเดต + ตั้ง IIS ด้วย `-SetupIis`/`-IisOnly`) และ `iis/web.config` (reverse proxy → :3000, http→https, win-acme, 15 MB) — DEPLOY.md ข้อ 7 / 11 แก้ตาม, รายละเอียดใน running.md. ยังไม่ได้ลองบน IIS จริง.
 - เพิ่ม `check-db.ps1` (user): ตรวจ PostgreSQL บนเซิร์ฟเวอร์ — ติดตั้งหรือยัง, service, พอร์ต, `DATABASE_URL` ชี้ถูกไหม, login ได้ไหม + บอกวิธีแก้ (อ่านอย่างเดียว).

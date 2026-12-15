@@ -4,6 +4,8 @@
 
 .DESCRIPTION
   ทำตามลำดับ:
+    0. (ถ้าใส่ -SetupDb) รัน setup-db.ps1: ติดตั้ง PostgreSQL ถ้ายังไม่มี, สร้างผู้ใช้ + ฐานข้อมูล, ย้ายข้อมูลเดิม,
+       เขียน DATABASE_URL ลง api\.env — ฐานข้อมูลใหม่ที่ว่างจะได้ข้อมูลตั้งต้น (seed + แบบฟอร์ม/ชุดอบรม) หลังสร้างตาราง
     1. ตรวจ Node.js 22+, api\.env (ต้องเป็นค่าสำหรับเซิร์ฟเวอร์) และเชื่อมฐานข้อมูลได้ — ไม่ผ่านจะหยุดก่อนแตะอะไร
     2. หยุด service visitor-api / visitor-web (ถ้ามี) — ไม่งั้น prisma generate และ build web ล้มเพราะไฟล์ถูกล็อก
     3. api: npm ci (เฉพาะเมื่อแพ็กเกจเปลี่ยน) → prisma generate → สำรองฐานข้อมูล → prisma migrate deploy → build
@@ -20,6 +22,14 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\build.ps1
   build + เปิด service ใหม่ (รันแบบ Run as administrator ถ้ามี service อยู่แล้ว)
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupDb -PublicUrl https://visitor.surinsugar.com
+  เซิร์ฟเวอร์ใหม่ (Run as administrator): ติดตั้ง PostgreSQL + ย้ายข้อมูลจาก DATABASE_URL เดิม + ตั้ง api\.env แล้ว build
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupDb -DumpFile D:\visitor-export-20261215-140000.dump -PublicUrl https://visitor.surinsugar.com
+  เหมือนข้างบน แต่นำข้อมูลเข้าจากไฟล์ที่ส่งออกด้วย setup-db.ps1 -Export บนเครื่องเดิม
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupIis -HostName visitor.surinsugar.com
@@ -48,7 +58,13 @@ param(
   # build แล้วไม่ต้องเปิด service
   [switch]$NoRestart,
   # build ต่อแม้ api\.env ยังไม่ใช่ค่าสำหรับเซิร์ฟเวอร์ (เช่น เครื่องทดลอง)
-  [switch]$Force
+  [switch]$Force,
+  # ติดตั้ง/ตั้งฐานข้อมูลก่อน build ด้วย setup-db.ps1 (ติดตั้ง PostgreSQL, ย้ายข้อมูล, เขียน api\.env)
+  [switch]$SetupDb,
+  # ใช้กับ -SetupDb: ไฟล์ .dump จาก setup-db.ps1 -Export ของเครื่องเดิม
+  [string]$DumpFile,
+  # ใช้กับ -SetupDb: https://<โดเมน> — ตั้ง NODE_ENV=production, HOST, PUBLIC_URL, JWT_SECRET ใน api\.env ให้ด้วย
+  [string]$PublicUrl
 )
 
 $ErrorActionPreference = 'Stop'
@@ -206,6 +222,8 @@ Write-Step 'ตรวจความพร้อม'
 if ($SkipInstall -and $CleanInstall) { Stop-Build 'ใส่ -SkipInstall กับ -CleanInstall พร้อมกันไม่ได้' }
 if (($SetupIis -or $IisOnly) -and -not $script:IsAdmin) { Stop-Build 'การตั้ง IIS ต้องเปิด PowerShell แบบ Run as administrator' }
 if (($SetupIis -or $IisOnly) -and -not $HostName) { Stop-Build 'ระบุโดเมนด้วย -HostName เช่น -HostName visitor.surinsugar.com' }
+if ($SetupDb -and $IisOnly) { Stop-Build 'ใส่ -SetupDb กับ -IisOnly พร้อมกันไม่ได้' }
+if (($DumpFile -or $PublicUrl) -and -not $SetupDb) { Stop-Build '-DumpFile และ -PublicUrl ใช้คู่กับ -SetupDb' }
 
 if (-not $IisOnly) {
   if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Stop-Build 'ไม่พบ node — ติดตั้ง Node.js 22 ขึ้นไป (https://nodejs.org) แล้วเปิด PowerShell ใหม่' }
@@ -213,6 +231,17 @@ if (-not $IisOnly) {
   $script:NodeMajor = [int]($nodeVersion.TrimStart('v').Split('.')[0])
   if ($script:NodeMajor -lt 22) { Stop-Build "ต้องใช้ Node.js 22 ขึ้นไป (เครื่องนี้ $nodeVersion)" }
   Write-Ok "Node.js $nodeVersion"
+}
+
+# ติดตั้ง/ตั้งฐานข้อมูลก่อน แล้วค่อยตรวจ api\.env ที่ setup-db.ps1 เขียนให้
+$script:DbSetup = $null
+if ($SetupDb) {
+  $setupArgs = @{ NoLog = $true; PassThru = $true }
+  if ($DumpFile) { $setupArgs.DumpFile = $DumpFile }
+  if ($PublicUrl) { $setupArgs.PublicUrl = $PublicUrl }
+  $script:DbSetup = & (Join-Path $Root 'setup-db.ps1') @setupArgs | Select-Object -Last 1
+  if ($LASTEXITCODE -ne 0 -or -not $script:DbSetup) { Stop-Build 'ตั้งฐานข้อมูลไม่สำเร็จ — ดูข้อความด้านบน แก้แล้วรันซ้ำได้ (ไม่ลบข้อมูลที่มีอยู่)' }
+  Write-Step 'ตรวจ api\.env'
 }
 
 $envFile = Join-Path $Api '.env'
@@ -238,7 +267,8 @@ if ($envProblems.Count -gt 0) {
     if (-not $IisOnly) { Write-Warn 'build ต่อเพราะใส่ -Force' }
   } else {
     Stop-Build "api\.env ยังไม่ใช่ค่าสำหรับเซิร์ฟเวอร์:`n$list
-  วิธีแก้: รัน install\1-setup.bat เพื่อสร้าง api\.env ใหม่ (ถ้าตั้งใจ build ด้วยค่านี้ เช่นเครื่องทดลอง ใส่ -Force)"
+  วิธีแก้: .\build.ps1 -SetupDb -PublicUrl https://<โดเมน> (ตั้งค่าใน api\.env ให้) หรือรัน install\1-setup.bat
+  (ถ้าตั้งใจ build ด้วยค่านี้ เช่นเครื่องทดลอง ใส่ -Force)"
   }
 }
 
@@ -263,7 +293,8 @@ if (-not $IisOnly) {
             else { 'ตรวจว่า service PostgreSQL ทำงานอยู่ และ host/port ใน DATABASE_URL ถูกต้อง' }
     Stop-Build "เชื่อมต่อฐานข้อมูลที่ $dbAt ไม่ได้ — $hint
   ตรวจละเอียด: .\check-db.ps1 (ติดตั้งโปรแกรมหรือยัง, service, พอร์ต, login)
-  วิธีแก้: ติดตั้ง PostgreSQL + สร้างฐานข้อมูล UTF-8 (DEPLOY.md ข้อ 3) แล้วรัน install\1-setup.bat เพื่อสร้าง api\.env ใหม่ จากนั้นรัน build.ps1 อีกครั้ง"
+  วิธีแก้: ให้สคริปต์ติดตั้ง PostgreSQL + ย้ายข้อมูล + ตั้ง api\.env ให้ (Run as administrator):
+    .\build.ps1 -SetupDb -PublicUrl https://<โดเมน>"
   }
 }
 
@@ -299,6 +330,11 @@ if (-not $IisOnly) {
   $null = Invoke-Native -Label 'สร้าง Prisma client (prisma generate)' -Dir $Api -Exe 'npx.cmd' -Arguments @('prisma', 'generate')
   Backup-Database
   $null = Invoke-Native -Label 'อัปเดตตารางฐานข้อมูล (prisma migrate deploy)' -Dir $Api -Exe 'npx.cmd' -Arguments @('prisma', 'migrate', 'deploy')
+  # ฐานข้อมูลใหม่ที่ setup-db.ps1 สร้างแล้วไม่มีข้อมูลย้ายมา: ใส่ข้อมูลตั้งต้นแบบเดียวกับ install\1-setup.bat
+  if ($script:DbSetup -and $script:DbSetup.Empty) {
+    $null = Invoke-Native -Label 'ข้อมูลตั้งต้น + บัญชีทดลอง (seed)' -Dir $Api -Exe 'npm.cmd' -Arguments @('run', 'seed')
+    $null = Invoke-Native -Label 'นำเข้าแบบฟอร์ม PDF + ชุดอบรม (handover-data)' -Dir $Api -Exe 'npm.cmd' -Arguments @('run', 'handover-data')
+  }
   Save-BuildOutput (Join-Path $Api 'dist')
   $null = Invoke-Native -Label 'build api' -Dir $Api -Exe 'npm.cmd' -Arguments @('run', 'build')
 
