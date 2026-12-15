@@ -61,19 +61,25 @@ export function overstayBase(car: { id: number; plate: string; factoryInAt: Date
 export async function pastOverstays(prisma: PrismaService | Prisma.TransactionClient, plates: string[], orgs: string[], excludeRequestId?: number) {
   const plateKeys = [...new Set(plates.map(plateKeyOf).filter(Boolean))];
   const orgKeys = [...new Set(orgs.map(orgKeyOf).filter(Boolean))];
-  if (!plateKeys.length && !orgKeys.length) return { byPlate: new Map<string, number>(), byOrg: new Map<string, number>() };
-  const rows = await prisma.factoryOverstay.findMany({
-    where: {
-      OR: [{ plateKey: { in: plateKeys } }, { orgKey: { in: orgKeys } }],
-      ...(excludeRequestId && { NOT: { requestId: excludeRequestId } }),
-    },
-    select: { plateKey: true, orgKey: true },
-  });
+  const rows = plateKeys.length || orgKeys.length
+    ? await prisma.factoryOverstay.findMany({
+        where: { OR: [{ plateKey: { in: plateKeys } }, { orgKey: { in: orgKeys } }] },
+        select: { plateKey: true, orgKey: true, requestId: true },
+      })
+    : [];
+  // Filtered here, not in SQL: NOT (requestId = x) would also drop rows whose request was deleted (requestId null).
+  const other = (r: { requestId: number | null }, reqId?: number) => reqId == null || r.requestId !== reqId;
   const byPlate = new Map<string, number>();
   const byOrg = new Map<string, number>();
-  for (const r of rows) {
+  for (const r of rows.filter((x) => other(x, excludeRequestId))) {
     if (plateKeys.includes(r.plateKey)) byPlate.set(r.plateKey, (byPlate.get(r.plateKey) ?? 0) + 1);
     if (orgKeys.includes(r.orgKey)) byOrg.set(r.orgKey, (byOrg.get(r.orgKey) ?? 0) + 1);
   }
-  return { byPlate, byOrg };
+  return {
+    byPlate,
+    byOrg,
+    /** earlier overstays of this plate / company on requests other than reqId (lists that mix several requests) */
+    plate: (plate: string, reqId: number) => rows.filter((x) => x.plateKey === plateKeyOf(plate) && other(x, reqId)).length,
+    org: (org: string, reqId: number) => rows.filter((x) => x.orgKey === orgKeyOf(org) && other(x, reqId)).length,
+  };
 }

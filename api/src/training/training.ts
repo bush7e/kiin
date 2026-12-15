@@ -556,7 +556,7 @@ export class TrainingController {
       views: req.trainingViews.map((v) => ({ id: v.id, by: v.user.fullName, viaLink: v.viaLink, createdAt: v.createdAt, rulesAckAt: v.rulesAckAt, videoEndedAt: v.videoEndedAt })),
       canSeeAnswers,
       /** The host (or admin) can send / resend the self-service link while it is open. */
-      link: req.requesterId === user.id || hasRole(user, 'ADMIN') ? { open: !this.training.linkClosedReason({ ...req, trainingSet: set }) } : null,
+      link: req.requesterId === user.id || hasRole(user, 'HR') ? { open: !this.training.linkClosedReason({ ...req, trainingSet: set }) } : null,
       visitors: req.visitors.map((v) => {
         const key = personKey(v);
         const p = key ? passes.get(key) : undefined;
@@ -588,7 +588,7 @@ export class TrainingController {
   private async ownRequestForLink(user: AuthUser, id: number) {
     const req = await this.prisma.request.findUnique({ where: { id }, include: { trainingSet: true, visitors: { orderBy: { seq: 'asc' } } } });
     if (!req) throw new NotFoundException('ไม่พบคำขอ');
-    if (req.requesterId !== user.id && !hasRole(user, 'ADMIN')) throw new ForbiddenException('ส่งลิงก์อบรมได้เฉพาะพนักงานเจ้าของคำขอ');
+    if (req.requesterId !== user.id && !hasRole(user, 'HR')) throw new ForbiddenException('ส่งลิงก์อบรมได้เฉพาะพนักงานเจ้าของคำขอ หรือ HR');
     // Requests saved before codes existed get them now.
     const missing = req.visitors.filter((v) => !v.trainingCode);
     if (missing.length) {

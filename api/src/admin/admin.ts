@@ -46,7 +46,7 @@ class MasterDto {
 
 class UserDto {
   @IsString() @MinLength(1) @MaxLength(20) employeeCode: string;
-  @IsString() @MinLength(3) @MaxLength(50) username: string;
+  @IsString() @MinLength(1) @MaxLength(50) username: string;
   @IsString() @MinLength(1) @MaxLength(150) fullName: string;
   @IsOptional() @IsString() @MaxLength(100) position?: string;
   @IsOptional() @IsInt() departmentId?: number | null;

@@ -8,7 +8,8 @@ import { isThaiNationalId } from './idcard';
 import { readMrz } from './mrz';
 
 /**
- * Reads a photo / scan of a Thai national ID card — or a passport photo page (foreigners, via its machine-readable zone) —
+ * Reads a photo / scan of a Thai national ID card — or a passport photo page (foreigners, via its machine-readable zone),
+ * or a Thai driving licence (user, 15 ธ.ค. 2569: the visitor forgot the ID card; it carries the same 13-digit ID number) —
  * and pulls out the fields the request form needs.
  *
  * Two engines:
@@ -27,8 +28,8 @@ export interface IdCardRead {
   /** YYYY-MM-DD card / passport expiry (null = not read, or a lifelong card) */
   expiryDate?: string | null;
   age: number | null;
-  /** what was recognised: Thai ID card, passport, or nothing */
-  docType: 'thai_id' | 'passport' | null;
+  /** what was recognised, or nothing */
+  docType: 'thai_id' | 'driving_licence' | 'passport' | null;
   /** passports: issuing country code, e.g. GBR */
   nationality?: string | null;
   /** passports: the number failed its check digit (likely an O/0-type misread) — the form asks to check it */
@@ -46,6 +47,7 @@ const toArabic = (s: string) => s.replace(/[๐-๙]/g, (d) => String(TH_DIGITS.
 
 const EN_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const TH_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const TH_MONTHS_FULL = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
 const TH_MONTHS_LOOSE = TH_MONTHS.map((m) => m.replace(/\./g, ''));
 
 export function ageOn(birth: string, on = new Date()) {
@@ -142,12 +144,47 @@ function findThaiName(text: string) {
   // prefer the line labelled "ชื่อตัวและชื่อสกุล", then any line starting with a title
   const labelled = lines.find((l) => /ชื่อตัว|ชื่อสกุล/.test(l));
   const candidates = [labelled, ...lines].filter(Boolean) as string[];
-  const re = new RegExp(`(${PREFIXES.map((p) => p.replace(/\./g, '\\.')).join('|')})\\s*([ก-๏]{2,})\\s+([ก-๏]{2,})`);
+  // "นายทะเบียน" (the registrar's signature on a driving licence) is not a name
+  const re = new RegExp(`(?!นาย\\s*ทะเบียน)(${PREFIXES.map((p) => p.replace(/\./g, '\\.')).join('|')})\\s*([ก-๏]{2,})\\s+([ก-๏]{2,})`);
   for (const l of candidates) {
     const m = l.replace(/ชื่อตัวและชื่อสกุล|ชื่อตัว|ชื่อสกุล/g, ' ').match(re);
     if (m) return `${m[1]}${m[2]} ${m[3]}`;
   }
   return null;
+}
+
+/** Words found on a Thai driving licence and not on an ID card. */
+const LICENCE_RE = /ใบอนุญาต|ขับรถ|สิ้นอายุ|กรมการขนส่ง|driv(?:ing|er)|licen[cs]e/i;
+
+/**
+ * Dates of a driving licence. Unlike the ID card, its labels stand BEFORE the date, months are written in full, and issue and
+ * expiry may share a line: "วันอนุญาต 5 มกราคม 2566  วันสิ้นอายุ 15 สิงหาคม 2571". Without a readable label, the earliest / latest of 3+ dates.
+ */
+function licenceDates(text: string) {
+  const dates: { iso: string; kind: 'birth' | 'issue' | 'expiry' | null }[] = [];
+  const re = new RegExp(`(\\d{1,2})\\s*(${TH_MONTHS_FULL.join('|')}|[A-Za-z]{3,9}|[ก-ฮ]{1,3}\\s*\\.\\s*[ก-ฮ]{1,2}\\s*\\.?)\\s*(\\d{4})`, 'g');
+  for (const line of text.split('\n')) {
+    let from = 0;
+    for (const m of line.matchAll(re)) {
+      const w = m[2].replace(/[\s.]/g, '');
+      const mon = Math.max(TH_MONTHS_FULL.indexOf(w), TH_MONTHS_LOOSE.indexOf(w), EN_MONTHS.indexOf(w.slice(0, 3).toLowerCase())) + 1;
+      const label = line.slice(from, m.index);
+      from = m.index! + m[0].length;
+      const d = mon ? iso(Number(m[3]), mon, Number(m[1])) : null;
+      if (d) dates.push({ iso: d, kind: /birth|เกิด/i.test(label) ? 'birth' : /expir|อายุ/i.test(label) ? 'expiry' : /issue|อนุญาต/i.test(label) ? 'issue' : null });
+    }
+  }
+  const uniq = [...new Set(dates.map((x) => x.iso))].sort();
+  return {
+    birthDate: dates.find((x) => x.kind === 'birth')?.iso ?? (uniq.length >= 3 ? uniq[0] : null),
+    expiryDate: dates.find((x) => x.kind === 'expiry')?.iso ?? (uniq.length >= 3 ? uniq[uniq.length - 1] : null),
+  };
+}
+
+/** "Name MR. SOMCHAI JAIDEE" — title, given name and surname on one line. */
+function licenceEnglishName(text: string) {
+  const m = text.match(/\b(MR|MRS|MISS|MS)\b\.?\s*([A-Z]{2,})\s+([A-Z]{2,})/i);
+  return m ? `${m[1]}. ${m[2]} ${m[3]}` : null;
 }
 
 function findEnglishName(text: string) {
@@ -250,9 +287,22 @@ async function readLocal(buf: Buffer): Promise<IdCardRead> {
   const reads: ReturnType<typeof extract>[] = [];
   const done = () => {
     const f = merged();
-    return !!(f.idCardNo && f.thai && f.birthDate);
+    return !!(f.idCardNo && f.thai && f.birthDate && (!isLicence() || f.expiryDate));
   };
-  const merged = () => ({
+  const texts: string[] = [];
+  const isLicence = () => texts.some((t) => LICENCE_RE.test(t));
+  const merged = () => {
+    const id = cardFields();
+    if (!isLicence()) return id;
+    const d = texts.map(licenceDates);
+    return {
+      ...id,
+      english: texts.map(licenceEnglishName).find(Boolean) ?? id.english,
+      birthDate: d.find((x) => x.birthDate)?.birthDate ?? null,
+      expiryDate: d.find((x) => x.expiryDate)?.expiryDate ?? null,
+    };
+  };
+  const cardFields = () => ({
     idCardNo: reads.find((r) => r.idCardNo)?.idCardNo ?? null,
     thai: reads.find((r) => r.thai)?.thai ?? null,
     english: reads.find((r) => r.english)?.english ?? null,
@@ -264,11 +314,12 @@ async function readLocal(buf: Buffer): Promise<IdCardRead> {
     await w.setParameters({ tessedit_pageseg_mode: psm });
     const text = toArabic((await w.recognize(image)).data.text);
     pageText ||= text;
+    texts.push(text);
     reads.push(extract(text));
   };
   await run(img, PSM.SINGLE_BLOCK);
   // No Thai ID number on the first read: maybe it is a passport (foreign visitor).
-  if (!merged().idCardNo) {
+  if (!merged().idCardNo && !isLicence()) {
     const pass = await readPassport(img, pageText);
     if (pass) return pass;
   }
@@ -289,7 +340,7 @@ async function readLocal(buf: Buffer): Promise<IdCardRead> {
     birthDate: f.birthDate,
     expiryDate: f.expiryDate,
     age: f.birthDate ? ageOn(f.birthDate) : null,
-    docType: f.idCardNo ? 'thai_id' : null,
+    docType: isLicence() ? 'driving_licence' : f.idCardNo ? 'thai_id' : null,
     engine: 'local',
   };
 }
@@ -299,8 +350,8 @@ async function readLocal(buf: Buffer): Promise<IdCardRead> {
 const SCHEMA = {
   type: 'object',
   properties: {
-    document: { type: 'string', enum: ['thai_id', 'passport', 'other'] },
-    id_number: { type: ['string', 'null'], description: 'Thai ID: 13 digits. Passport: the passport number. No spaces or dashes.' },
+    document: { type: 'string', enum: ['thai_id', 'driving_licence', 'passport', 'other'] },
+    id_number: { type: ['string', 'null'], description: 'Thai ID card or Thai driving licence: the 13-digit national ID number (on a licence never the licence number). Passport: the passport number. No spaces or dashes.' },
     full_name: { type: ['string', 'null'], description: 'Thai ID: Thai title + given name + surname, e.g. นายสมชาย ใจดี. Passport: given names then surname in Latin letters, e.g. John Smith' },
     nationality: { type: ['string', 'null'], description: 'Passport only: 3-letter issuing country code, e.g. GBR' },
     birth_date: { type: ['string', 'null'], description: 'YYYY-MM-DD in the Christian era (convert from the Buddhist year by subtracting 543)' },
@@ -327,7 +378,7 @@ async function readClaude(buf: Buffer): Promise<IdCardRead> {
           {
             type: 'text',
             text:
-              'This is a photo or photocopy of a Thai national ID card or a passport photo page, uploaded by a company employee registering a visitor. ' +
+              'This is a photo or photocopy of a Thai national ID card, a Thai driving licence or a passport photo page, uploaded by a company employee registering a visitor. ' +
               'Read the ID or passport number, the full name, the date of birth and the expiry date (for a passport, the machine-readable lines at the bottom are the most reliable). ' +
               'Use null for anything you cannot read clearly — never guess.',
           },
@@ -339,7 +390,7 @@ async function readClaude(buf: Buffer): Promise<IdCardRead> {
   if (msg.stop_reason === 'refusal') throw new Error('refusal');
   const textBlock = msg.content.find((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text');
   if (!textBlock) throw new Error('no text');
-  const out = JSON.parse(textBlock.text) as { document: 'thai_id' | 'passport' | 'other'; id_number: string | null; full_name: string | null; nationality: string | null; birth_date: string | null; expiry_date?: string | null };
+  const out = JSON.parse(textBlock.text) as { document: NonNullable<IdCardRead['docType']> | 'other'; id_number: string | null; full_name: string | null; nationality: string | null; birth_date: string | null; expiry_date?: string | null };
   const raw = out.id_number?.toUpperCase().replace(/[^A-Z0-9]/g, '') ?? '';
   const idCardNo = out.document === 'passport' ? (/^[A-Z0-9]{5,20}$/.test(raw) ? raw : null) : isThaiNationalId(raw) ? raw : null;
   const birthDate = out.birth_date && /^\d{4}-\d{2}-\d{2}$/.test(out.birth_date) ? out.birth_date : null;

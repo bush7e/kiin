@@ -18,3 +18,9 @@ export function fmtIdCard(v?: string | null) {
   if (!v) return '';
   return /^[\dx]{13}$/.test(v) ? `${v[0]}-${v.slice(1, 5)}-${v.slice(5, 10)}-${v.slice(10, 12)}-${v[12]}` : v;
 }
+
+/** The document shown at ป้อม 1 (a driving licence when the ID card was forgotten). */
+export type CardDoc = 'thai_id' | 'driving_licence' | 'passport';
+export const CARD_DOC: Record<CardDoc, string> = { thai_id: 'บัตรประชาชน', driving_licence: 'ใบขับขี่', passport: 'พาสปอร์ต' };
+/** "บัตร" when the document is not known (typed by hand, older records) */
+export const cardDocName = (d?: string | null) => CARD_DOC[d as CardDoc] ?? 'บัตร';

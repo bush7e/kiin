@@ -310,6 +310,7 @@ has expired — warnings only) → `PUT /gate/visitors/:id/id-card` saves `idCar
 whose nearest label on the same line is "วันบัตรหมดอายุ/Date of Expiry", else the latest of 3+ dates; passport: MRZ; Claude engine: `expiry_date`).
 Tested on a generated fake card: number, name, birth date, expiry all read. **HR receives it through ค้นหาบุคคล**: list shows age + card expiry,
 profile shows ชื่อตามบัตร / วันเกิด / บัตรหมดอายุ, the Excel export has those columns.
+**Driving licence instead of a forgotten ID card (user, 15 ธ.ค. 2569):** the same "สแกนบัตร" button reads a Thai driving licence (`LICENCE_RE`, `licenceDates` in idcard-ocr.ts: full month names, labels before the dates, lifelong = no expiry) and takes the **13-digit national ID number** on it, so the person key is unchanged; the 8-digit licence number is refused (web + API). The guard can switch the document type; stored in `RequestVisitor.idCardDocType` (thai_id | driving_licence | passport, null = typed; migration `20261215100000_card_doc_type`) and shown to HR (id-cards chip, profile, Excel "เอกสารที่ใช้"); expiry labels name the document. An expired licence only warns. Tested on 6 generated licences, 6/6; never on a real one.
 **HR page "ข้อมูลบัตรผู้เข้าพื้นที่" + pop-up (user, 12 ธ.ค. 2569):** HR must copy each card into their own records. `/id-cards` (menu for HR, badge `tasks.idCards`;
 API `api/src/people/id-cards.ts`, `@Roles('HR')`): tabs รอบันทึก / บันทึกแล้ว / ทั้งหมด, search + date range, every field with a copy button, "ดูรูปบัตร",
 **"บันทึกแล้ว"** (`PUT /id-cards/:visitorId {done}` → `RequestVisitor.hrRecordedAt/hrRecordedById`, migration `20261212180000_visitor_hr_recorded`, audited entity `id_card`).
@@ -336,7 +337,9 @@ the 60-minute clock is **per car**, repeat offences are matched by **plate + com
   (ป้อม 2 exit, or a ป้อม 1 exit with the ป้อม 2 exit forgotten) the stay ends. `GateService.notifyFactoryOver` runs every minute: past 60 min → notify the SECURITY + CLERK roles
   (type `FACTORY_OVERTIME`, once per stay) and create a `FactoryOverstay` row (table `factory_overstays`, copies of plate / company / request number, kept if the request is deleted);
   the exit fills `exitedAt` + final minutes. People without a car have no timer.
-- **Repeat offences**: `pastOverstays` (by `plateKeyOf` = plate without spaces/dashes, and `orgKeyOf` = company name without บริษัท/จำกัด/spaces). On submit a match → CLERK notified
+- **Live countdown (user, 15 ธ.ค. 2569):** `CarClock` (gate-shared.tsx) ticks every second as mm:ss from `factoryInAt`, orange for the last 10 min, then red counting up; `big` = the large digits in the "รถในโซนโรงงาน" cards. `web/lib/clock.ts` corrects a wrong device clock from the API replies' `Date` header.
+- **Contact numbers (user, 15 ธ.ค. 2569):** `CarContacts` (gate-shared.tsx) shows call buttons for the visiting party (`applicantPhone`) and the host employee from the last 10 minutes on and while over, in the "รถในโซนโรงงาน" cards and the gate dialog; the FACTORY_OVERTIME alert has both numbers too. Demo user `r` got a made-up phone 0890000000.
+- **Repeat offences** (counting fixed 15 ธ.ค. 2569: "before" = overstays on *other* requests, filtered in JS because `NOT {requestId}` in SQL also dropped rows of deleted requests; lists use `past.plate()/past.org()` per request): `pastOverstays` (by `plateKeyOf` = plate without spaces/dashes, and `orgKeyOf` = company name without บริษัท/จำกัด/spaces). On submit a match → CLERK notified
   (type `FACTORY_REPEAT`); the request page (staff roles) shows an amber warning (`factoryRepeat` in the detail API); gate dialog + factory-cars list show counts.
 - **Role ธุรการ = `CLERK`** (RoleCode, migration above). Menu "รถเข้าพื้นที่ (ธุรการ)" → `/vehicles` (API `api/src/vehicles/vehicles.ts`, `@Roles('CLERK')`):
   day view (date picker; KPIs: cars / green / yellow / over 60; filter chips; each car → company, request, type, purpose, areas, host, riders, ป้อม 1 / ป้อม 2 times, overstays)
@@ -345,9 +348,15 @@ the 60-minute clock is **per car**, repeat offences are matched by **plate + com
 - Tested 27/27 by API (form → approval → car pass scan → ป้อม 2 deny/allow → clock moved back 61 min → alerts → exit → ธุรการ pages → repeat warning → late-added car)
   and in the browser (form pickers, 3 passes in the right colours, ธุรการ page, guard panel + gate dialog).
 
+**Clerk demo data (15 ธ.ค. 2569, for the presentation, made-up companies):** requests 2569/0053–0056 (ids 58–61: ทรัคขนส่งอีสาน 2 cars, one over 60 min; สุรินทร์การไฟฟ้า in the factory zone; สถานีโทรทัศน์ท้องถิ่นสุรินทร์ office zone; ตรวจสอบมาตรฐานสากล not arrived) + an overstay history row 2569/0052 (3 days earlier, its request deleted). Delete after the presentation (admin bin on /requests, and `factory_overstays` row 2569/0052).
+
+**ป้อม 2 demo data (15 ธ.ค. 2569, made-up):** 2569/0059 (id 64, ขก 3456) and 2569/0060 (id 65, 82-5678), yellow passes, inside ป้อม 1. Delete after the presentation.
+
+**Problem-person demo data (15 ธ.ค. 2569, made-up):** นายเดชา มือไว — past visit 2569/0057 (id 62, dated 10 days back, exit problem + HR result) with 2 `person_behaviors` rows, and new request 2569/0058 (id 63). Delete both requests after the presentation; the behaviour notes must be deleted separately (bin on the profile, before deleting the requests).
+
 ## Visitors added at the site (มาเพิ่มหน้างาน, user 14 ธ.ค. 2569)
 
-When more people turn up than were approved, the host (or ADMIN) presses "เพิ่มผู้เข้าพื้นที่ (มาเพิ่มหน้างาน)" in the visitor list on the request page
+When more people turn up than were approved, the host, **HR** (user, 15 ธ.ค. 2569 — e.g. the host is away; HR then also sees the training codes and gets "ส่งลิงก์อบรม", and the host is notified "<HR name> เพิ่มผู้เข้าพื้นที่…") or ADMIN presses "เพิ่มผู้เข้าพื้นที่ (มาเพิ่มหน้างาน)" in the visitor list on the request page
 (`components/add-visitor.tsx`; `POST /requests/:id/visitors` → `RequestsService.addVisitor`): title + name, birth date (required), position, car.
 Only APPROVED / IN_PROGRESS requests up to `visitDateTo`, and **only when the request has a training set that is on** (user: else "เพิ่มไม่ได้" — file a new request).
 No new approval: the row gets the next seq, a training code, its own QR token and `RequestVisitor.addedLateAt/addedLateById` (migration `20261214120000_visitor_added_late`);

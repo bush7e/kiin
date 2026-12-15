@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { syncClock } from './clock';
 
 export class ApiError extends Error {
   constructor(
@@ -21,6 +22,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
     body: isForm ? (init.body as FormData) : init.body ? JSON.stringify(init.body) : undefined,
     credentials: 'same-origin',
   });
+  syncClock(res.headers.get('date'));
 
   if (res.status === 401 && !path.startsWith('/auth/login')) {
     const next = encodeURIComponent(location.pathname + location.search);

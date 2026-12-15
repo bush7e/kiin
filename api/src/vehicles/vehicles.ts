@@ -58,9 +58,9 @@ export class VehiclesController {
       const p1 = mine.filter((l) => !isFactory(l));
       const p2 = mine.filter((l) => isFactory(l));
       const over = overToday.filter((o) => o.vehicleId === c.id);
-      // this request's own overstays count too when looking at history, so subtract today's ones from the "before" numbers
-      const plateBefore = Math.max(0, (past.byPlate.get(plateKeyOf(c.plate)) ?? 0) - over.length);
-      const orgBefore = past.byOrg.get(orgKeyOf(c.request.applicantOrg)) ?? 0;
+      // "before" = overstays on other requests (this visit's own overstay is shown separately)
+      const plateBefore = past.plate(c.plate, c.request.id);
+      const orgBefore = past.org(c.request.applicantOrg, c.request.id);
       const r = c.request;
       return {
         id: c.id,

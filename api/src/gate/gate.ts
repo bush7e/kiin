@@ -50,6 +50,8 @@ class IdCardDto {
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) idCardExpiry?: string | null;
   /** birth date on the card YYYY-MM-DD — fills the visitor's birth date when the form had none */
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) birthDate?: string | null;
+  /** which document was shown (a driving licence when the ID card was forgotten) */
+  @IsOptional() @IsIn(['thai_id', 'driving_licence', 'passport']) idCardDocType?: string | null;
   /** photo taken with the scan button (POST visitors/:id/id-card-scan) */
   @IsOptional() @IsInt() idCardCopyId?: number | null;
 }
@@ -130,7 +132,7 @@ const gateRequestInclude = {
   approver: { select: { fullName: true, position: true } },
   approvalDepartment: { select: { name: true } },
   areas: { include: { area: { select: { name: true } } } },
-  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, vehiclePlate: true, gateStatus: true, inFactory: true, handbookAt: true, addedLateAt: true, factoryAccess: true, vehicleId: true, idCardNo: true, age: true, birthDate: true, idCardName: true, idCardExpiry: true, idCardCopyId: true, gateIssues: { where: { releasedAt: null }, ...openIssueSelect } } },
+  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, vehiclePlate: true, gateStatus: true, inFactory: true, handbookAt: true, addedLateAt: true, factoryAccess: true, vehicleId: true, idCardNo: true, age: true, birthDate: true, idCardName: true, idCardExpiry: true, idCardDocType: true, idCardCopyId: true, gateIssues: { where: { releasedAt: null }, ...openIssueSelect } } },
   vehicles: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, plate: true, factoryAccess: true, factoryInAt: true, addedLateAt: true } },
   assessments: {
     where: { isCurrent: true },
@@ -174,7 +176,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       const limit = new Date(Date.now() - FACTORY_LIMIT_MIN * 60_000);
       const cars = await this.prisma.requestVehicle.findMany({
         where: { factoryInAt: { lte: limit }, factoryOverNotifiedAt: null },
-        include: { request: { select: { id: true, requestNo: true, applicantOrg: true } }, visitors: { where: { inFactory: true }, select: { fullName: true } } },
+        include: { request: { select: { id: true, requestNo: true, applicantOrg: true, applicantName: true, applicantPhone: true, requester: { select: { fullName: true, phone: true } } } }, visitors: { where: { inFactory: true }, select: { fullName: true } } },
       });
       for (const car of cars) {
         const claimed = await this.prisma.requestVehicle.updateMany({ where: { id: car.id, factoryOverNotifiedAt: null, factoryInAt: car.factoryInAt }, data: { factoryOverNotifiedAt: new Date() } });
@@ -187,7 +189,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
           requestId: car.request.id,
           type: 'FACTORY_OVERTIME',
           title: `รถ ${car.plate} อยู่โซนโรงงานเกิน ${FACTORY_LIMIT_MIN} นาที${repeat ? ' (เคยเกินมาก่อน)' : ''}`,
-          message: `${car.request.applicantOrg} · คำขอ ${car.request.requestNo} · เข้าป้อม 2 เวลา ${timeBkk(car.factoryInAt!)} น. (${minutes} นาทีแล้ว)${car.visitors.length ? ` · ในรถ: ${car.visitors.map((v) => v.fullName).join(', ')}` : ''} — ให้ออกจากโซนโรงงาน`,
+          message: `${car.request.applicantOrg} · คำขอ ${car.request.requestNo} · เข้าป้อม 2 เวลา ${timeBkk(car.factoryInAt!)} น. (${minutes} นาทีแล้ว)${car.visitors.length ? ` · ในรถ: ${car.visitors.map((v) => v.fullName).join(', ')}` : ''} — ให้ออกจากโซนโรงงาน · โทร ${car.request.applicantName} ${car.request.applicantPhone || '(ไม่มีเบอร์)'} / ผู้พาเข้า ${car.request.requester.fullName} ${car.request.requester.phone || '(ไม่มีเบอร์)'}`,
         };
         await this.notify.toRole('SECURITY', input);
         await this.notify.toRole('CLERK', input);
@@ -202,7 +204,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     const cars = await this.prisma.requestVehicle.findMany({
       where: { factoryInAt: { not: null } },
       orderBy: { factoryInAt: 'asc' },
-      include: { request: { select: { id: true, requestNo: true, applicantOrg: true } }, visitors: { where: { inFactory: true }, select: { fullName: true } } },
+      include: { request: { select: { id: true, requestNo: true, applicantOrg: true, applicantName: true, applicantPhone: true, requester: { select: { fullName: true, phone: true } } } }, visitors: { where: { inFactory: true }, select: { fullName: true } } },
     });
     const past = await pastOverstays(this.prisma, cars.map((c) => c.plate), cars.map((c) => c.request.applicantOrg));
     return cars.map((c) => {
@@ -210,7 +212,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       return {
         id: c.id, plate: c.plate, factoryInAt: c.factoryInAt, minutes, leftMin: FACTORY_LIMIT_MIN - minutes, over: minutes >= FACTORY_LIMIT_MIN,
         request: c.request, riders: c.visitors.map((v) => v.fullName),
-        pastPlate: past.byPlate.get(plateKeyOf(c.plate)) ?? 0, pastOrg: past.byOrg.get(orgKeyOf(c.request.applicantOrg)) ?? 0,
+        pastPlate: past.plate(c.plate, c.request.id), pastOrg: past.org(c.request.applicantOrg, c.request.id),
       };
     });
   }
@@ -521,6 +523,8 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
    */
   async setIdCard(user: AuthUser, visitorId: number, dto: IdCardDto) {
     if (!validIdCard(dto.idCardNo)) throw new BadRequestException('เลขบัตรประชาชนไม่ถูกต้อง (13 หลัก หรือเลขพาสปอร์ตของชาวต่างชาติ)');
+    // an 8-digit licence number would pass as a passport number
+    if (dto.idCardDocType === 'driving_licence' && /^\d{1,12}$/.test(normalizeIdCard(dto.idCardNo))) throw new BadRequestException('นี่คือเลขที่ใบขับขี่ — กรุณาใช้เลขประจำตัวประชาชน 13 หลักที่อยู่บนใบขับขี่');
     const v = await this.visitorWithRequest(visitorId);
     if (dto.idCardCopyId) {
       const c = await this.prisma.idCardCopy.findUnique({ where: { id: dto.idCardCopyId }, select: { uploadedBy: true } });
@@ -536,6 +540,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
         ...(changed && { hrRecordedAt: null, hrRecordedById: null }),
         ...(dto.idCardName !== undefined && { idCardName: dto.idCardName?.trim() || null }),
         ...(dto.idCardExpiry !== undefined && { idCardExpiry: dto.idCardExpiry ? parseDateOnly(dto.idCardExpiry) : null }),
+        ...(dto.idCardDocType !== undefined && { idCardDocType: dto.idCardDocType }),
         ...(dto.birthDate && !v.birthDate && { birthDate: parseDateOnly(dto.birthDate) }),
         ...(dto.idCardCopyId && { idCardCopyId: dto.idCardCopyId }),
         idCardCheckedAt: new Date(),
@@ -807,6 +812,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       factoryLimitMin: FACTORY_LIMIT_MIN,
       applicantName: r.applicantName,
       applicantOrg: r.applicantOrg,
+      applicantPhone: r.applicantPhone,
       visitDateFrom: r.visitDateFrom,
       visitDateTo: r.visitDateTo,
       timeFrom: r.timeFrom,

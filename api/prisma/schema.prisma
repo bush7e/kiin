@@ -331,6 +331,8 @@ model RequestVisitor {
   /// ข้อมูลจากบัตรที่ รปภ. สแกน/กรอกที่ป้อม 1 (12 ธ.ค. 2569) — HR ดูได้ในค้นหาบุคคล
   idCardName          String?
   idCardExpiry        DateTime?   @db.Date
+  /// เอกสารที่ใช้: thai_id | driving_licence | passport (null = พิมพ์เลขเอง)
+  idCardDocType       String?
   idCardCheckedAt     DateTime?
   idCardCheckedById   Int?
   /// HR copied this card into their own records (หน้า ข้อมูลบัตรผู้เข้าพื้นที่); null = still to do

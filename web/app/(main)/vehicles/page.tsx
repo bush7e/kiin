@@ -164,8 +164,9 @@ function CarRow({ r, limit }: { r: DayRow; limit: number }) {
           {r.factoryAccess && <span>ออก <b className="text-slate-800">{fmtTime(r.factory.lastOut) || '-'}</b></span>}
         </div>
         <div className="flex flex-col items-end gap-1">
-          <CarClock minutes={r.factory.minutesNow} limit={limit} />
-          {r.overstays.map((o, i) => (
+          <CarClock since={r.factory.inNowSince} limit={limit} />
+          {/* a stay still going on is already shown by the live clock above */}
+          {r.overstays.filter((o) => o.exitedAt || !r.factory.inNowSince).map((o, i) => (
             <span key={i} className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-800">เกิน {limit} นาที · อยู่ {o.minutes} นาที{o.exitedAt ? '' : ' (ยังไม่ออก)'}</span>
           ))}
           {(r.pastPlate > 0 || r.pastOrg > 0) && (
@@ -243,7 +244,7 @@ function HistoryView() {
                   <td className="whitespace-nowrap px-3 py-2 font-bold text-navy-800">{o.plate}</td>
                   <td className="px-3 py-2">{o.applicantOrg}</td>
                   <td className="whitespace-nowrap px-3 py-2">{o.requestId ? <Link href={`/requests/${o.requestId}`} className="text-brand-700 hover:underline">{o.requestNo}</Link> : o.requestNo}</td>
-                  <td className="whitespace-nowrap px-3 py-2"><b className="text-red-700">{o.minutes} นาที</b>{o.stillIn ? ' · ยังอยู่ข้างใน' : o.exitedAt ? ` · ออก ${fmtTime(o.exitedAt)} น.` : ''}</td>
+                  <td className="whitespace-nowrap px-3 py-2">{o.stillIn ? <><CarClock since={o.enteredAt} /> · ยังอยู่ข้างใน</> : <b className="text-red-700">{o.minutes} นาที</b>}{!o.stillIn && o.exitedAt ? ` · ออก ${fmtTime(o.exitedAt)} น.` : ''}</td>
                   <td className="whitespace-nowrap px-3 py-2">
                     <span className={cx('rounded-full px-2 py-0.5 text-xs font-bold', o.plateCount > 1 ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-700')}>รถ {o.plateCount} ครั้ง</span>{' '}
                     <span className={cx('rounded-full px-2 py-0.5 text-xs font-bold', o.orgCount > 1 ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-700')}>บริษัท {o.orgCount} ครั้ง</span>

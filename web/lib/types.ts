@@ -73,6 +73,7 @@ export interface Visitor {
   /** ชื่อตามบัตร / วันบัตรหมดอายุ — รปภ. สแกนหรือกรอกที่ป้อม 1 */
   idCardName?: string | null;
   idCardExpiry?: string | null;
+  idCardDocType?: string | null;
   /** รหัสอบรม 6 หลัก — เห็นเฉพาะผู้พาเข้า/แอดมิน */
   trainingCode?: string | null;
   /** สำเนาบัตรประชาชน — GET /api/requests/id-card-copies/:id (null สำหรับผู้ที่ไม่มีสิทธิ์ดู) */

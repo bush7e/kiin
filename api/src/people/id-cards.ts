@@ -54,7 +54,7 @@ export class IdCardsController {
       orderBy: [{ idCardCheckedAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
       take,
       select: {
-        id: true, fullName: true, position: true, vehiclePlate: true, idCardNo: true, idCardName: true, idCardExpiry: true, birthDate: true, age: true,
+        id: true, fullName: true, position: true, vehiclePlate: true, idCardNo: true, idCardName: true, idCardExpiry: true, idCardDocType: true, birthDate: true, age: true,
         idCardCopyId: true, idCardCheckedAt: true, idCardCheckedById: true, hrRecordedAt: true, hrRecordedById: true, gateStatus: true,
         request: { select: { id: true, requestNo: true, applicantOrg: true, purpose: true, visitDateFrom: true, visitDateTo: true, requester: { select: { fullName: true } } } },
       },

@@ -160,11 +160,12 @@ export class PeopleController {
         age: true,
         idCardName: true,
         idCardExpiry: true,
+        idCardDocType: true,
         request: { select: { id: true, applicantOrg: true, status: true, visitDateFrom: true, visitDateTo: true } },
       },
     });
 
-    interface Group { ref: number; keys: Set<string>; idCardNo: string | null; fullName: string; position: string | null; org: string; requests: Set<number>; lastVisit: Date | null; plates: Map<string, string>; birthDate: Date | null; age: number | null; cardName: string | null; cardExpiry: Date | null }
+    interface Group { ref: number; keys: Set<string>; idCardNo: string | null; fullName: string; position: string | null; org: string; requests: Set<number>; lastVisit: Date | null; plates: Map<string, string>; birthDate: Date | null; age: number | null; cardName: string | null; cardExpiry: Date | null; cardDoc: string | null }
     // Group rows into people: rows sharing an ID number or name + birth date are one person (merged when a row links two groups).
     const byKey = new Map<string, Group>();
     const people: Group[] = [];
@@ -173,7 +174,7 @@ export class PeopleController {
       const found = [...new Set(keys.map((k) => byKey.get(k)).filter((g): g is Group => !!g))].sort((a, b) => people.indexOf(a) - people.indexOf(b));
       let g = found[0];
       if (!g) {
-        g = { ref: r.id, keys: new Set(), idCardNo: null, fullName: r.fullName, position: r.position, org: r.request.applicantOrg, requests: new Set(), lastVisit: null, plates: new Map(), birthDate: null, age: null, cardName: null, cardExpiry: null };
+        g = { ref: r.id, keys: new Set(), idCardNo: null, fullName: r.fullName, position: r.position, org: r.request.applicantOrg, requests: new Set(), lastVisit: null, plates: new Map(), birthDate: null, age: null, cardName: null, cardExpiry: null, cardDoc: null };
         people.push(g);
       }
       for (const other of found.slice(1)) {
@@ -185,7 +186,7 @@ export class PeopleController {
         g.birthDate ??= other.birthDate;
         g.age ??= other.age;
         g.cardName ??= other.cardName;
-        g.cardExpiry ??= other.cardExpiry;
+        if (!g.cardExpiry) { g.cardExpiry = other.cardExpiry; g.cardDoc = other.cardDoc ?? g.cardDoc; }
         people.splice(people.indexOf(other), 1);
       }
       keys.forEach((k) => { g.keys.add(k); byKey.set(k, g); });
@@ -194,7 +195,8 @@ export class PeopleController {
       g.birthDate ??= r.birthDate;
       g.age ??= r.age;
       g.cardName ??= r.idCardName;
-      g.cardExpiry ??= r.idCardExpiry;
+      // the expiry belongs to the document it was read from
+      if (!g.cardExpiry && (r.idCardExpiry || !g.cardDoc)) { g.cardExpiry = r.idCardExpiry; g.cardDoc = r.idCardDocType; }
       // Cars this person came with (rows are newest first, so the first plate seen is the latest). Same plate typed with other spacing counts once.
       const plate = r.vehiclePlate?.trim();
       if (plate) {
@@ -238,6 +240,7 @@ export class PeopleController {
         age: p.age,
         cardName: p.cardName,
         cardExpiry: p.cardExpiry ? dateOnly(p.cardExpiry) : null,
+        cardDoc: p.cardDoc,
         training: standing(mine.filter((r) => r.kind === 'TRAINING'), today),
         certificate: standing(mine.filter((r) => r.kind === 'CERTIFICATE'), today),
         behaviorCount,
@@ -266,6 +269,7 @@ export class PeopleController {
       { header: 'ชื่อตามบัตร', key: 'cardName', width: 28 },
       { header: 'วันเกิด', key: 'birth', width: 16, center: true },
       { header: 'อายุ', key: 'age', width: 8, center: true },
+      { header: 'เอกสารที่ใช้', key: 'doc', width: 16, center: true },
       { header: 'บัตรหมดอายุ', key: 'expiry', width: 16, center: true },
       { header: 'บริษัท / หน่วยงาน', key: 'org', width: 34 },
       { header: 'ทะเบียนรถที่เคยนำเข้ามา', key: 'plates', width: 28 },
@@ -313,6 +317,7 @@ export class PeopleController {
         cardName: p.cardName ?? '-',
         birth: p.birthDate ? thDate(p.birthDate) : '-',
         age: p.age ?? '-',
+        doc: p.cardDoc === 'driving_licence' ? 'ใบขับขี่' : p.cardDoc === 'passport' ? 'พาสปอร์ต' : p.cardDoc === 'thai_id' ? 'บัตรประชาชน' : '-',
         expiry: p.cardExpiry ? thDate(p.cardExpiry) : '-',
         org: p.org,
         plates: [...p.plates.values()].join('\n') || '-',
@@ -499,6 +504,7 @@ export class PeopleController {
         birthDate: (() => { const b = visitors.find((v) => v.birthDate)?.birthDate; return b ? dateOnly(b) : null; })(),
         age: visitors.find((v) => v.age != null)?.age ?? null,
         expiry: (() => { const e = visitors.find((v) => v.idCardExpiry)?.idCardExpiry; return e ? dateOnly(e) : null; })(),
+        docType: (visitors.find((v) => v.idCardExpiry) ?? visitors.find((v) => v.idCardDocType))?.idCardDocType ?? null,
         checkedAt: visitors.find((v) => v.idCardCheckedAt)?.idCardCheckedAt ?? null,
       },
       /** สำเนาบัตรล่าสุดที่มี (ใหม่สุดก่อน) */

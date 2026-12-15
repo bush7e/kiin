@@ -169,7 +169,7 @@ export class RequestsService {
     const fullId = hasRole(user, 'HR');
     const seeBirth = req.requesterId === user.id || hasRole(user, 'SECURITY', 'HR', 'SAFETY', 'APPROVER');
     // Training codes let someone sit the quiz as that person: only the host (who sends them) and admin see them.
-    const showCode = req.requesterId === user.id || hasRole(user, 'ADMIN');
+    const showCode = req.requesterId === user.id || hasRole(user, 'HR');
     const visitors = req.visitors.map((v) => ({
       ...v,
       ...(!fullId && { idCardNo: maskIdCard(v.idCardNo), idCardCopyId: null }),
@@ -473,7 +473,8 @@ export class RequestsService {
       await tx.$queryRaw`SELECT id FROM requests WHERE id = ${id} FOR UPDATE`;
       const req = await tx.request.findUnique({ where: { id }, include: { visitors: true, trainingSet: true } });
       if (!req) throw new NotFoundException('ไม่พบคำขอ');
-      if (req.requesterId !== user.id && !hasRole(user, 'ADMIN')) throw new ForbiddenException('เพิ่มผู้เข้าพื้นที่ได้เฉพาะพนักงานผู้พาเข้าของคำขอนี้');
+      // HR may add on the host's behalf (user, 15 ธ.ค. 2569 — e.g. the host is away); ADMIN passes every role check.
+      if (req.requesterId !== user.id && !hasRole(user, 'HR')) throw new ForbiddenException('เพิ่มผู้เข้าพื้นที่ได้เฉพาะพนักงานผู้พาเข้าของคำขอนี้ หรือ HR');
       if (!['APPROVED', 'IN_PROGRESS'].includes(req.status)) throw new BadRequestException('เพิ่มคนหน้างานได้เฉพาะคำขอที่อนุมัติแล้ว (ยังไม่ปิดงาน)');
       if (today > dateOnly(req.visitDateTo)) throw new BadRequestException('เลยวันที่ขอเข้าพื้นที่แล้ว เพิ่มคนไม่ได้');
       if (!req.trainingSet || !req.trainingSet.isActive) throw new BadRequestException('คำขอนี้ไม่มีชุดอบรมความปลอดภัย จึงเพิ่มคนหน้างานไม่ได้ — กรุณายื่นคำขอใหม่');
@@ -522,6 +523,14 @@ export class RequestsService {
       title: `มีผู้เข้าพื้นที่เพิ่มหน้างาน · ${req.requestNo}`,
       message: `${user.fullName} เพิ่ม ${v.fullName} (อายุ ${v.age} ปี${v.position ? ` · ${v.position}` : ''}${v.vehiclePlate ? ` · รถ ${v.vehiclePlate}` : ''} · ${v.factoryAccess ? 'โซนโรงงาน' : 'โซนออฟฟิศ'}) เข้าคณะ ${req.applicantOrg} — ต้องผ่านแบบทดสอบก่อนเข้าป้อม 1`,
     });
+    if (req.requesterId !== user.id) {
+      await this.notify.toUsers([req.requesterId], {
+        requestId: id,
+        type: 'VISITOR_ADDED',
+        title: `${user.fullName} เพิ่มผู้เข้าพื้นที่ในคำขอ ${req.requestNo}`,
+        message: `เพิ่ม ${v.fullName} เข้าคณะ ${req.applicantOrg} — ต้องผ่านแบบทดสอบก่อนเข้าป้อม 1`,
+      });
+    }
     return { id: v.id, fullName: v.fullName, trainingCode: v.trainingCode };
   }
 

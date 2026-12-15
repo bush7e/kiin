@@ -12,7 +12,7 @@ export interface IdCardRead {
   fullName: string | null;
   birthDate: string | null;
   age: number | null;
-  docType: 'thai_id' | 'passport' | null;
+  docType: 'thai_id' | 'driving_licence' | 'passport' | null;
   /** passport issuing country, e.g. GBR */
   nationality?: string | null;
   /** passport number failed its check digit — probably an O/0-type misread */

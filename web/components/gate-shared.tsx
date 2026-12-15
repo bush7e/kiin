@@ -7,11 +7,12 @@ import { Button, cx, Modal, RiskBadge, Spinner } from '@/components/ui';
 import { TrainingGateInfo } from '@/components/training';
 import { zoneCard, ZoneCardChip } from '@/components/zone-card';
 import { api } from '@/lib/api';
+import { fmtClock, useNow } from '@/lib/clock';
 import { geoBody } from '@/lib/geo';
 import { ageOf, fmtBirth, nameKey } from '@/lib/person-key';
 import { BirthDateInput } from '@/components/BirthDateInput';
 import { fmtVisitDate, RESULT_LABEL } from '@/lib/format';
-import { fmtIdCard, normalizeIdCard, validIdCard } from '@/lib/idcard';
+import { CARD_DOC, cardDocName, type CardDoc, fmtIdCard, normalizeIdCard, validIdCard } from '@/lib/idcard';
 import { IdCardCopyLink } from './idcard-copy';
 import { PhotoLink } from './photo-viewer';
 import { NewTag } from './new-tag';
@@ -27,6 +28,7 @@ export interface GateRequest {
   status: string;
   applicantName: string;
   applicantOrg: string;
+  applicantPhone?: string | null;
   visitDateFrom: string;
   visitDateTo: string;
   timeFrom: string;
@@ -427,7 +429,7 @@ function IdCardCell({ v, canEdit, onDone }: { v: Visitor; canEdit: boolean; onDo
           <input className="input !py-1.5 font-mono text-sm" inputMode="numeric" maxLength={20} placeholder="กรอกเลขบัตร" value={value} onChange={(e) => setValue(e.target.value)} />
           <Button size="sm" onClick={save}>บันทึก</Button>
         </div>
-        <div className="flex items-center gap-2">{scanButton}<span className="text-xs text-slate-500">หรือถ่ายรูปบัตร ระบบอ่านให้</span></div>
+        <div className="flex items-center gap-2">{scanButton}<span className="text-xs text-slate-500">หรือถ่ายรูปบัตร / ใบขับขี่</span></div>
         {(error || missing) && <div className={cx('text-xs', error ? 'text-red-600' : 'text-amber-700')}>{error ?? 'ยังไม่มีเลขบัตร ต้องกรอกก่อนบันทึกเข้า'}</div>}
         {scanDialog}
       </div>
@@ -440,12 +442,12 @@ function IdCardCell({ v, canEdit, onDone }: { v: Visitor; canEdit: boolean; onDo
         <span className="font-mono text-[13px] font-semibold tracking-wide text-navy-800">{fmtIdCard(v.idCardNo)}</span>
         {canEdit && <button type="button" onClick={() => { setValue(v.idCardNo && !/x/i.test(v.idCardNo) ? v.idCardNo : ''); setEditing(true); }} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-brand-600" aria-label="แก้ไขเลขบัตร"><Pencil className="h-3.5 w-3.5" /></button>}
       </span>
-      {v.idCardExpiry && <span className={cx('text-xs', expired ? 'font-semibold text-red-600' : 'text-slate-500')}>บัตรหมดอายุ {fmtBirth(v.idCardExpiry)}{expired && ' — หมดอายุแล้ว'}</span>}
+      {v.idCardExpiry && <span className={cx('text-xs', expired ? 'font-semibold text-red-600' : 'text-slate-500')}>{cardDocName(v.idCardDocType)}หมดอายุ {fmtBirth(v.idCardExpiry)}{expired && ' — หมดอายุแล้ว'}</span>}
     </span>
   );
 }
 
-interface CardRead { idCardNo: string | null; fullName: string | null; birthDate: string | null; expiryDate?: string | null; age: number | null; numberUncertain?: boolean }
+interface CardRead { docType: CardDoc | null; idCardNo: string | null; fullName: string | null; birthDate: string | null; expiryDate?: string | null; age: number | null; numberUncertain?: boolean }
 
 /** Photograph the card → the server reads it → the guard checks/corrects the 4 fields → save. */
 function IdCardScanDialog({ v, onClose, onSaved }: { v: Visitor; onClose: () => void; onSaved: () => void }) {
@@ -453,6 +455,7 @@ function IdCardScanDialog({ v, onClose, onSaved }: { v: Visitor; onClose: () => 
   const [error, setError] = useState<string | null>(null);
   const [copyId, setCopyId] = useState<number | null>(null);
   const [f, setF] = useState({ idCardName: '', idCardNo: '', birthDate: '', idCardExpiry: '' });
+  const [doc, setDoc] = useState<CardDoc>('thai_id');
   const [note, setNote] = useState<string | null>(null);
 
   async function upload(file: File) {
@@ -464,9 +467,10 @@ function IdCardScanDialog({ v, onClose, onSaved }: { v: Visitor; onClose: () => 
       const r = await api<{ copyId: number; read: CardRead | null }>(`/gate/visitors/${v.id}/id-card-scan`, { body: fd });
       setCopyId(r.copyId);
       const rd = r.read;
+      if (rd?.docType) setDoc(rd.docType);
       setF({ idCardName: rd?.fullName ?? '', idCardNo: rd?.idCardNo ? fmtIdCard(rd.idCardNo) : '', birthDate: rd?.birthDate ?? '', idCardExpiry: rd?.expiryDate ?? '' });
       const got = [rd?.fullName && 'ชื่อ', rd?.idCardNo && 'เลขบัตร', rd?.birthDate && 'วันเกิด', rd?.expiryDate && 'วันหมดอายุ'].filter(Boolean);
-      setNote(got.length ? `อ่านได้: ${got.join(', ')} — ตรวจกับบัตรจริงอีกครั้ง${rd?.numberUncertain ? ' (เลขพาสปอร์ตอาจอ่านผิด เช่น O กับ 0)' : ''}` : 'อ่านจากรูปไม่ได้ — ถ่ายใหม่ให้ชัด หรือพิมพ์เอง');
+      setNote(got.length ? `อ่านได้${rd?.docType ? `จาก${CARD_DOC[rd.docType]}` : ''}: ${got.join(', ')} — ตรวจกับบัตรจริงอีกครั้ง${rd?.numberUncertain ? ' (เลขพาสปอร์ตอาจอ่านผิด เช่น O กับ 0)' : ''}` : 'อ่านจากรูปไม่ได้ — ถ่ายใหม่ให้ชัด หรือพิมพ์เอง');
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -476,12 +480,13 @@ function IdCardScanDialog({ v, onClose, onSaved }: { v: Visitor; onClose: () => 
 
   async function save() {
     if (!validIdCard(f.idCardNo)) return setError('เลขบัตรไม่ถูกต้อง (13 หลัก หรือเลขพาสปอร์ต)');
+    if (licenceNo) return setError('นี่คือเลขที่ใบขับขี่ — ให้ใช้เลขประจำตัวประชาชน 13 หลักที่อยู่บนใบขับขี่');
     setBusy('save');
     setError(null);
     try {
       await api(`/gate/visitors/${v.id}/id-card`, {
         method: 'PUT',
-        body: { idCardNo: normalizeIdCard(f.idCardNo), idCardName: f.idCardName.trim() || null, idCardExpiry: f.idCardExpiry || null, birthDate: f.birthDate || null, idCardCopyId: copyId },
+        body: { idCardNo: normalizeIdCard(f.idCardNo), idCardName: f.idCardName.trim() || null, idCardExpiry: f.idCardExpiry || null, birthDate: f.birthDate || null, idCardCopyId: copyId, idCardDocType: doc },
       });
       onSaved();
     } catch (e) {
@@ -491,6 +496,8 @@ function IdCardScanDialog({ v, onClose, onSaved }: { v: Visitor; onClose: () => 
     }
   }
 
+  // an 8-digit licence number would pass as a passport number
+  const licenceNo = doc === 'driving_licence' && /^\d{1,12}$/.test(normalizeIdCard(f.idCardNo));
   const today = new Date().toISOString().slice(0, 10);
   const norm = (n: string) => n.replace(/^(นาย|นางสาว|นาง|น\.ส\.|mr\.?|mrs\.?|ms\.?|miss)\s*/i, '').replace(/\s+/g, '').toLowerCase();
   const nameDiff = !!f.idCardName && norm(f.idCardName) !== norm(v.fullName);
@@ -503,28 +510,37 @@ function IdCardScanDialog({ v, onClose, onSaved }: { v: Visitor; onClose: () => 
         <label className={cx('flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed px-4 py-5 text-center', copyId ? 'border-green-300 bg-green-50' : 'border-brand-300 bg-brand-50')}>
           {busy === 'read' ? <Spinner label="กำลังอ่านบัตร…" /> : <>
             <Camera className="h-8 w-8 text-brand-600" />
-            <span className="text-base font-bold text-navy-800">{copyId ? 'ถ่ายใหม่' : 'ถ่ายรูปบัตรประชาชน / พาสปอร์ต'}</span>
-            <span className="text-xs text-slate-500">วางบัตรบนพื้นเรียบ ให้เห็นทั้งใบ ไม่มีแสงสะท้อน</span>
+            <span className="text-base font-bold text-navy-800">{copyId ? 'ถ่ายใหม่' : 'ถ่ายรูปบัตรประชาชน / ใบขับขี่ / พาสปอร์ต'}</span>
+            <span className="text-xs text-slate-500">ลืมบัตรประชาชน ใช้ใบขับขี่แทนได้ · วางบนพื้นเรียบ ให้เห็นทั้งใบ ไม่มีแสงสะท้อน</span>
           </>}
           <input type="file" accept="image/*" capture="environment" className="hidden" disabled={!!busy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void upload(file); }} />
         </label>
         {note && <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">{note}</div>}
+        <div>
+          <span className="mb-1 block text-sm font-medium text-slate-700">เอกสารที่ใช้</span>
+          <div className="grid grid-cols-3 gap-2">
+            {(Object.keys(CARD_DOC) as CardDoc[]).map((k) => (
+              <button key={k} type="button" aria-pressed={doc === k} onClick={() => setDoc(k)} className={cx('min-h-11 rounded-xl px-2 text-sm font-semibold ring-1', doc === k ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-slate-700 ring-slate-200')}>{CARD_DOC[k]}</button>
+            ))}
+          </div>
+        </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block sm:col-span-2"><span className="mb-1 block text-sm font-medium text-slate-700">ชื่อตามบัตร</span>
             <input className="input" value={f.idCardName} onChange={(e) => setF({ ...f, idCardName: e.target.value })} />
             {nameDiff && <span className="mt-1 block text-xs font-semibold text-red-600">ไม่ตรงกับชื่อในคำขอ ({v.fullName}) — ตรวจว่าเป็นคนเดียวกัน</span>}
           </label>
-          <label className="block sm:col-span-2"><span className="mb-1 block text-sm font-medium text-slate-700">เลขบัตรประชาชน / พาสปอร์ต *</span>
+          <label className="block sm:col-span-2"><span className="mb-1 block text-sm font-medium text-slate-700">{doc === 'passport' ? 'เลขพาสปอร์ต *' : 'เลขประจำตัวประชาชน 13 หลัก *'}</span>
             <input className="input font-mono text-lg" inputMode="numeric" maxLength={20} value={f.idCardNo} onChange={(e) => setF({ ...f, idCardNo: e.target.value })} />
+            {doc === 'driving_licence' && <span className={cx('mt-1 block text-xs', licenceNo ? 'font-semibold text-red-600' : 'text-slate-500')}>ใช้เลขประจำตัวประชาชนบนใบขับขี่ ไม่ใช่เลขที่ใบขับขี่ (8 หลัก)</span>}
           </label>
           <label className="block sm:col-span-2"><span className="mb-1 block text-sm font-medium text-slate-700">วันเกิด</span>
             <BirthDateInput value={f.birthDate} onChange={(birthDate) => setF((p) => ({ ...p, birthDate }))} />
             {f.birthDate && <span className="mt-1 block text-xs text-slate-500">อายุ {ageOf(f.birthDate)} ปี</span>}
             {birthDiff && <span className="mt-1 block text-xs font-semibold text-red-600">ไม่ตรงกับวันเกิดในคำขอ ({fmtBirth(v.birthDate)})</span>}
           </label>
-          <label className="block sm:col-span-2"><span className="mb-1 block text-sm font-medium text-slate-700">วันบัตรหมดอายุ</span>
+          <label className="block sm:col-span-2"><span className="mb-1 block text-sm font-medium text-slate-700">วัน{CARD_DOC[doc]}หมดอายุ</span>
             <input type="date" className="input" value={f.idCardExpiry} onChange={(e) => setF({ ...f, idCardExpiry: e.target.value })} />
-            {expired && <span className="mt-1 block text-xs font-semibold text-red-600">บัตรหมดอายุแล้ว</span>}
+            {expired && <span className="mt-1 block text-xs font-semibold text-red-600">{CARD_DOC[doc]}หมดอายุแล้ว{doc === 'driving_licence' && ' — ขอดูเอกสารอื่นที่มีรูปเพิ่ม'}</span>}
           </label>
         </div>
         {error && <div className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-red-200">{error}</div>}
@@ -911,18 +927,68 @@ export function OverdueTag({ min }: { min: number }) {
   return <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-orange-500 px-2 py-0.5 text-xs font-bold text-white"><Clock className="h-3.5 w-3.5" /> เกินเวลา {fmtOver(min)}</span>;
 }
 
-/** ป้อม 2 time left for a car (60 minutes from its first rider's entry). */
-export function CarClock({ minutes, limit = 60, className }: { minutes: number | null; limit?: number; className?: string }) {
-  if (minutes == null) return null;
-  const left = limit - minutes;
-  return left > 0 ? (
-    <span className={cx('inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold', left <= 10 ? 'bg-orange-100 text-orange-800 ring-1 ring-orange-300' : 'bg-violet-100 text-violet-800 ring-1 ring-violet-200', className)}>
-      <Clock className="h-3.5 w-3.5" /> ในโซนโรงงาน · เหลือ {left} นาที
-    </span>
-  ) : (
-    <span className={cx('inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-red-600 px-2.5 py-0.5 text-xs font-bold text-white', className)}>
-      <Clock className="h-3.5 w-3.5" /> เกิน {limit} นาที ({-left} นาที) — ต้องออกจากโซนโรงงาน
-    </span>
+/**
+ * ป้อม 2 live countdown of a car, every second (user, 15 ธ.ค. 2569): 60 minutes from its first rider's entry, then counts up in red.
+ * `big` = large digits + a bar (the "รถในโซนโรงงาน" cards); otherwise a chip.
+ */
+export function CarClock({ since, limit = 60, big, className }: { since: string | null; limit?: number; big?: boolean; className?: string }) {
+  const now = useNow(!!since);
+  if (!since) return null;
+  const left = Math.ceil((new Date(since).getTime() + limit * 60_000 - now) / 1000);
+  const over = left <= 0, soon = !over && left <= 600;
+  const digits = over ? `+${fmtClock(-left)}` : fmtClock(Math.min(left, limit * 60));
+  if (!big)
+    return (
+      <span className={cx('inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold', over ? 'bg-red-600 text-white' : soon ? 'bg-orange-100 text-orange-800 ring-1 ring-orange-300' : 'bg-violet-100 text-violet-800 ring-1 ring-violet-200', className)}>
+        <Clock className="h-3.5 w-3.5" /> {over ? `เกิน ${limit} นาที` : 'ในโซนโรงงาน · เหลือ'} <span className="text-sm tabular-nums">{digits}</span>
+      </span>
+    );
+  return (
+    <div className={cx('rounded-xl px-3 py-2', over ? 'bg-red-600 text-white' : soon ? 'bg-orange-100 text-orange-900 ring-1 ring-orange-300' : 'bg-violet-100 text-violet-900 ring-1 ring-violet-200', className)}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-sm font-bold"><Clock className="h-4 w-4 shrink-0" /> {over ? `เกิน ${limit} นาทีแล้ว` : 'เหลือเวลา'}</span>
+        <span className="text-3xl font-extrabold leading-none tabular-nums">{digits}</span>
+      </div>
+      {over ? (
+        <div className="mt-1 text-xs font-semibold">ต้องออกจากโซนโรงงานทันที</div>
+      ) : (
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white">
+          <div className={cx('h-full rounded-full transition-[width] duration-1000 ease-linear', soon ? 'bg-orange-500' : 'bg-violet-500')} style={{ width: `${Math.min(100, (left / (limit * 60)) * 100)}%` }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Who to call about a car (user, 15 ธ.ค. 2569): the visiting party and the host employee, shown from the last 10 minutes
+ * on and while the car is over its 60 minutes.
+ */
+export function CarContacts({ since, limit = 60, visitor, host, className }: {
+  since: string | null;
+  limit?: number;
+  visitor: { name: string; phone?: string | null };
+  host: { fullName: string; phone: string | null };
+  className?: string;
+}) {
+  const now = useNow(!!since);
+  if (!since || new Date(since).getTime() + (limit - 10) * 60_000 > now) return null;
+  const over = new Date(since).getTime() + limit * 60_000 <= now;
+  return (
+    <div className={cx('space-y-1.5 rounded-xl bg-white p-2 ring-1', over ? 'ring-red-200' : 'ring-orange-200', className)}>
+      <div className={cx('text-xs font-bold', over ? 'text-red-700' : 'text-orange-700')}>{over ? 'รถอยู่เกินเวลา — โทรตามให้ออก' : 'ใกล้ครบเวลา — โทรแจ้งล่วงหน้าได้'}</div>
+      {[{ role: 'ผู้มาติดต่อ', name: visitor.name, phone: visitor.phone }, { role: 'พนักงานผู้พาเข้า', name: host.fullName, phone: host.phone }].map((c) => (
+        <div key={c.role} className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[11px] leading-tight text-slate-500">{c.role}</div>
+            <div className="truncate text-sm font-semibold text-slate-800">{c.name}</div>
+          </div>
+          {c.phone
+            ? <a href={`tel:${c.phone.replace(/[^\d+]/g, '')}`} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-green-600 px-3.5 text-sm font-bold text-white hover:bg-green-700"><Phone className="h-4 w-4" /> {c.phone}</a>
+            : <span className="shrink-0 text-xs text-slate-400">ไม่มีเบอร์ในระบบ</span>}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -950,7 +1016,8 @@ function CarsBox({ r, current }: { r: GateRequest; current: number | null }) {
                   {current === c.id && <span className="text-[11px] font-bold text-brand-700">▶ บัตรที่สแกน</span>}
                 </div>
                 <div className="mt-1 text-xs text-slate-500">คนในรถ {riders.length} คน{riders.length ? `: ${riders.map((v) => v.fullName).join(', ')}` : ''}</div>
-                <CarClock minutes={c.minutes} limit={r.factoryLimitMin} className="mt-1.5" />
+                <CarClock since={c.factoryInAt} limit={r.factoryLimitMin} className="mt-1.5" />
+                <CarContacts since={c.factoryInAt} limit={r.factoryLimitMin} visitor={{ name: r.applicantName, phone: r.applicantPhone }} host={r.host} className="mt-2" />
                 {!!c.pastOverstays && (
                   <div className="mt-1.5 flex items-center gap-1 text-xs font-semibold text-red-700"><AlertTriangle className="h-3.5 w-3.5" /> รถคันนี้เคยอยู่โซนโรงงานเกินเวลา {c.pastOverstays} ครั้ง</div>
                 )}

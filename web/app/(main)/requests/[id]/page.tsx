@@ -70,7 +70,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
   const hasPasses = ['APPROVED', 'IN_PROGRESS'].includes(r.status) && (isOwner || hasRole('HR'));
   // มาเพิ่มหน้างาน (user, 14 ธ.ค. 2569): host/admin, approved and not yet over, only when the request has a training set that is on.
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
-  const canAddLate = (isOwner || hasRole('ADMIN')) && ['APPROVED', 'IN_PROGRESS'].includes(r.status) && today <= r.visitDateTo.slice(0, 10);
+  const canAddLate = (isOwner || hasRole('HR')) && ['APPROVED', 'IN_PROGRESS'].includes(r.status) && today <= r.visitDateTo.slice(0, 10);
   const assessment = r.assessments[0];
   const criteria = master.data?.riskCriteria;
   const after = () => {

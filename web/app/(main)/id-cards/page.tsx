@@ -8,7 +8,7 @@ import { Alert, Button, Card, cx, Empty, PageHeader, Spinner } from '@/component
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtDateTime } from '@/lib/format';
-import { fmtIdCard } from '@/lib/idcard';
+import { cardDocName, fmtIdCard } from '@/lib/idcard';
 import { fmtBirth } from '@/lib/person-key';
 
 interface Row {
@@ -19,6 +19,7 @@ interface Row {
   idCardNo: string;
   idCardName: string | null;
   idCardExpiry: string | null;
+  idCardDocType: string | null;
   expired: boolean;
   birthDate: string | null;
   age: number | null;
@@ -149,7 +150,7 @@ export default function IdCardsPage() {
                   <Field label="เลขบัตรประชาชน / พาสปอร์ต" value={fmtIdCard(r.idCardNo)} copy={r.idCardNo} className="font-mono" />
                   <Field label="วันเกิด" value={r.birthDate ? fmtBirth(r.birthDate) : null} copy={r.birthDate ? fmtBirth(r.birthDate) : null} />
                   <Field label="อายุ" value={r.age != null ? `${r.age} ปี` : null} />
-                  <Field label="วันบัตรหมดอายุ" value={r.idCardExpiry ? `${fmtBirth(r.idCardExpiry)}${r.expired ? ' (หมดอายุแล้ว)' : ''}` : null}
+                  <Field label={`วัน${cardDocName(r.idCardDocType)}หมดอายุ`} value={r.idCardExpiry ? `${fmtBirth(r.idCardExpiry)}${r.expired ? ' (หมดอายุแล้ว)' : ''}` : null}
                     copy={r.idCardExpiry ? fmtBirth(r.idCardExpiry) : null} className={r.expired ? 'text-red-600' : undefined} />
                 </div>
 
@@ -159,6 +160,7 @@ export default function IdCardsPage() {
                       <IdCard className="h-4 w-4" /> ดูรูปบัตร
                     </IdCardCopyLink>
                   )}
+                  {r.idCardDocType === 'driving_licence' && <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-semibold text-violet-800 ring-1 ring-violet-200">ใช้ใบขับขี่แทนบัตรประชาชน</span>}
                   {r.vehiclePlate && <span className="text-sm text-slate-600">ทะเบียนรถ <b>{r.vehiclePlate}</b></span>}
                   <div className="ml-auto flex items-center gap-2">
                     {r.hrRecordedAt ? (
