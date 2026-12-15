@@ -50,7 +50,7 @@ try {
   (await prisma.document.count()) >= 2 ? ok('มีแบบฟอร์ม FM-51110-60 / SD-50000-100 แล้ว') : wa('ยังไม่มีเอกสารแบบฟอร์ม — รัน npm run handover-data ในโฟลเดอร์ api');
   // บัญชีทดลองที่ยังใช้รหัส 0000
   const bcrypt = req('bcryptjs');
-  const demo = await prisma.user.findMany({ where: { username: { in: ['ad', 'h', 's', 'ap', 'r', 'g1', 'g2'] }, passwordHash: { not: null }, isActive: true }, select: { username: true, passwordHash: true } });
+  const demo = await prisma.user.findMany({ where: { username: { in: ['ad', 'h', 's', 'ap', 'r', 'g1', 'g2', 'c'] }, passwordHash: { not: null }, isActive: true }, select: { username: true, passwordHash: true } });
   const weak = demo.filter((u) => bcrypt.compareSync('0000', u.passwordHash)).map((u) => u.username);
   weak.length ? wa(`บัญชีทดลองยังใช้รหัสเริ่มต้น 0000: ${weak.join(', ')} — เปลี่ยนรหัสหรือปิดก่อนเปิดใช้งาน`) : ok('ไม่มีบัญชีทดลองที่ใช้รหัสเริ่มต้น');
 } catch (e) {
