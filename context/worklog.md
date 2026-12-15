@@ -1,0 +1,18 @@
+# บันทึกการทำงาน (worklog)
+
+[← index](index.md)
+
+ใหม่สุดอยู่บน. รายละเอียดของแต่ละฟีเจอร์อยู่ในไฟล์หัวข้อ — ที่นี่บันทึกสั้นๆ ว่าวันไหนทำอะไร.
+งานก่อน 15 ธ.ค. 2569 ดูจากวันที่ในไฟล์หัวข้อและ `git log`.
+
+## 15 ธ.ค. 2569
+
+- ล้างข้อมูลเดโมใน dev DB (user, ~11:45): คำขอ 34 รายการ ผู้เข้าพื้นที่ รถ บันทึกป้อม รูปบัตร ประวัติอบรม/พฤติกรรม แจ้งเตือน audit log — เลขคำขอเริ่ม 0001 ใหม่ (id ในตารางนับต่อ).
+  เก็บผู้ใช้ 23 คน, ผู้จัดการฝ่าย, การตั้งค่า, ชุดอบรม, เอกสาร. สำรองไว้ที่ `handover/backup-before-demo-wipe-20261215/` (pg_dump + uploads, มีข้อมูลบัตร — ห้ามส่งต่อ).
+- สแกนบัตรรถให้เห็นเฉพาะคนในรถ: ทำแล้ว user ให้ย้อนกลับ (ยังแสดงทั้งคณะ) — patch เก็บที่ `handover/old/scan-pass-own-people-only.patch`.
+- สร้างโฟลเดอร์ `context/` (user): ย้ายเนื้อหาจาก `CLAUDE.md` แยกเป็นไฟล์ตามหัวข้อ + `index.md` นำทาง; `CLAUDE.md` เหลือแค่กฎหลัก + ชี้มาที่นี่.
+  `context/` ไม่อยู่ใน zip ของ IT (`.gitattributes` export-ignore).
+- `package.json` (root): เพิ่ม scripts `build:web`, `start:web`, `prod:web`, `build:api`, `start:api`, `build`.
+  Production: `npm run db` → `npm run start:api` → `npm run start:web` (3 terminal). ต้องหยุด `next dev` ก่อน `build:web` (ใช้ `web/.next` ร่วมกัน).
+  `build:web` ล้มครั้งแรกเพราะโหลด Google Fonts ไม่ได้ (`next/font` … reading '1') — รันซ้ำผ่าน.
+- PowerShell execution policy = `RemoteSigned` (CurrentUser) ตามที่ user ขอ → ใช้ `npm` ตรงๆ ได้แล้ว ไม่ต้อง `npm.cmd`.

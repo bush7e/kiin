@@ -1,6 +1,7 @@
 *.bat -text
 # Not part of the zip for IT (git archive): sample pages, presentation pictures, internal development notes
 /CLAUDE.md export-ignore
+/context export-ignore
 /.claude export-ignore
 /presentation export-ignore
 /web/public/mockups export-ignore

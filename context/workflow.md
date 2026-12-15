@@ -1,0 +1,54 @@
+# Workflow (agreed with the customer)
+
+[← index](index.md)
+
+**Order changed 7 ธ.ค. 2569 (user's request): พนักงาน → หัวหน้าฝ่าย → HR → จป. → รปภ.** (was พนักงาน → จป. → HR → หัวหน้าฝ่าย → รปภ.).
+Status names are unchanged, only the transitions moved; requests already mid-flow on that day simply continue from their status under the new order.
+**จป. is back ON (user, 12 ธ.ค. 2569)** — order พนักงาน → หัวหน้าฝ่าย → HR → จป. → รปภ.; the switch `workflow.safetyStep` is now **on**
+(was off 7–11 ธ.ค.); all 5 training sets are on. Answer keys are still drafts until จป. confirms them.
+**12 ธ.ค. 2569 changes (user's list):** training no longer blocks submit — visitors may train via the link from the draft until the visit ends
+(`LINK_OPEN_STATUSES` in training.ts: DRAFT…IN_PROGRESS); the request page's training card has "ส่งลิงก์อบรม" for the host, a big
+passed/not-passed banner, auto-refresh 15 s; จป. (SAFETY/ADMIN) sees attempts count, score per attempt and **every answer** ("ดูคำตอบทุกข้อ").
+**จป. may allow entry even when nobody passed or no set was chosen** (user, 12 ธ.ค. 2569 — a block was built and removed the same day at the user's request): the assess page only shows an amber note listing who has not passed / "ไม่ได้เลือกชุดอบรม", re-checked every 15 s. `TrainingService.untrained` remains as a helper (unused).
+The จป. queue (/tasks/assess) and /requests for SAFETY/ADMIN show a "แบบทดสอบ / อบรม" column (`training` in the list API: set name + passed/total,
+ID numbers never sent). **ป้อม 2 handbook:** first entry into the factory zone needs the guard to hand over the safety handbook —
+`HandbookDialog` (gate-shared.tsx) → `handbook: true`; stored once per request on `RequestVisitor.handbookAt/handbookById`, `GateLog.handbookGiven`
+(migration `20261212090000_factory_handbook`); chips "รับคู่มือแล้ว / ยังไม่รับคู่มือ" in the gate dialog and on the request detail.
+The earlier hold notes below (จป. OFF) are history.
+**Agreed process (presented to and accepted by the customer, confirmed by the user 9 ธ.ค. 2569): ผู้ขออนุญาต → หัวหน้าฝ่าย → HR → รปภ.**
+จป. is not an approval step; จป. takes the visitors to safety training themselves, outside the system's approval chain.
+**The จป. step can be switched off** (was off 7–11 ธ.ค. 2569; **ON again since 12 ธ.ค. 2569**): ตั้งค่าระบบ → หัวหน้าฝ่าย (สายอนุมัติ) →
+"ข้ามขั้นตอน จป. / เปิดขั้นตอน จป." (ADMIN only; `PUT /admin/workflow`, read by everyone via `GET /master/workflow`; stored in `system_settings`
+key `workflow.safetyStep`, helper `api/src/common/settings.ts`; each change audited, entity `setting`). While off, HR approval is final
+(`hrReview` → `APPROVED` + QR); requests already in `PENDING_SAFETY` still wait for จป. The home steps and the request's ขั้นตอน card drop the จป. row.
+
+1. พนักงาน (REQUESTER) fills the request and **must tick the host confirmation** — only employees may bring outsiders;
+   the submitter is recorded as "พนักงานผู้พาเข้า". → `PENDING_APPROVAL`, routed (`WorkflowService.routeToApprovers`, called from
+   `RequestsService.submit`) to the manager of the ฝ่าย the **requester chose on the form** (`Request.approvalDepartmentId` = the ฝ่าย where
+   the outsiders will work, e.g. ฝ่ายผลิต — NOT necessarily the requester's own ฝ่าย; a requester from accounting can bring a contractor to the factory)
+2. ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่ (APPROVER) approves / rejects / returns. → `PENDING_HR`
+3. ผู้จัดการฝ่าย HR (HR) approves / rejects / returns. → `PENDING_SAFETY`
+4. จป. (SAFETY) scores every active risk criterion (overall = highest), picks measures, result:
+   PASS / CONDITIONAL (conditions required) / REJECT / RETURN; drafts allowed. PASS/CONDITIONAL → `APPROVED`, QR token issued per visitor
+   + group token + `approvedAt` (`issuePasses`).
+5. รปภ. (SECURITY) scans QR / searches, records in/out per person → `IN_PROGRESS` → `COMPLETED` when all leave.
+   Hourly job closes overdue requests (`EXPIRED` / `COMPLETED`).
+
+The requester gets an in-app notification at every step. ADMIN passes every role check.
+Approver routing (`pickApprovers`, keyed on `approvalDepartmentId`): everyone in the most specific tier of `approval_rules`
+(dept+risk → dept → risk → any), else every APPROVER belonging to that ฝ่าย, else any APPROVER. The list is stored on the
+request as `approverIds` at submit (risk-level rules can no longer match, since จป. now assesses last); **any one of them may approve** (first to act wins — `WorkflowService.lock`
+row-locks the request so simultaneous clicks can't both succeed), all are notified, `approverId` records who acted.
+The request detail API returns `pendingApprovers` and `canApprove` for the viewer. The form's ฝ่าย list comes from `GET /master/divisions`
+(CyberHRM Cmb1 divisions, upserted as departments `HRM-<id>`, named with the "ฝ่าย" prefix) and shows which approver each ฝ่าย resolves to.
+
+**Approval units = the customer's list (12 ธ.ค. 2569):** the form's "ฝ่าย / ส่วนที่บุคคลภายนอกจะไปทำงาน" and the settings tab "หัวหน้าฝ่าย" show exactly 10 units — departments with code `APV-01`…`APV-10` (migration `20261212200000_approval_units`, customer order), a mix of ฝ่าย and ส่วน: ฝ่ายบริหารทรัพยากรมนุษย์ (วิยดา 111155), ส่วนวิศวกรรม (ศักดา SR2059), ส่วนกระบวนการผลิต (ภุชงค์ 210353), ส่วนบริหารเครื่องจักรกลการเกษตร (อดิเรก SR3001), ฝ่ายบัญชี (วิไลพร **SR4221** — the customer sheet says SR2421, which in HR is a resigned engineer), ส่วนจัดซื้อ (อัญชลี SR4001), ฝ่ายธุรการ (ณัฐฐาณิต 111259), ฝ่ายบริหารคลังสินค้า (บุตรี SR4032), ฝ่ายรัฐกิจสัมพันธ์และหลักทรัพย์ (เมธี SR1097), ฝ่ายการเงิน (ศิเรมอร SR4002). `/master/divisions` returns the APV-* departments whenever any exist (else the old HR Cmb1 list). The 10 heads were added in the dev DB via "เพิ่มพนักงานจาก HR" (roles REQUESTER + APPROVER) — **on the production server the admin must add them again** (users/rules are not in a migration). Demo `ap` is head of **all 10 units** in the dev DB (user, 14 ธ.ค. 2569, for presentations) alongside the real heads — rules added by script, not a migration.
+
+**ADMIN and HR manage the units and their heads (user, 14 ธ.ค. 2569)** in the tab "หัวหน้าฝ่าย (สายอนุมัติ)":
+"+ เพิ่มฝ่าย / ส่วน" → `POST /admin/units` (next `APV-NN` code; the same name as a closed unit reopens it), pencil = `PUT /admin/units/:id` (rename),
+bin = `DELETE /admin/units/:id` (sets `isActive=false`: hidden from the form, old requests keep it; at least one unit must stay).
+"เพิ่มคน" per row → dialog: users already in the system (approvers first) or "ค้นใน HR" (`GET /admin/hrm/employees`, now HR too) →
+`POST /admin/units/:id/heads {userId | employeeCode}` — adds the person from CyberHRM if new (roles REQUESTER + APPROVER), grants APPROVER if missing, creates the
+plain approval rule. Removing a head (×) deletes the rule only (the APPROVER role stays). All audited (entity `department` / `approvalRule`). Tested 13/13 by API.
+
+**Wording (user, 14 ธ.ค. 2569): the APPROVER role is shown as "ผู้จัดการฝ่าย" everywhere on screen** (was หัวหน้าฝ่าย: menu, role chip, settings tab "ผู้จัดการฝ่าย (สายอนุมัติ)", status "รอผู้จัดการฝ่ายอนุมัติ", notifications). Code names (APPROVER, headOf, HeadsTab) are unchanged. The FM-51110-60 PDF signature label (form-pdf.ts) still says หัวหน้าฝ่าย — the printed form was left as it is.

@@ -1,5 +1,6 @@
 {
   "name": "surinsugar-visitor-permit",
+  "version": "1.0.0",
   "private": true,
   "description": "ระบบขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ในเขตโรงงาน — บริษัท น้ำตาลสุรินทร์ จำกัด",
   "scripts": {
@@ -7,8 +8,15 @@
     "db": "npm run db --prefix api",
     "db:migrate": "npm run prisma:migrate --prefix api",
     "db:seed": "npm run seed --prefix api",
+    "db:clear-demo": "npm run clear-demo --prefix api",
     "api": "npm run dev --prefix api",
     "web": "npm run dev --prefix web",
+    "build:web": "npm run build --prefix web",
+    "start:web": "npm run start --prefix web",
+    "prod:web": "npm run build:web && npm run start:web",
+    "build:api": "npm run build --prefix api",
+    "start:api": "npm run start --prefix api",
+    "build": "npm run build:api && npm run build:web",
     "typecheck": "npx --prefix api tsc --noEmit -p api && npm run typecheck --prefix web"
   }
 }
