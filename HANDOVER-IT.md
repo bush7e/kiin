@@ -20,7 +20,7 @@
 
 ## 3. ลำดับติดตั้ง (ย่อ)
 
-**Windows — ทางลัด:** เตรียม Node.js 22+ และ PostgreSQL (ฐานข้อมูล UTF-8) แล้วรันตามลำดับ `install\1-setup.bat` → `install\2-services.bat` (Run as administrator, ต้องมี nssm.exe) → ตั้ง HTTPS ที่ IIS → `install\3-check.bat` (ตรวจความพร้อมทั้งหมด) รายละเอียดอยู่ต้น `DEPLOY.md`
+**Windows — ทางลัด:** เตรียม Node.js 22+ และ PostgreSQL (ฐานข้อมูล UTF-8) แล้วรันตามลำดับ `install\1-setup.bat` → `install\2-services.bat` (Run as administrator, ต้องมี nssm.exe) → ตั้ง HTTPS ที่ IIS (`build.ps1 -IisOnly -HostName <โดเมน>` ใช้ `iis\web.config` + win-acme) → `install\3-check.bat` (ตรวจความพร้อมทั้งหมด) รายละเอียดอยู่ต้น `DEPLOY.md`
 
 หรือทำเองทีละขั้น:
 
