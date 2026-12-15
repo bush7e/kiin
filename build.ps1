@@ -269,15 +269,26 @@ function Get-HttpStatus([string]$Url, [string]$HostHeader, [int]$TimeoutSec) {
 
 function Test-AppResponds([string]$Base, [string]$HostHeader) {
   Write-Step "ตรวจว่าระบบตอบ ($Base$(if ($HostHeader) { " Host: $HostHeader" }))"
-  $webOk = $false; $apiOk = $false
-  $until = (Get-Date).AddMinutes(2)
+  $webOk = $false; $apiOk = $false; $webCode = $null; $apiCode = $null
+  # IIS รอ Node.js เริ่มได้ถึง 180 วินาที (startupTimeLimit ใน web.config) — รอนานกว่านั้นเล็กน้อย
+  $until = (Get-Date).AddMinutes(3.5)
   while (-not ($webOk -and $apiOk) -and (Get-Date) -lt $until) {
-    if (-not $webOk) { $webOk = (Get-HttpStatus "$Base/login" $HostHeader 30) -eq 200 }
-    if ($webOk -and -not $apiOk) { $apiOk = (Get-HttpStatus "$Base/api/auth/me" $HostHeader 15) -in 200, 401 }
+    if (-not $webOk) { $webCode = Get-HttpStatus "$Base/login" $HostHeader 30; $webOk = $webCode -eq 200 }
+    if ($webOk -and -not $apiOk) { $apiCode = Get-HttpStatus "$Base/api/auth/me" $HostHeader 15; $apiOk = $apiCode -in 200, 401 }
     if (-not ($webOk -and $apiOk)) { Start-Sleep -Seconds 3 }
   }
-  if ($webOk) { Write-Ok 'web ตอบ' } else { Write-Warn "web ยังไม่ตอบ — ดู log ใน $LogDir\iis\ (หรือ web\service.log ถ้าใช้ service)" }
-  if ($apiOk) { Write-Ok 'api ตอบผ่าน web (/api)' } else { Write-Warn "api ยังไม่ตอบ — ดู $LogDir\iis\api.log (ฐานข้อมูล / api\.env)" }
+  $said = { param($c) if ($c) { "ได้ HTTP $c" } else { 'ไม่มีคำตอบ' } }
+  if ($webOk) { Write-Ok 'web ตอบ' } else {
+    Write-Warn "web ยังไม่ตอบ ($(& $said $webCode)) — ดู log ใน $LogDir\iis\ (หรือ web\service.log ถ้าใช้ service)"
+    if ($script:IisMode) {
+      $pool = (Get-IisManager).ApplicationPools[$PoolName]
+      if ($pool) { Write-Warn "app pool $PoolName ตอนนี้: $($pool.State) — ถ้าไม่ใช่ Started ดู Event Viewer → Windows Logs → System (WAS)" }
+      if ($webCode -eq 503) { Write-Warn '503 = app pool หยุดอยู่ หรือ IIS ปิด pool เพราะ process ล้มซ้ำ (Rapid-Fail Protection)' }
+      elseif ($webCode -ge 500) { Write-Warn "HTTP $webCode จาก IIS — ดู Event Viewer → Windows Logs → Application (IIS AspNetCore Module / HttpPlatformHandler)" }
+    }
+  }
+  if ($apiOk) { Write-Ok 'api ตอบผ่าน web (/api)' }
+  elseif ($webOk) { Write-Warn "api ยังไม่ตอบ ($(& $said $apiCode)) — ดู $LogDir\iis\api.log (ฐานข้อมูล / api\.env)" }
 }
 
 # ที่อยู่สำหรับตรวจระบบที่ IIS รันจากในเครื่อง:
