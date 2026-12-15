@@ -241,6 +241,15 @@ server {
 > **ห้ามชี้ physical path ของ site ไปที่โฟลเดอร์หลักของระบบ** — ในนั้นมี `api\.env` (รหัสผ่าน) ให้ชี้ไปที่ `iis\` ซึ่งมีแค่ `web.config`
 > IIS ตอบ **500.50** = ยังไม่ได้อนุญาต server variables (รัน `build.ps1 -IisOnly` ซ้ำ) · **502.3** = service visitor-web ไม่ทำงาน
 
+#### ตรวจฐานข้อมูลด้วย `check-db.ps1`
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\check-db.ps1
+```
+
+อ่านอย่างเดียว (ไม่แก้อะไร ไม่แสดงรหัสผ่าน): ติดตั้ง PostgreSQL หรือยัง → service ทำงาน/เปิดเองตอนบูตไหม → เปิดพอร์ตไหน
+→ `DATABASE_URL` ใน `api\.env` ชี้ถูกพอร์ตไหม → login ได้ไหม, เป็น UTF8 ไหม, มีตาราง/ผู้ใช้หรือยัง — ท้ายสุดสรุปสิ่งที่ต้องทำตามลำดับ
+
 #### build / อัปเดตด้วย `build.ps1`
 
 ```powershell

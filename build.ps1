@@ -262,6 +262,7 @@ if (-not $IisOnly) {
     $hint = if ($script:Db.Port -eq 5433) { 'พอร์ต 5433 คือฐานข้อมูลทดลองของเครื่องพัฒนา (npm run db) — api\.env นี้น่าจะคัดลอกมาจากเครื่องพัฒนา' }
             else { 'ตรวจว่า service PostgreSQL ทำงานอยู่ และ host/port ใน DATABASE_URL ถูกต้อง' }
     Stop-Build "เชื่อมต่อฐานข้อมูลที่ $dbAt ไม่ได้ — $hint
+  ตรวจละเอียด: .\check-db.ps1 (ติดตั้งโปรแกรมหรือยัง, service, พอร์ต, login)
   วิธีแก้: ติดตั้ง PostgreSQL + สร้างฐานข้อมูล UTF-8 (DEPLOY.md ข้อ 3) แล้วรัน install\1-setup.bat เพื่อสร้าง api\.env ใหม่ จากนั้นรัน build.ps1 อีกครั้ง"
   }
 }
