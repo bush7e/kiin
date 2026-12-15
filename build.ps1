@@ -7,11 +7,15 @@
     0. (ถ้าใส่ -SetupDb) รัน setup-db.ps1: ติดตั้ง PostgreSQL ถ้ายังไม่มี, สร้างผู้ใช้ + ฐานข้อมูล, ย้ายข้อมูลเดิม,
        เขียน DATABASE_URL ลง api\.env — ฐานข้อมูลใหม่ที่ว่างจะได้ข้อมูลตั้งต้น (seed + แบบฟอร์ม/ชุดอบรม) หลังสร้างตาราง
     1. ตรวจ Node.js 22+, api\.env (ต้องเป็นค่าสำหรับเซิร์ฟเวอร์) และเชื่อมฐานข้อมูลได้ — ไม่ผ่านจะหยุดก่อนแตะอะไร
-    2. หยุด service visitor-api / visitor-web (ถ้ามี) — ไม่งั้น prisma generate และ build web ล้มเพราะไฟล์ถูกล็อก
+    2. หยุดระบบที่รันอยู่ (IIS app pool visitor-permit หรือ service visitor-api / visitor-web แบบเดิม)
+       — ไม่งั้น prisma generate และ build web ล้มเพราะไฟล์ถูกล็อก
     3. api: npm ci (เฉพาะเมื่อแพ็กเกจเปลี่ยน) → prisma generate → สำรองฐานข้อมูล → prisma migrate deploy → build
     4. web: npm ci (เฉพาะเมื่อแพ็กเกจเปลี่ยน) → build (ลองซ้ำ 1 ครั้งถ้าโหลดฟอนต์ Google ไม่ทัน)
-    5. เปิด service กลับ แล้วตรวจว่าหน้าเว็บและ API ตอบ
-    6. (ถ้าใส่ -SetupIis) ตั้ง IIS: เปิด proxy ของ ARR, อนุญาต server variables, สร้าง app pool + site ที่ชี้ไปโฟลเดอร์ iis\
+    5. เปิดระบบกลับ แล้วตรวจว่าหน้าเว็บและ API ตอบ
+    6. (ถ้าใส่ -SetupIis / -IisOnly) ให้ IIS รันระบบเอง ไม่ต้องมี service:
+       site ของโดเมน (มีอยู่แล้วใช้ตัวนั้น เช่น kiin) → app pool visitor-permit → iis\start.cjs เปิด web + api ให้
+       ใช้ ASP.NET Core Module V2 หรือ HttpPlatformHandler ตัวที่มีในเครื่อง · ไม่แตะค่าระดับเซิร์ฟเวอร์ (site อื่นไม่กระทบ)
+       สำรองค่า IIS ก่อนแก้ทุกครั้ง (appcmd restore backup <ชื่อ> เพื่อคืนค่า)
 
   ถ้า build ล้มกลางทาง: คืนไฟล์ build ชุดเดิม (api\dist, web\.next) แล้วเปิด service กลับ — ระบบใช้งานต่อได้ด้วยเวอร์ชันเดิม
   บันทึกการทำงานทุกครั้งอยู่ที่ logs\build-*.log (เก็บ 20 ครั้งล่าสุด) · ไฟล์สำรองฐานข้อมูลอยู่ที่ backup\ (เก็บ 10 ชุดล่าสุด)
@@ -32,23 +36,27 @@
   เหมือนข้างบน แต่นำข้อมูลเข้าจากไฟล์ที่ส่งออกด้วย setup-db.ps1 -Export บนเครื่องเดิม
 
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupIis -HostName visitor.surinsugar.com
-  build แล้วตั้ง IIS site ให้ด้วย (ต้อง Run as administrator)
+  powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupIis
+  build แล้วให้ IIS รันระบบ (ต้อง Run as administrator) — โดเมนอ่านจาก PUBLIC_URL, ใช้ site ที่ผูกโดเมนนั้นอยู่แล้ว
 
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File .\build.ps1 -IisOnly -HostName visitor.surinsugar.com
-  ตั้ง IIS อย่างเดียว ไม่ build
+  powershell -ExecutionPolicy Bypass -File .\build.ps1 -IisOnly
+  ตั้ง IIS อย่างเดียว ไม่ build (build ไว้แล้ว)
 #>
 [CmdletBinding()]
 param(
-  # ตั้ง IIS site หลัง build
+  # ให้ IIS รันระบบหลัง build
   [switch]$SetupIis,
   # ตั้ง IIS อย่างเดียว ไม่ build
   [switch]$IisOnly,
-  # โดเมนของเว็บ เช่น visitor.surinsugar.com (ใช้กับ -SetupIis / -IisOnly)
+  # โดเมนของเว็บ เช่น kiin.surinsugar.com (ไม่ใส่ = อ่านจาก PUBLIC_URL ใน api\.env)
   [string]$HostName,
-  # ชื่อ site และ app pool ใน IIS
-  [string]$SiteName = 'visitor-permit',
+  # ชื่อ site ใน IIS (ไม่ใส่ = site ที่มี binding ของโดเมนนี้, ไม่มีเลยจะสร้าง 'visitor-permit')
+  [string]$SiteName,
+  # app pool ที่รันระบบ (สร้างใหม่ ไม่ใช้ร่วมกับ site อื่น)
+  [string]$PoolName = 'visitor-permit',
+  # พอร์ตที่ IIS เปิดให้ทดสอบจากในเครื่องเท่านั้น (http://127.0.0.1:3000)
+  [int]$LocalPort = 3000,
   # ไม่รัน npm ci เลย (ใช้ node_modules เดิม)
   [switch]$SkipInstall,
   # รัน npm ci เสมอ (ปกติข้ามเองเมื่อ package-lock.json ไม่เปลี่ยนจากครั้งก่อน)
@@ -81,6 +89,8 @@ $Clock = [Diagnostics.Stopwatch]::StartNew()
 
 $script:StoppedServices = @()   # service ที่สคริปต์หยุดไว้ — เปิดกลับถ้า build ล้ม
 $script:SavedOutputs = @()      # โฟลเดอร์ build ที่ย้ายไปเป็น .prev — คืนถ้า build ล้ม
+$script:StoppedPool = $null     # IIS app pool ที่สคริปต์หยุดไว้ — เปิดกลับถ้า build ล้ม
+$script:IisManager = $null
 $script:LogFile = $null
 
 function Write-Step([string]$Text) { Write-Host "`n▶ $Text" -ForegroundColor Cyan }
@@ -110,6 +120,10 @@ function Stop-Build([string]$Text) {
   foreach ($name in $script:StoppedServices) {
     try { Start-Service -Name $name; Write-Host "  ↺ เปิด $name กลับแล้ว (เวอร์ชันเดิม)" -ForegroundColor Yellow }
     catch { Write-Host "  ⚠ เปิด $name ไม่ได้: $($_.Exception.Message)" -ForegroundColor Yellow }
+  }
+  if ($script:StoppedPool) {
+    try { $null = (Get-IisManager).ApplicationPools[$script:StoppedPool].Start(); Write-Host "  ↺ เปิด IIS app pool $script:StoppedPool กลับแล้ว (เวอร์ชันเดิม)" -ForegroundColor Yellow }
+    catch { Write-Host "  ⚠ เปิด app pool $script:StoppedPool ไม่ได้: $($_.Exception.Message)" -ForegroundColor Yellow }
   }
   Exit-Build 1
 }
@@ -200,6 +214,63 @@ function Backup-Database {
   Get-ChildItem $BackupDir -Filter 'visitor-*.dump' | Sort-Object Name -Descending | Select-Object -Skip 10 | Remove-Item -Force
 }
 
+# ---------------------------------------------------------------- IIS (Microsoft.Web.Administration — ต้อง Run as administrator)
+function Get-IisManager {
+  if ($script:IisManager) { return $script:IisManager }
+  $dll = Join-Path $env:windir 'System32\inetsrv\Microsoft.Web.Administration.dll'
+  if (-not (Test-Path $dll) -or -not $script:IsAdmin) { return $null }
+  Add-Type -Path $dll
+  $script:IisManager = New-Object Microsoft.Web.Administration.ServerManager
+  $script:IisManager
+}
+
+# api ที่ iis\start.cjs เปิดเป็น process ลูก (pid ใน logs\iis\api.pid) — รอให้ปิดตาม app pool, ค้างเกิน 15 วินาทีปิดให้
+function Stop-StaleApi {
+  $pidFile = Join-Path $LogDir 'iis\api.pid'
+  if (-not (Test-Path $pidFile)) { return }
+  $p = Get-Process -Id ([int](Get-Content $pidFile -Raw).Trim()) -ErrorAction SilentlyContinue
+  if (-not $p -or $p.ProcessName -ne 'node') { return }
+  if (-not $p.WaitForExit(15000)) { Stop-Process -Id $p.Id -Force; Write-Warn "ปิด api ที่ค้างอยู่ (pid $($p.Id))" }
+}
+
+function Stop-AppPool {
+  $pool = (Get-IisManager).ApplicationPools[$PoolName]
+  if ($pool.State -ne 'Started') { Stop-StaleApi; return }
+  Write-Step "หยุด IIS app pool $PoolName"
+  $null = $pool.Stop()
+  for ($i = 0; $i -lt 30 -and $pool.State -ne 'Stopped'; $i++) { Start-Sleep -Seconds 1 }
+  $script:StoppedPool = $PoolName
+  Stop-StaleApi
+  Start-Sleep -Seconds 2
+  Write-Ok "หยุด $PoolName แล้ว"
+}
+function Start-AppPool {
+  $pool = (Get-IisManager).ApplicationPools[$PoolName]
+  if ($pool.State -ne 'Started') { $null = $pool.Start() }
+  $script:StoppedPool = $null
+  Write-Ok "เปิด IIS app pool $PoolName"
+}
+
+# ตรวจว่าระบบตอบจริง: หน้า login (web) และ /api/auth/me ผ่าน web (401 = api ทำงาน แค่ยังไม่ login)
+# ผ่าน IIS: คำขอแรกทำให้ IIS เปิด web + api — รอได้ถึง 2 นาที
+function Test-AppResponds([string]$Base) {
+  Write-Step "ตรวจว่าระบบตอบ ($Base)"
+  $webOk = $false; $apiOk = $false
+  $until = (Get-Date).AddMinutes(2)
+  while (-not ($webOk -and $apiOk) -and (Get-Date) -lt $until) {
+    if (-not $webOk) {
+      try { $null = Invoke-WebRequest "$Base/login" -UseBasicParsing -TimeoutSec 30; $webOk = $true } catch { }
+    }
+    if ($webOk -and -not $apiOk) {
+      try { $null = Invoke-WebRequest "$Base/api/auth/me" -UseBasicParsing -TimeoutSec 15; $apiOk = $true }
+      catch { if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) { $apiOk = $true } }
+    }
+    if (-not ($webOk -and $apiOk)) { Start-Sleep -Seconds 3 }
+  }
+  if ($webOk) { Write-Ok 'web ตอบ' } else { Write-Warn "web ยังไม่ตอบ — ดู log ใน $LogDir\iis\ (หรือ web\service.log ถ้าใช้ service)" }
+  if ($apiOk) { Write-Ok 'api ตอบผ่าน web (/api)' } else { Write-Warn "api ยังไม่ตอบ — ดู $LogDir\iis\api.log (ฐานข้อมูล / api\.env)" }
+}
+
 # ข้อผิดพลาดที่ไม่คาดคิดตรงไหนก็ตาม: คืนไฟล์ build เดิม + เปิด service กลับ เหมือน build ล้มปกติ
 trap { Stop-Build "เกิดข้อผิดพลาด: $($_.Exception.Message)" }
 
@@ -221,7 +292,6 @@ Write-Host "โฟลเดอร์: $Root"
 Write-Step 'ตรวจความพร้อม'
 if ($SkipInstall -and $CleanInstall) { Stop-Build 'ใส่ -SkipInstall กับ -CleanInstall พร้อมกันไม่ได้' }
 if (($SetupIis -or $IisOnly) -and -not $script:IsAdmin) { Stop-Build 'การตั้ง IIS ต้องเปิด PowerShell แบบ Run as administrator' }
-if (($SetupIis -or $IisOnly) -and -not $HostName) { Stop-Build 'ระบุโดเมนด้วย -HostName เช่น -HostName visitor.surinsugar.com' }
 if ($DumpFile -or $PublicUrl) { $SetupDb = $true }   # สองตัวนี้ทำงานผ่าน setup-db.ps1
 if ($SetupDb -and $IisOnly) { Stop-Build 'ใส่ -SetupDb / -DumpFile / -PublicUrl กับ -IisOnly พร้อมกันไม่ได้' }
 
@@ -269,6 +339,10 @@ $cfg = @{}
 foreach ($line in Get-Content $envFile -Encoding UTF8) {
   if ($line -match '^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$') { $cfg[$Matches[1]] = $Matches[2] -replace '^"(.*)"$', '$1' }
 }
+# โดเมนของ IIS: ไม่ใส่ -HostName = ใช้โดเมนใน PUBLIC_URL
+if (-not $HostName -and $cfg['PUBLIC_URL'] -match '^https://([^/:\s]+)') { $HostName = $Matches[1] }
+if (($SetupIis -or $IisOnly) -and -not $HostName) { Stop-Build 'ระบุโดเมนด้วย -HostName เช่น -HostName kiin.surinsugar.com (หรือตั้ง PUBLIC_URL ใน api\.env)' }
+
 # แสดงเฉพาะว่าตั้งแล้วหรือยัง — ไม่พิมพ์ค่าในไฟล์ (มีรหัสผ่าน)
 $envProblems = @()
 if ($cfg['NODE_ENV'] -eq 'production') { Write-Ok 'NODE_ENV=production' } else { $envProblems += 'NODE_ENV ต้องเป็น production' }
@@ -319,7 +393,15 @@ if (-not $IisOnly) {
 
 # ---------------------------------------------------------------- 2-5. build
 if (-not $IisOnly) {
-  $services = @(Get-Service -Name $ServiceNames -ErrorAction SilentlyContinue)
+  # ระบบรันแบบไหน: IIS (app pool $PoolName จาก -SetupIis) หรือ service แบบเดิม (NSSM)
+  $script:IisMode = $false
+  $iisSiteConfig = Join-Path $IisDir 'site\web.config'
+  if ((Test-Path $iisSiteConfig) -and -not $script:IsAdmin) {
+    Stop-Build 'ระบบรันผ่าน IIS — ต้องหยุด app pool ก่อน build: เปิด PowerShell แบบ Run as administrator แล้วรันใหม่'
+  }
+  $iis = Get-IisManager
+  if ($iis -and $iis.ApplicationPools[$PoolName]) { $script:IisMode = $true }
+  $services = if ($script:IisMode) { @() } else { @(Get-Service -Name $ServiceNames -ErrorAction SilentlyContinue) }
   $running = @($services | Where-Object { $_.Status -eq 'Running' })
   if ($running.Count -gt 0 -and -not $script:IsAdmin) {
     Stop-Build "service $($running.Name -join ', ') กำลังทำงาน — ต้องหยุดก่อน build: เปิด PowerShell แบบ Run as administrator แล้วรันใหม่"
@@ -333,14 +415,16 @@ if (-not $IisOnly) {
   }
   Write-Ok "web จะส่ง /api ต่อไปที่ $env:API_URL"
 
-  # หยุด service ก่อน: api ล็อกไฟล์ engine ของ Prisma (EPERM ตอน generate), web ล็อกโฟลเดอร์ .next
+  # หยุดระบบก่อน: api ล็อกไฟล์ engine ของ Prisma (EPERM ตอน generate), web ล็อกโฟลเดอร์ .next
+  if ($script:IisMode) { Stop-AppPool }
   if ($running.Count -gt 0) {
     Write-Step 'หยุด service'
     foreach ($s in $running) { Stop-Service -Name $s.Name -Force; $script:StoppedServices += $s.Name; Write-Ok "หยุด $($s.Name)" }
     Start-Sleep -Seconds 3
   }
   foreach ($port in 3000, 4000) {
-    if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
+    # PID 4 = IIS (http.sys) ที่ถือ binding ไว้ ไม่ใช่โปรแกรมที่ล็อกไฟล์
+    if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -ne 4 }) {
       Write-Warn "ยังมีโปรแกรมใช้พอร์ต $port อยู่ (api/web ที่เปิดด้วยมือ?) — ปิดก่อน ไม่งั้น build อาจล้ม"
     }
   }
@@ -368,97 +452,266 @@ if (-not $IisOnly) {
   Confirm-BuildOutput (Join-Path $Web '.next')
   $script:StoppedServices = @()
 
-  if ($NoRestart) {
+  if ($script:IisMode) {
+    # web\.next ถูกสร้างใหม่ — ให้ app pool เขียน cache ได้อีกครั้ง
+    & icacls (Join-Path $Web '.next') /grant "IIS AppPool\${PoolName}:(OI)(CI)M" /Q | Out-Null
+    if ($NoRestart) { Write-Warn "ไม่ได้เปิด IIS app pool $PoolName (-NoRestart)"; $script:StoppedPool = $null }
+    elseif (-not $SetupIis) { Start-AppPool; Test-AppResponds "http://127.0.0.1:$LocalPort" }
+  } elseif ($NoRestart) {
     Write-Warn 'ไม่ได้เปิด service (-NoRestart)'
   } elseif ($services.Count -eq 0) {
-    Write-Warn 'ยังไม่มี service visitor-api / visitor-web — รัน install\2-services.bat (Run as administrator)'
+    if (-not $SetupIis) { Write-Warn 'ระบบยังไม่ได้รัน — ให้ IIS รันระบบ: .\build.ps1 -IisOnly (Run as administrator)' }
   } elseif (-not $script:IsAdmin) {
     Write-Warn 'เปิด service ไม่ได้เพราะไม่ได้ Run as administrator — เปิดเองใน services.msc'
-  } else {
+  } elseif (-not $SetupIis) {
     Write-Step 'เปิด service'
     foreach ($s in $services) { Start-Service -Name $s.Name; Write-Ok "เปิด $($s.Name)" }
-
-    # ตรวจว่าตอบจริง: หน้า login (web) และ /api/auth/me ผ่าน web (ต้องได้ 401 = api ทำงาน แค่ยังไม่ login)
-    Write-Step 'ตรวจว่าระบบตอบ'
-    $webOk = $false; $apiOk = $false
-    for ($i = 0; $i -lt 30 -and -not ($webOk -and $apiOk); $i++) {
-      if (-not $webOk) {
-        try { $null = Invoke-WebRequest 'http://127.0.0.1:3000/login' -UseBasicParsing -TimeoutSec 10; $webOk = $true } catch { }
-      }
-      if ($webOk -and -not $apiOk) {
-        try { $null = Invoke-WebRequest 'http://127.0.0.1:3000/api/auth/me' -UseBasicParsing -TimeoutSec 10; $apiOk = $true }
-        catch { if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) { $apiOk = $true } }
-      }
-      if (-not ($webOk -and $apiOk)) { Start-Sleep -Seconds 2 }
-    }
-    if ($webOk) { Write-Ok 'web ตอบที่ http://127.0.0.1:3000' } else { Write-Warn 'web ยังไม่ตอบ — ดู web\service.log' }
-    if ($apiOk) { Write-Ok 'api ตอบผ่าน web (/api)' } else { Write-Warn 'api ยังไม่ตอบ — ดู api\service.log (ฐานข้อมูล / api\.env)' }
+    Test-AppResponds 'http://127.0.0.1:3000'
   }
 }
 
-# ---------------------------------------------------------------- 6. IIS
+# ---------------------------------------------------------------- 6. IIS รันระบบเอง (แทน service)
 if ($SetupIis -or $IisOnly) {
-  Write-Step "ตั้ง IIS: site '$SiteName' → $HostName"
+  Write-Step "ตั้ง IIS ให้รันระบบ: $HostName"
+  $iis = Get-IisManager
+  if (-not $iis) { Stop-Build 'ไม่พบ IIS — เปิด Windows feature "Internet Information Services" ก่อน' }
   $inetsrv = Join-Path $env:windir 'System32\inetsrv'
-  $appcmd = Join-Path $inetsrv 'appcmd.exe'
-  if (-not (Test-Path $appcmd)) { Stop-Build 'ไม่พบ IIS — เปิด Windows feature "Internet Information Services" ก่อน' }
   if (-not (Test-Path (Join-Path $inetsrv 'rewrite.dll'))) {
     Stop-Build 'ไม่พบ URL Rewrite — ติดตั้งจาก https://www.iis.net/downloads/microsoft/url-rewrite แล้วรันใหม่'
   }
-  $null = & $appcmd list config -section:system.webServer/proxy
-  if ($LASTEXITCODE -ne 0) {
-    Stop-Build 'ไม่พบ Application Request Routing (ARR) — ติดตั้งจาก https://www.iis.net/downloads/microsoft/application-request-routing แล้วรันใหม่'
+  # โมดูลที่ให้ IIS เปิดโปรแกรม Node.js เองและส่งคำขอต่อให้ — ใช้ตัวที่มีในเครื่อง
+  $apphost = $iis.GetApplicationHostConfiguration()
+  $modules = @($apphost.GetSection('system.webServer/globalModules').GetCollection() | ForEach-Object { [string]$_['name'] })
+  if ($modules -contains 'AspNetCoreModuleV2') { $module = 'AspNetCoreModuleV2'; $handler = 'aspNetCore' }
+  elseif ($modules -contains 'httpPlatformHandler') { $module = 'httpPlatformHandler'; $handler = 'httpPlatformHandler' }
+  else {
+    Stop-Build "IIS ยังเปิดโปรแกรม Node.js เองไม่ได้ — ติดตั้งอย่างใดอย่างหนึ่ง แล้วรัน iisreset และรันสคริปต์นี้ใหม่:
+    - ASP.NET Core Hosting Bundle (รุ่นไหนก็ได้): https://dotnet.microsoft.com/download/dotnet → เลือกรุ่น → Hosting Bundle
+    - หรือ HttpPlatformHandler v1.2: https://www.iis.net/downloads/microsoft/httpplatformhandler"
   }
-  if (-not (Test-Path (Join-Path $IisDir 'web.config'))) { Stop-Build "ไม่พบ $IisDir\web.config" }
+  Write-Ok "IIS เปิด Node.js ผ่าน $module"
 
-  # ARR proxy ระดับเซิร์ฟเวอร์: ส่ง Host เดิมต่อ (Next.js ตรวจ Origin ของ form), ไม่พักข้อมูล (หน้าเว็บส่งทีละส่วน),
-  # รอได้ 5 นาที (อ่านบัตรครั้งแรกช้า)
-  $null = Invoke-Native -Label 'เปิด proxy ของ ARR' -Dir $Root -Exe $appcmd -Arguments @(
-    'set', 'config', '-section:system.webServer/proxy', '/enabled:True', '/preserveHostHeader:True',
-    '/reverseRewriteHostInResponseHeaders:False', '/responseBufferLimit:0', '/timeout:00:05:00', '/commit:apphost')
-  # X-Forwarded-For ไม่ต้องมีเลขพอร์ตต่อท้าย IP (ระบบใช้ IP นับการใส่รหัสอบรมผิด และบันทึก log)
-  if (-not (Invoke-Native -Label 'ไม่ใส่พอร์ตใน X-Forwarded-For' -Dir $Root -Exe $appcmd -Soft -Arguments @(
-        'set', 'config', '-section:system.webServer/proxy', '/includePortInXForwardedFor:False', '/commit:apphost'))) {
-    Write-Warn 'ตั้ง includePortInXForwardedFor ไม่ได้ (ARR รุ่นเก่า) — ใช้งานได้ แต่ IP ใน log จะมีพอร์ตต่อท้าย'
+  $node = (Get-Command node -ErrorAction SilentlyContinue).Source
+  if (-not $node) { Stop-Build 'ไม่พบ node — ติดตั้ง Node.js 22 ขึ้นไป (https://nodejs.org) แล้วเปิด PowerShell ใหม่' }
+  if ($node -like "$env:SystemDrive\Users\*") {
+    Stop-Build "Node.js อยู่ที่ $node (ติดตั้งเฉพาะผู้ใช้) — IIS เปิดไม่ได้: ติดตั้ง Node.js ใหม่แบบทุกผู้ใช้ (C:\Program Files\nodejs)"
+  }
+  if (-not (Test-Path (Join-Path $Api 'dist\main.js')) -or -not (Test-Path (Join-Path $Web '.next\BUILD_ID'))) {
+    Stop-Build 'ยังไม่ได้ build — รัน .\build.ps1 -SetupIis'
+  }
+  $launcher = Join-Path $IisDir 'start.cjs'
+  $apiPort = if ($cfg['PORT']) { [int]$cfg['PORT'] } else { 4000 }
+
+  # สำรองค่า IIS ทั้งเครื่องก่อนแก้ (เครื่องนี้มี site อื่นด้วย)
+  $iisBackup = 'visitor-permit-{0:yyyyMMdd-HHmmss}' -f (Get-Date)
+  & (Join-Path $inetsrv 'appcmd.exe') add backup $iisBackup | Out-Null
+  if ($LASTEXITCODE -ne 0) { Stop-Build 'สำรองค่า IIS ไม่ได้ — ยังไม่ได้แก้อะไร' }
+  Write-Ok "สำรองค่า IIS แล้ว — คืนค่าได้ด้วย: $inetsrv\appcmd.exe restore backup $iisBackup"
+
+  # service แบบเดิม (NSSM) ไม่ใช้แล้ว — หยุดและปิดไว้ (ไม่ลบ) ไม่ให้แย่งพอร์ต
+  foreach ($s in @(Get-Service -Name $ServiceNames -ErrorAction SilentlyContinue)) {
+    if ($s.Status -ne 'Stopped') { Stop-Service -Name $s.Name -Force }
+    Set-Service -Name $s.Name -StartupType Disabled
+    Write-Ok "ปิด service $($s.Name) (IIS รันแทน)"
+  }
+  if ($iis.ApplicationPools[$PoolName]) { Stop-AppPool } else { Stop-StaleApi }
+
+  # api ฟังเองที่ 127.0.0.1:<PORT ใน api\.env> — พอร์ตต้องว่าง
+  $busy = Get-NetTCPConnection -LocalPort $apiPort -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($busy) {
+    $who = if ($busy.OwningProcess -eq 4) { 'IIS (site อื่น)' } else { (Get-Process -Id $busy.OwningProcess -ErrorAction SilentlyContinue).ProcessName }
+    Stop-Build "พอร์ต $apiPort ที่ api ใช้ ถูก $who ใช้อยู่ — เปลี่ยน PORT ใน api\.env เป็นพอร์ตว่าง แล้วรัน .\build.ps1 -SetupIis (ต้อง build web ใหม่)"
   }
 
-  # server variables ที่ web.config ตั้ง ต้องอนุญาตไว้ระดับเซิร์ฟเวอร์ ไม่งั้น IIS ตอบ 500.50
-  $allowed = (& $appcmd list config -section:system.webServer/rewrite/allowedServerVariables) -join "`n"
-  foreach ($var in 'HTTP_X_FORWARDED_PROTO', 'HTTP_X_FORWARDED_HOST') {
-    if ($allowed -match "name=`"$var`"") { Write-Ok "อนุญาต $var อยู่แล้ว"; continue }
-    $null = Invoke-Native -Label "อนุญาต server variable $var" -Dir $Root -Exe $appcmd -Arguments @(
-      'set', 'config', '-section:system.webServer/rewrite/allowedServerVariables', "/+[name='$var']", '/commit:apphost')
-  }
-
-  # app pool แบบ No Managed Code (IIS แค่ส่งต่อ ไม่ได้รัน .NET)
-  $pools = @(& $appcmd list apppool /text:name)
-  if ($pools -notcontains $SiteName) {
-    $null = Invoke-Native -Label "สร้าง app pool $SiteName" -Dir $Root -Exe $appcmd -Arguments @(
-      'add', 'apppool', "/name:$SiteName", '/managedRuntimeVersion:""')
-  } else { Write-Ok "มี app pool $SiteName อยู่แล้ว" }
-
-  $sites = @(& $appcmd list site /text:name)
-  if ($sites -notcontains $SiteName) {
-    $null = Invoke-Native -Label "สร้าง site $SiteName (http :80 สำหรับ $HostName)" -Dir $Root -Exe $appcmd -Arguments @(
-      'add', 'site', "/name:$SiteName", "/physicalPath:$IisDir", "/bindings:http/*:80:$HostName")
+  # web.config ของ site — สร้างใหม่ทุกครั้ง (มีที่อยู่ไฟล์ของเครื่องนี้) อยู่ใน iis\site\ ที่ไม่มีไฟล์อื่น
+  $siteDir = Join-Path $IisDir 'site'
+  $iisLogs = Join-Path $LogDir 'iis'
+  New-Item -ItemType Directory -Force $siteDir, $iisLogs | Out-Null
+  $xNode = [Security.SecurityElement]::Escape($node)
+  $xArgs = '&quot;{0}&quot;' -f [Security.SecurityElement]::Escape($launcher)
+  $xLog = [Security.SecurityElement]::Escape((Join-Path $iisLogs 'web'))
+  if ($module -eq 'AspNetCoreModuleV2') {
+    $open = "<aspNetCore processPath=`"$xNode`" arguments=`"$xArgs`" hostingModel=`"outofprocess`" stdoutLogEnabled=`"true`" stdoutLogFile=`"$xLog`" startupTimeLimit=`"180`" shutdownTimeLimit=`"20`" requestTimeout=`"00:05:00`">"
+    $close = '</aspNetCore>'
   } else {
-    Write-Ok "มี site $SiteName อยู่แล้ว — อัปเดตโฟลเดอร์เป็น $IisDir (binding เดิมไม่แตะ)"
-    $null = Invoke-Native -Label "ชี้ site ไปที่ $IisDir" -Dir $Root -Exe $appcmd -Arguments @('set', 'vdir', "$SiteName/", "/physicalPath:$IisDir")
+    $open = "<httpPlatform processPath=`"$xNode`" arguments=`"$xArgs`" stdoutLogEnabled=`"true`" stdoutLogFile=`"$xLog`" startupTimeLimit=`"180`" startupRetryCount=`"3`" requestTimeout=`"00:05:00`">"
+    $close = '</httpPlatform>'
   }
-  $null = Invoke-Native -Label "ใช้ app pool $SiteName" -Dir $Root -Exe $appcmd -Arguments @('set', 'app', "$SiteName/", "/applicationPool:$SiteName")
+  $webConfig = @"
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  สร้างโดย build.ps1 -SetupIis / -IisOnly ($(Get-Date -Format 'yyyy-MM-dd HH:mm')) — อย่าแก้ไฟล์นี้ (สร้างใหม่ทุกครั้ง)
+  IIS เปิด iis\start.cjs ผ่าน ${module}: web (Next.js) รับทุกคำขอ, api (NestJS) เป็น process ลูกที่ 127.0.0.1:$apiPort
+-->
+<configuration>
+  <system.webServer>
+    <handlers>
+      <remove name="$handler" />
+      <add name="$handler" path="*" verb="*" modules="$module" resourceType="Unspecified" />
+    </handlers>
+    $open
+      <environmentVariables>
+        <environmentVariable name="NODE_ENV" value="production" />
+        <environmentVariable name="NEXT_TELEMETRY_DISABLED" value="1" />
+      </environmentVariables>
+    $close
+    <rewrite>
+      <rules>
+        <clear />
+        <!-- http:// → https:// (คุกกี้ login ส่งผ่าน HTTPS เท่านั้น) — ยกเว้นการทดสอบจากในเครื่อง และไฟล์ยืนยันใบรับรอง -->
+        <rule name="HTTP to HTTPS" stopProcessing="true">
+          <match url=".*" />
+          <conditions>
+            <add input="{HTTPS}" pattern="^OFF$" />
+            <add input="{REMOTE_ADDR}" pattern="^(127\.0\.0\.1|::1)$" negate="true" />
+            <add input="{URL}" pattern="^/\.well-known/acme-challenge/" negate="true" />
+          </conditions>
+          <action type="Redirect" url="https://{HTTP_HOST}{UNENCODED_URL}" appendQueryString="false" redirectType="Permanent" />
+        </rule>
+        <!-- บอกระบบว่าผู้ใช้เข้ามาทาง https ที่โดเมนไหน จาก IP อะไร (ทับค่าที่ผู้ใช้ส่งมาเอง) -->
+        <rule name="Forwarded headers">
+          <match url=".*" />
+          <serverVariables>
+            <set name="HTTP_X_FORWARDED_PROTO" value="https" />
+            <set name="HTTP_X_FORWARDED_HOST" value="{HTTP_HOST}" />
+            <set name="HTTP_X_FORWARDED_FOR" value="{REMOTE_ADDR}" />
+          </serverVariables>
+          <action type="None" />
+        </rule>
+      </rules>
+    </rewrite>
+    <security>
+      <!-- รูปบัตร / ไฟล์แนบสูงสุด 10 MB → เผื่อเป็น 15 MB -->
+      <requestFiltering allowDoubleEscaping="true">
+        <requestLimits maxAllowedContentLength="15728640" maxQueryString="8192" />
+      </requestFiltering>
+    </security>
+    <!-- หน้า error ของระบบ (JSON ภาษาไทย) ผ่านไปถึงผู้ใช้ ไม่ถูกแทนด้วยหน้า error ของ IIS -->
+    <httpErrors existingResponse="PassThrough" />
+    <!-- Next.js บีบอัดเองแล้ว — IIS บีบอัดซ้ำทำให้หน้าที่ส่งทีละส่วนค้าง -->
+    <urlCompression doStaticCompression="false" doDynamicCompression="false" />
+    <httpProtocol>
+      <customHeaders>
+        <remove name="X-Powered-By" />
+      </customHeaders>
+    </httpProtocol>
+  </system.webServer>
+  <!-- ไฟล์ยืนยันของ win-acme: ให้ IIS ตอบเป็นไฟล์ ไม่ส่งไปที่ Node.js -->
+  <location path=".well-known/acme-challenge">
+    <system.webServer>
+      <handlers>
+        <remove name="$handler" />
+      </handlers>
+    </system.webServer>
+  </location>
+</configuration>
+"@
+  [IO.File]::WriteAllText((Join-Path $siteDir 'web.config'), $webConfig, (New-Object Text.UTF8Encoding $false))
+  Write-Ok "สร้าง $siteDir\web.config"
 
-  # IIS ต้องอ่าน web.config ได้ และ IUSR ต้องอ่านไฟล์ยืนยันของ win-acme ได้ (IIS_IUSRS = S-1-5-32-568, IUSR = S-1-5-17)
-  & icacls $IisDir /grant '*S-1-5-32-568:(OI)(CI)RX' '*S-1-5-17:(OI)(CI)RX' /Q | Out-Null
-  if ($LASTEXITCODE -eq 0) { Write-Ok "ให้ IIS อ่านโฟลเดอร์ $IisDir ได้" } else { Write-Warn "ตั้งสิทธิ์อ่านโฟลเดอร์ $IisDir ไม่ได้ — ให้ IIS_IUSRS และ IUSR อ่านได้เอง" }
+  # app pool ของระบบนี้เท่านั้น — No Managed Code, ไม่ปิดเองเมื่อว่าง, ไม่ recycle ตามเวลา, ไม่เปิดซ้อน (api ใช้พอร์ตเดียว)
+  $pool = $iis.ApplicationPools[$PoolName]
+  if (-not $pool) { $pool = $iis.ApplicationPools.Add($PoolName); Write-Ok "สร้าง app pool $PoolName" }
+  $pool.ManagedRuntimeVersion = ''
+  $pool.ManagedPipelineMode = 'Integrated'
+  $pool.StartMode = 'AlwaysRunning'
+  $pool.AutoStart = $true
+  $pool.ProcessModel.IdleTimeout = [TimeSpan]::Zero
+  $pool.ProcessModel.LoadUserProfile = $true
+  $pool.Recycling.PeriodicRestart.Time = [TimeSpan]::Zero
+  $pool.Recycling.DisallowOverlappingRotation = $true
 
+  # site: ใช้ตัวที่ผูกโดเมนนี้อยู่แล้ว (เช่น kiin) — ไม่มีจึงสร้างใหม่
+  if ($SiteName) { $site = $iis.Sites[$SiteName] }
+  else { $site = $iis.Sites | Where-Object { @($_.Bindings | Where-Object { $_.Host -eq $HostName }).Count -gt 0 } | Select-Object -First 1 }
+  if (-not $site) {
+    $name = if ($SiteName) { $SiteName } else { 'visitor-permit' }
+    $site = $iis.Sites.Add($name, 'http', "*:80:$HostName", $siteDir)
+    Write-Ok "สร้าง site $name (http :80 $HostName)"
+  } else {
+    $old = $site.Applications['/']
+    Write-Ok "ใช้ site '$($site.Name)' ที่มีอยู่ (เดิม: โฟลเดอร์ $($old.VirtualDirectories['/'].PhysicalPath), app pool $($old.ApplicationPoolName))"
+  }
+  $rootApp = $site.Applications['/']
+  $rootApp.ApplicationPoolName = $PoolName
+  $rootApp.VirtualDirectories['/'].PhysicalPath = $siteDir
+  try { $rootApp.SetAttributeValue('preloadEnabled', $true) } catch { }
+
+  $allBindings = @(foreach ($s in $iis.Sites) { foreach ($b in $s.Bindings) { [pscustomobject]@{ Site = $s.Name; Protocol = $b.Protocol; Info = $b.BindingInformation } } })
+  # http :80 ของโดเมน → เปลี่ยนไป https ให้ (ถ้ายังไม่มี site ไหนรับ)
+  if (-not ($allBindings | Where-Object { $_.Protocol -eq 'http' -and $_.Info -like "*:80:$HostName" })) {
+    $null = $site.Bindings.Add("*:80:$HostName", 'http')
+    Write-Ok "เพิ่ม binding http :80 $HostName (เปลี่ยนไป https ให้เอง)"
+  }
+  # binding ทดสอบจากในเครื่องเท่านั้น (เปิดหน้าเว็บจากเครื่องนี้ได้โดยไม่ต้องผ่าน https)
+  $localInfo = "127.0.0.1:${LocalPort}:"
+  $probe = "http://127.0.0.1:$LocalPort"
+  if ($allBindings | Where-Object { $_.Site -eq $site.Name -and $_.Info -eq $localInfo }) { }
+  elseif (($allBindings | Where-Object { $_.Info -like "*:${LocalPort}:*" }) -or
+          (Get-NetTCPConnection -LocalPort $LocalPort -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -ne 4 })) {
+    Write-Warn "พอร์ต $LocalPort ถูกใช้อยู่ — ไม่เพิ่ม binding ทดสอบ (ใส่ -LocalPort <พอร์ตอื่น> ถ้าต้องการ)"
+    $probe = $null
+  } else {
+    $null = $site.Bindings.Add($localInfo, 'http')
+    Write-Ok "เพิ่ม binding ทดสอบ http://127.0.0.1:$LocalPort (เข้าได้จากเครื่องนี้เท่านั้น)"
+  }
+
+  # server variables ที่ web.config ตั้ง — อนุญาตเฉพาะ site นี้ (ไม่แตะค่าระดับเซิร์ฟเวอร์) ไม่งั้น IIS ตอบ 500.50
+  $vars = $apphost.GetSection('system.webServer/rewrite/allowedServerVariables', $site.Name).GetCollection()
+  $have = @($vars | ForEach-Object { [string]$_['name'] })
+  foreach ($v in 'HTTP_X_FORWARDED_PROTO', 'HTTP_X_FORWARDED_HOST', 'HTTP_X_FORWARDED_FOR') {
+    if ($have -notcontains $v) { $e = $vars.CreateElement('add'); $e['name'] = $v; $null = $vars.Add($e) }
+  }
+  $iis.CommitChanges()
+  Write-Ok 'บันทึกค่า IIS แล้ว'
+
+  # สิทธิ์ไฟล์ของ app pool: อ่าน iis\ api\ web\, เขียนเฉพาะไฟล์แนบ, ข้อมูลอ่านบัตร, cache ของเว็บ และ log
+  Write-Step "ตั้งสิทธิ์ไฟล์ให้ IIS AppPool\$PoolName (อาจใช้เวลา 1-2 นาที)"
+  $who = "IIS AppPool\$PoolName"
+  $resolve = { param($v, $def) $p = if ($v) { $v } else { $def }; if ([IO.Path]::IsPathRooted($p)) { $p } else { [IO.Path]::GetFullPath((Join-Path $Api $p)) } }
+  $uploads = & $resolve $cfg['UPLOAD_DIR'] './uploads'
+  $tessdata = & $resolve $cfg['TESSDATA_DIR'] './.tessdata'
+  New-Item -ItemType Directory -Force $uploads, $tessdata | Out-Null
+  $grants = @(
+    @($Root, '(RX)'),                       # โฟลเดอร์หลักเท่านั้น ไม่รวมไฟล์ข้างใน (backup\ logs\ ฯลฯ)
+    @($IisDir, '(OI)(CI)RX'),
+    @($Api, '(OI)(CI)RX'),
+    @($Web, '(OI)(CI)RX'),
+    @($uploads, '(OI)(CI)M'),
+    @($tessdata, '(OI)(CI)M'),
+    @((Join-Path $Web '.next'), '(OI)(CI)M'),
+    @($iisLogs, '(OI)(CI)M')
+  )
+  foreach ($g in $grants) {
+    & icacls $g[0] /grant "${who}:$($g[1])" /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { Stop-Build "ตั้งสิทธิ์ $($g[0]) ไม่ได้" }
+  }
+  # IIS อ่าน web.config และไฟล์ยืนยันของ win-acme (IIS_IUSRS = S-1-5-32-568, IUSR = S-1-5-17)
+  & icacls $siteDir /grant '*S-1-5-32-568:(OI)(CI)RX' '*S-1-5-17:(OI)(CI)RX' /Q | Out-Null
+  Write-Ok 'ตั้งสิทธิ์แล้ว'
+
+  # เปิด (app pool ที่เพิ่งสร้างอาจต้องรอ IIS รับรู้สักครู่)
+  Write-Step 'เปิดระบบผ่าน IIS'
+  for ($i = 0; $i -lt 10; $i++) {
+    try { Start-AppPool; break } catch { if ($i -eq 9) { Stop-Build "เปิด app pool $PoolName ไม่ได้: $($_.Exception.Message)" }; Start-Sleep -Seconds 1 }
+  }
+  try { $siteState = [string]$site.State } catch { $siteState = '' }
+  if ($siteState -ne 'Started') {
+    try { $null = $site.Start(); Write-Ok "เปิด site $($site.Name)" } catch { Write-Warn "เปิด site $($site.Name) ไม่ได้: $($_.Exception.Message) — เปิดเองใน IIS Manager" }
+  }
+  if ($probe) { Test-AppResponds $probe }
+
+  $hasHttps = @($site.Bindings | Where-Object { $_.Protocol -eq 'https' }).Count -gt 0
+  $certNote = if ($hasHttps) { '' } else {
+    "`n    - site ยังไม่มี https: ขอใบรับรองด้วย win-acme (wacs.exe แบบ administrator → N → เลือก site '$($site.Name)')`n      หรือ IIS Manager → site → Bindings → Add https :443 ใช้ใบรับรองของบริษัท"
+  }
   Write-Host @"
 
-  ✔ ตั้ง IIS แล้ว — ขั้นต่อไป:
-    1) ขอใบรับรอง HTTPS ด้วย win-acme (https://www.win-acme.com): รัน wacs.exe แบบ administrator
-       → N (สร้างใบใหม่) → เลือก site '$SiteName' → ระบบเพิ่ม binding https :443 ให้เองและต่ออายุอัตโนมัติ
-       (หรือใช้ใบรับรองของบริษัท: IIS Manager → site '$SiteName' → Bindings → Add https :443, Host name $HostName)
-    2) เปิดพอร์ต 80 และ 443 ที่ไฟร์วอลล์ (DEPLOY.md ข้อ 8)
-    3) ทดสอบ: เปิด https://$HostName ต้องเห็นกุญแจและหน้า login แล้วรัน install\3-check.bat
+  ✔ IIS รันระบบแล้ว — ไม่ต้องใช้ service / install\2-services.bat
+    - เปิด https://$HostName ต้องเห็นหน้า login (IIS เปิด web + api ให้เองเมื่อมีคำขอแรก และหลังรีสตาร์ทเครื่อง)$certNote
+    - log: $iisLogs\web_*.log (web) และ $iisLogs\api.log (api)
+    - อัปเดตเวอร์ชันใหม่: git pull แล้ว .\build.ps1 (Run as administrator) — หยุด/เปิด app pool ให้เอง
+    - มีปัญหากับ site อื่น: คืนค่า IIS ทั้งหมดด้วย $inetsrv\appcmd.exe restore backup $iisBackup
 "@ -ForegroundColor Green
 }
 

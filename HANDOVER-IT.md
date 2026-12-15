@@ -20,7 +20,8 @@
 
 ## 3. ลำดับติดตั้ง (ย่อ)
 
-**Windows — ทางลัด:** เตรียม Node.js 22+ และ PostgreSQL (ฐานข้อมูล UTF-8) แล้วรันตามลำดับ `install\1-setup.bat` → `install\2-services.bat` (Run as administrator, ต้องมี nssm.exe) → ตั้ง HTTPS ที่ IIS (`build.ps1 -IisOnly -HostName <โดเมน>` ใช้ `iis\web.config` + win-acme) → `install\3-check.bat` (ตรวจความพร้อมทั้งหมด) รายละเอียดอยู่ต้น `DEPLOY.md`
+**Windows + IIS — ทางลัด (PowerShell แบบ Run as administrator):** `.\build.ps1 -PublicUrl https://<โดเมน>` (ติดตั้ง PostgreSQL + ฐานข้อมูล + build) → `.\build.ps1 -IisOnly` (IIS รันระบบเอง ไม่ต้องมี service — ใช้ site ที่ผูกโดเมนอยู่แล้ว ต้องมี URL Rewrite + ASP.NET Core Hosting Bundle หรือ HttpPlatformHandler) → `install\3-check.bat` รายละเอียดใน `DEPLOY.md` ข้อ 7
+ไม่ใช้ IIS: `install\1-setup.bat` → `install\2-services.bat` (NSSM) → reverse proxy + HTTPS
 
 หรือทำเองทีละขั้น:
 
@@ -50,6 +51,6 @@
 - บัญชีอ่าน CyberHRM มีสิทธิ์กว้าง แนะนำทำ view เฉพาะคอลัมน์ที่ใช้ (`DEPLOY.md` ข้อ 12)
 - **ต้องตั้ง `PUBLIC_URL` ใน `api/.env` เป็นที่อยู่ https จริง** (เช่น `https://visitor.surinsugar.com`) — ลิงก์/QR อบรมความปลอดภัยที่พนักงานส่งให้ผู้เข้าพื้นที่สร้างจากค่านี้ ถ้าว่างจะใช้ที่อยู่ที่พนักงานเปิดอยู่ ซึ่งคนนอกเปิดไม่ได้
 - **ต้องเป็น HTTPS ที่มือถือเชื่อถือ (ใบรับรองจริง ไม่ใช่ self-signed)** — ไม่เช่นนั้นกล้องสแกน QR, GPS ป้อม และปุ่ม "ติดตั้งแอปบนมือถือ" (PWA) จะใช้ไม่ได้ และคุกกี้ล็อกอินไม่ถูกส่งใน production
-- ต้องรันเป็น service เปิดตลอด (`2-services.bat`) และใช้ production build — ห้ามรัน `npm run dev`
+- ต้องรันตลอดด้วย IIS (`build.ps1 -IisOnly`) หรือ service (`2-services.bat`) และใช้ production build — ห้ามรัน `npm run dev`
 - เมื่อเปิดทั้งระบบสู่อินเทอร์เน็ตแล้ว ลิงก์อบรมความปลอดภัยที่ส่งให้ผู้เข้าพื้นที่ก็ใช้ได้จากข้างนอกด้วย ไม่ต้องตั้งอะไรเพิ่ม
 - เครื่อง รปภ. ที่เป็นคอมพิวเตอร์ตั้งโต๊ะไม่มี GPS — เมื่อเปิดสวิตช์พื้นที่ป้อมแล้วจะถูกนับว่าอยู่นอกพื้นที่ ให้ รปภ. ใช้มือถือสแกน

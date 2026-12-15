@@ -66,8 +66,8 @@ Windows: ข้ามข้อนี้ได้ — `build.ps1 -SetupDb` ติ
 แทนที่จะทำข้อ 4–6 ด้วยมือ ใช้ 3 ไฟล์นี้ตามลำดับ (ดับเบิลคลิก หรือรันใน Command Prompt) — ต้องมี Node.js 22+ และ PostgreSQL (สร้างฐานข้อมูล UTF-8 ไว้แล้วตามข้อ 3) ก่อน
 
 1. `install\1-setup.bat` — ถามค่า (ฐานข้อมูล, https://โดเมน, รหัส CyberHRM) แล้วสร้าง `api/.env` (สุ่ม `JWT_SECRET` ให้เอง; ชุด zip READY ไม่ต้องใส่ค่า CyberHRM เพราะมีให้แล้ว) → ติดตั้ง → สร้างตาราง → seed → นำเข้าแบบฟอร์มและชุดอบรม → build ทำซ้ำได้ ไม่ทับข้อมูลเดิม
-2. `install\2-services.bat` — รัน "ในฐานะผู้ดูแล (Run as administrator)" ลงทะเบียน api + web เป็น service ด้วย NSSM (ต้องมี `nssm.exe` ในโฟลเดอร์ `install\` หรือใน PATH)
-3. ตั้ง HTTPS ที่ IIS ตามข้อ 7 (`build.ps1 -IisOnly -HostName <โดเมน>` + win-acme) แล้วรัน `install\3-check.bat` — ตรวจ `.env`, ฐานข้อมูล, CyberHRM, service ทั้งสองตัว, HTTPS และบัญชีทดลองที่ยังใช้รหัส 0000 (✔ ผ่าน / ⚠ เตือน / ✖ ต้องแก้)
+2. ให้ IIS รันระบบ: `build.ps1 -IisOnly` (Run as administrator — ข้อ 7) · ไม่มี IIS: `install\2-services.bat` ลงทะเบียน api + web เป็น service ด้วย NSSM แทน
+3. ตั้ง HTTPS ที่ IIS ตามข้อ 7 (site เดิมที่มี https แล้วไม่ต้องทำ / site ใหม่ใช้ win-acme) แล้วรัน `install\3-check.bat` — ตรวจ `.env`, ฐานข้อมูล, CyberHRM, service ทั้งสองตัว, HTTPS และบัญชีทดลองที่ยังใช้รหัส 0000 (✔ ผ่าน / ⚠ เตือน / ✖ ต้องแก้)
 
 > สคริปต์ทดสอบบน Windows แล้ว (ติดตั้งจาก zip บนฐานข้อมูลเปล่า) ยกเว้นส่วน service (NSSM) และ HTTPS ซึ่งขึ้นกับเซิร์ฟเวอร์จริง
 > ถ้าใช้ Linux ทำตามข้อ 4–6 ด้านล่างแทน
@@ -175,7 +175,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now visitor-api visitor-web
 ```
 
-### Windows (NSSM — https://nssm.cc)
+### Windows — ใช้ IIS รันแทน (แนะนำ, ข้อ 7: `build.ps1 -SetupIis`) หรือ service ด้วย NSSM (https://nssm.cc) แบบเดิม
 
 ```bat
 nssm install visitor-api "C:\Program Files\nodejs\node.exe" "dist\main.js"
@@ -222,26 +222,36 @@ server {
 
 ### IIS (Windows)
 
-ไฟล์ที่ใช้: **`iis\web.config`** (กฎ reverse proxy) และ **`build.ps1`** (build + ตั้ง IIS ให้อัตโนมัติ)
+**IIS รันระบบเอง — ไม่ต้องมี service (ข้อ 6 / `install\2-services.bat` ไม่ต้องทำ)**
+IIS เปิด `iis\start.cjs` ซึ่งเปิด web (Next.js) และ api (NestJS) ให้ — เปิดเองเมื่อมีคำขอแรกและหลังรีสตาร์ทเครื่อง, หลุดก็เปิดใหม่
 
-1. ติดตั้ง **URL Rewrite 2.1** (https://www.iis.net/downloads/microsoft/url-rewrite) และ **Application Request Routing 3.0** (https://www.iis.net/downloads/microsoft/application-request-routing)
+1. ต้องมีในเครื่อง: **URL Rewrite 2.1** (https://www.iis.net/downloads/microsoft/url-rewrite) และอย่างใดอย่างหนึ่ง —
+   **ASP.NET Core Hosting Bundle** (รุ่นไหนก็ได้ — เครื่องที่รันเว็บ .NET มักมีแล้ว) หรือ **HttpPlatformHandler v1.2** (https://www.iis.net/downloads/microsoft/httpplatformhandler)
+   · Node.js ต้องติดตั้งแบบทุกผู้ใช้ (`C:\Program Files\nodejs`) · ไม่ต้องใช้ ARR
 2. เปิด PowerShell แบบ **Run as administrator** ที่โฟลเดอร์ระบบ แล้วรัน
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File .\build.ps1 -IisOnly -HostName visitor.surinsugar.com
+   powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupIis    # build แล้วให้ IIS รัน
+   powershell -ExecutionPolicy Bypass -File .\build.ps1 -IisOnly     # build ไว้แล้ว ตั้ง IIS อย่างเดียว
    ```
 
-   สคริปต์จะ: เปิด proxy ของ ARR (ส่ง Host เดิมต่อ, ไม่พักข้อมูล, timeout 5 นาที, ไม่ใส่พอร์ตใน X-Forwarded-For) → อนุญาต server variable
-   `HTTP_X_FORWARDED_PROTO` / `HTTP_X_FORWARDED_HOST` → สร้าง app pool `visitor-permit` (No Managed Code) → สร้าง site `visitor-permit`
-   ที่ http :80 ผูกโดเมน ชี้ physical path ไปที่ **โฟลเดอร์ `iis\`** → ให้ IIS อ่านโฟลเดอร์นั้นได้
-3. ขอใบรับรองด้วย **win-acme** (https://www.win-acme.com): รัน `wacs.exe` แบบ administrator → เลือก site `visitor-permit` → จะเพิ่ม binding https :443 และต่ออายุให้เอง
+   สคริปต์จะ: อ่านโดเมนจาก `PUBLIC_URL` (หรือ `-HostName`) → **สำรองค่า IIS ทั้งเครื่อง** (`appcmd restore backup visitor-permit-…` เพื่อคืนค่า)
+   → ปิด service NSSM เดิมถ้ามี → สร้าง `iis\site\web.config` → สร้าง app pool `visitor-permit` (No Managed Code, ไม่ปิดเองเมื่อว่าง, ไม่ recycle ตามเวลา)
+   → ใช้ **site ที่ผูกโดเมนนั้นอยู่แล้ว** (เช่น `kiin` ที่มี https อยู่แล้ว — binding https/ใบรับรองเดิมไม่แตะ) หรือสร้าง site `visitor-permit` ถ้ายังไม่มี
+   → ชี้ physical path ไปที่ `iis\site\` + เพิ่ม binding `http :80 <โดเมน>` (เปลี่ยนไป https) และ `http://127.0.0.1:3000` (ทดสอบจากในเครื่องเท่านั้น)
+   → อนุญาต server variable 3 ตัว **เฉพาะ site นี้** → ตั้งสิทธิ์ไฟล์ให้ `IIS AppPool\visitor-permit` (อ่าน `iis\ api\ web\`, เขียนเฉพาะ `api\uploads`, `api\.tessdata`, `web\.next`, `logs\iis`)
+   → เปิด app pool แล้วตรวจว่า web + api ตอบ
+   **ไม่แตะค่าระดับเซิร์ฟเวอร์** — site อื่นในเครื่องเดียวกันไม่กระทบ
+3. site ใหม่ที่ยังไม่มี https: ขอใบรับรองด้วย **win-acme** (https://www.win-acme.com): `wacs.exe` แบบ administrator → เลือก site → เพิ่ม binding https :443 และต่ออายุให้เอง
    (หรือใช้ใบรับรองของบริษัท: IIS Manager → Bindings → Add https :443)
 
-กฎใน `iis\web.config`: ปล่อย `/.well-known/acme-challenge/` ให้ IIS ตอบเอง (win-acme) · `http://` → `https://` · ที่เหลือส่งต่อ `http://127.0.0.1:3000`
-พร้อม `X-Forwarded-Proto: https` · รับไฟล์สูงสุด 15 MB · ปิดการบีบอัดของ IIS (Next.js บีบอัดเอง) · ส่งหน้า error ของระบบผ่านไปตรง ๆ
+กฎใน `iis\site\web.config`: `http://` → `https://` (ยกเว้นจากในเครื่องและ `/.well-known/acme-challenge/`) · ตั้ง `X-Forwarded-Proto/Host/For`
+· รับไฟล์สูงสุด 15 MB · ปิดการบีบอัดของ IIS (Next.js บีบอัดเอง) · ส่งหน้า error ของระบบผ่านไปตรง ๆ
+api ฟังที่ `127.0.0.1:<PORT ใน api\.env>` (ปกติ 4000) เป็น process ลูกของ web — พอร์ตนั้นต้องว่าง · log: `logs\iis\web_*.log`, `logs\iis\api.log`
 
-> **ห้ามชี้ physical path ของ site ไปที่โฟลเดอร์หลักของระบบ** — ในนั้นมี `api\.env` (รหัสผ่าน) ให้ชี้ไปที่ `iis\` ซึ่งมีแค่ `web.config`
-> IIS ตอบ **500.50** = ยังไม่ได้อนุญาต server variables (รัน `build.ps1 -IisOnly` ซ้ำ) · **502.3** = service visitor-web ไม่ทำงาน
+> **ห้ามชี้ physical path ของ site ไปที่โฟลเดอร์หลักของระบบ** — ในนั้นมี `api\.env` (รหัสผ่าน) ให้ชี้ไปที่ `iis\site\` ซึ่งมีแค่ `web.config`
+> IIS ตอบ **500.50** = ยังไม่ได้อนุญาต server variables (รัน `build.ps1 -IisOnly` ซ้ำ) · **502.5 / 500.30** = เปิด Node.js ไม่ขึ้น (ดู `logs\iis\web_*.log`)
+> · **502.3** = รอนานเกิน · หน้า login ขึ้นแต่ login ไม่ได้ = api ไม่ทำงาน (ดู `logs\iis\api.log`)
 
 #### ตรวจฐานข้อมูลด้วย `check-db.ps1`
 
@@ -283,31 +293,31 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupDb -DumpFile D:\visit
 #### build / อัปเดตด้วย `build.ps1`
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1            # build ใหม่ทั้ง api + web แล้วเปิด service
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupIis -HostName visitor.surinsugar.com   # build + ตั้ง IIS
+powershell -ExecutionPolicy Bypass -File .\build.ps1            # build ใหม่ทั้ง api + web แล้วเปิดระบบกลับ
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupIis   # build + ให้ IIS รันระบบ (ครั้งแรก)
 ```
 
 ทำ:
 1. **ตรวจก่อนแตะอะไร** — Node.js 22+, `api\.env` ต้องเป็นค่าเซิร์ฟเวอร์ (`NODE_ENV=production`, `PUBLIC_URL=https://…`, `JWT_SECRET` สุ่มแล้ว) และเชื่อมฐานข้อมูลได้ ไม่ผ่าน = หยุดพร้อมบอกวิธีแก้
-2. หยุด service `visitor-api` / `visitor-web`
+2. หยุดระบบ: IIS app pool `visitor-permit` (หรือ service `visitor-api` / `visitor-web` แบบเดิม)
 3. `npm ci` (**ข้ามเองถ้า `package-lock.json` ไม่เปลี่ยน**) → `prisma generate` → **สำรองฐานข้อมูลด้วย `pg_dump`** ไปที่ `backup\` → `prisma migrate deploy` → build api → build web
-4. เปิด service → ตรวจว่า `http://127.0.0.1:3000/login` และ `/api` ตอบ
+4. เปิดระบบกลับ → ตรวจว่า `http://127.0.0.1:3000/login` และ `/api` ตอบ
 
-- **build ล้มกลางทาง:** คืนไฟล์ build ชุดเดิม (`api\dist`, `web\.next`) แล้วเปิด service กลับ — ระบบใช้งานต่อด้วยเวอร์ชันเดิม (ตารางที่ migrate แล้วไม่ย้อนกลับ)
+- **build ล้มกลางทาง:** คืนไฟล์ build ชุดเดิม (`api\dist`, `web\.next`) แล้วเปิด app pool / service กลับ — ระบบใช้งานต่อด้วยเวอร์ชันเดิม (ตารางที่ migrate แล้วไม่ย้อนกลับ)
 - **บันทึกการทำงาน:** `logs\build-*.log` (20 ครั้งล่าสุด, ไม่มีรหัสผ่าน) — มีปัญหาส่งไฟล์นี้ให้ผู้พัฒนา
 - **ไฟล์สำรอง:** `backup\visitor-*.dump` (10 ชุดล่าสุด) มีข้อมูลส่วนบุคคล — สคริปต์ตั้งสิทธิ์ให้เฉพาะ Administrators/SYSTEM เปิดได้ · ใช้ `pg_dump` รุ่นใหม่สุดใน `C:\Program Files\PostgreSQL\` (ต้องไม่เก่ากว่า server) ไม่พบ = เตือนแล้วข้าม · ไม่แทนการสำรองรายวันในข้อ 10
 - **ไม่ลบข้อมูล** และ seed เฉพาะฐานข้อมูลใหม่ที่ว่างจาก `-SetupDb` — ติดตั้งครั้งแรกใช้ `-SetupDb` หรือ `install\1-setup.bat`
-- ต้อง Run as administrator เมื่อมี service อยู่แล้ว (ต้องหยุด service ก่อน build)
+- ต้อง Run as administrator เมื่อระบบรันอยู่แล้ว (ต้องหยุด app pool / service ก่อน build)
 
 | ตัวเลือก | ความหมาย |
 |---|---|
 | `-CleanInstall` | รัน `npm ci` ใหม่เสมอ (เช่น node_modules เสีย) |
 | `-SkipInstall` | ไม่รัน `npm ci` เลย |
 | `-NoBackup` | ไม่สำรองฐานข้อมูล (สำรองเองแล้ว / `pg_dump` คนละรุ่นกับ server) |
-| `-NoRestart` | build แล้วไม่เปิด service |
+| `-NoRestart` | build แล้วไม่เปิดระบบกลับ |
 | `-Force` | build ต่อแม้ `api\.env` ยังไม่ใช่ค่าเซิร์ฟเวอร์ (เครื่องทดลอง) |
 | `-SetupDb` (+ `-DumpFile`, `-PublicUrl`) | ติดตั้ง PostgreSQL / สร้างฐานข้อมูล / ย้ายข้อมูล / เขียน `api\.env` ก่อน build (ดูหัวข้อด้านบน) |
-| `-SetupIis` / `-IisOnly` + `-HostName` | ตั้ง IIS หลัง build / ตั้ง IIS อย่างเดียว · `-SiteName` ชื่อ site และ app pool (ค่าเริ่มต้น `visitor-permit`) |
+| `-SetupIis` / `-IisOnly` | ให้ IIS รันระบบหลัง build / ตั้ง IIS อย่างเดียว · `-HostName` (ค่าเริ่มต้น: โดเมนใน `PUBLIC_URL`) · `-SiteName` (ค่าเริ่มต้น: site ที่ผูกโดเมนนั้น) · `-PoolName` (`visitor-permit`) · `-LocalPort` (3000) |
 
 ## 8. ไฟร์วอลล์
 
@@ -365,7 +375,7 @@ cd ../web && npm ci && npm run build
 # เปิด service ทั้งสอง
 ```
 
-Windows: หลังแตกโค้ดใหม่ทับ รัน `powershell -ExecutionPolicy Bypass -File .\build.ps1` (Run as administrator) — หยุด service, build, เปิด service ให้เอง
+Windows: หลังแตกโค้ดใหม่ทับ รัน `powershell -ExecutionPolicy Bypass -File .\build.ps1` (Run as administrator) — หยุด app pool (หรือ service), build, เปิดกลับให้เอง
 
 **ห้ามใช้ `prisma migrate reset` หรือ `prisma migrate dev` บนเซิร์ฟเวอร์จริง** — จะลบข้อมูลทั้งหมด
 

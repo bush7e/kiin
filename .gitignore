@@ -15,3 +15,6 @@ handover/
 /backup/
 api/dist.prev/
 web/.next.prev/
+
+# build.ps1 -SetupIis: web.config with this server's paths (generated each run)
+/iis/site/

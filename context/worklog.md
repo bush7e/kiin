@@ -7,6 +7,8 @@
 
 ## 15 ธ.ค. 2569
 
+- IIS รันระบบเองแทน service (user): `build.ps1 -SetupIis/-IisOnly` ใช้ site ที่ผูกโดเมนอยู่แล้ว (`kiin`) → app pool `visitor-permit` → `iis/start.cjs` เปิด web + api; ไม่แตะค่าระดับเซิร์ฟเวอร์ (มี site อื่น 15 ตัว), สำรองค่า IIS ก่อนแก้. ลอง launcher บนเครื่องนี้แล้ว, ส่วนตั้ง IIS ยังไม่ได้ลองบนเครื่องจริง.
+- เซิร์ฟเวอร์ D:\kiin: `build.ps1` ผ่านครั้งแรก — ติดตั้ง PostgreSQL 17 (พอร์ต 5432), ฐานข้อมูลใหม่ว่าง → สร้างตาราง + seed + แบบฟอร์ม/ชุดอบรม, build api/web ผ่าน. ยังเหลือ: service (NSSM), IIS + HTTPS, ปิดบัญชีทดลอง.
 - `build.ps1` (user: "เปลี่ยนให้เป็น port 5432"): `.env` ที่ชี้ฐานข้อมูลทดลอง 5433 → รันแบบ administrator แล้วย้ายไป PostgreSQL พอร์ต 5432 ให้เอง ไม่ต้องใส่ `-SetupDb`.
 - เพิ่ม `setup-db.ps1` + `build.ps1 -SetupDb` (user): ติดตั้ง PostgreSQL ถ้ายังไม่มี, สร้างผู้ใช้/ฐานข้อมูล, ย้ายข้อมูลเดิม (จากฐานข้อมูลทดลอง 5433 หรือไฟล์ `-Export`), เขียน `DATABASE_URL` ลง `api/.env` — ลองย้ายจริงบนเครื่องนี้เข้า cluster ทดลองแล้ว, ส่วนดาวน์โหลด/ติดตั้ง PostgreSQL ยังไม่ได้ลอง. รายละเอียดใน running.md.
 - `api/scripts/dev-db.mjs` อ่านค่าเชื่อมต่อฐานข้อมูลจาก `DATABASE_URL` ใน `api/.env` แทนค่าที่เขียนไว้ในโค้ด (user); ไม่พิมพ์รหัสผ่านบนหน้าจอแล้ว.
