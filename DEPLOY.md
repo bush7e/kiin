@@ -248,10 +248,26 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1            # build ให�
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetupIis -HostName visitor.surinsugar.com   # build + ตั้ง IIS
 ```
 
-ทำ: หยุด service `visitor-api` / `visitor-web` → `npm ci` → `prisma generate` → `prisma migrate deploy` → build api → `npm ci` → build web
-→ เปิด service → ตรวจว่า `http://127.0.0.1:3000/login` และ `/api` ตอบ — **ไม่ seed และไม่ลบข้อมูล** (ติดตั้งครั้งแรกยังใช้ `install\1-setup.bat`)
-ตัวเลือก: `-SkipInstall` (ข้าม `npm ci`), `-NoRestart` (ไม่เปิด service), `-SiteName` (ชื่อ site/app pool, ค่าเริ่มต้น `visitor-permit`)
-ต้อง Run as administrator เมื่อมี service อยู่แล้ว (ต้องหยุด service ก่อน build)
+ทำ:
+1. **ตรวจก่อนแตะอะไร** — Node.js 22+, `api\.env` ต้องเป็นค่าเซิร์ฟเวอร์ (`NODE_ENV=production`, `PUBLIC_URL=https://…`, `JWT_SECRET` สุ่มแล้ว) และเชื่อมฐานข้อมูลได้ ไม่ผ่าน = หยุดพร้อมบอกวิธีแก้
+2. หยุด service `visitor-api` / `visitor-web`
+3. `npm ci` (**ข้ามเองถ้า `package-lock.json` ไม่เปลี่ยน**) → `prisma generate` → **สำรองฐานข้อมูลด้วย `pg_dump`** ไปที่ `backup\` → `prisma migrate deploy` → build api → build web
+4. เปิด service → ตรวจว่า `http://127.0.0.1:3000/login` และ `/api` ตอบ
+
+- **build ล้มกลางทาง:** คืนไฟล์ build ชุดเดิม (`api\dist`, `web\.next`) แล้วเปิด service กลับ — ระบบใช้งานต่อด้วยเวอร์ชันเดิม (ตารางที่ migrate แล้วไม่ย้อนกลับ)
+- **บันทึกการทำงาน:** `logs\build-*.log` (20 ครั้งล่าสุด, ไม่มีรหัสผ่าน) — มีปัญหาส่งไฟล์นี้ให้ผู้พัฒนา
+- **ไฟล์สำรอง:** `backup\visitor-*.dump` (10 ชุดล่าสุด) มีข้อมูลส่วนบุคคล — สคริปต์ตั้งสิทธิ์ให้เฉพาะ Administrators/SYSTEM เปิดได้ · ใช้ `pg_dump` รุ่นใหม่สุดใน `C:\Program Files\PostgreSQL\` (ต้องไม่เก่ากว่า server) ไม่พบ = เตือนแล้วข้าม · ไม่แทนการสำรองรายวันในข้อ 10
+- **ไม่ seed และไม่ลบข้อมูล** — ติดตั้งครั้งแรกยังใช้ `install\1-setup.bat`
+- ต้อง Run as administrator เมื่อมี service อยู่แล้ว (ต้องหยุด service ก่อน build)
+
+| ตัวเลือก | ความหมาย |
+|---|---|
+| `-CleanInstall` | รัน `npm ci` ใหม่เสมอ (เช่น node_modules เสีย) |
+| `-SkipInstall` | ไม่รัน `npm ci` เลย |
+| `-NoBackup` | ไม่สำรองฐานข้อมูล (สำรองเองแล้ว / `pg_dump` คนละรุ่นกับ server) |
+| `-NoRestart` | build แล้วไม่เปิด service |
+| `-Force` | build ต่อแม้ `api\.env` ยังไม่ใช่ค่าเซิร์ฟเวอร์ (เครื่องทดลอง) |
+| `-SetupIis` / `-IisOnly` + `-HostName` | ตั้ง IIS หลัง build / ตั้ง IIS อย่างเดียว · `-SiteName` ชื่อ site และ app pool (ค่าเริ่มต้น `visitor-permit`) |
 
 ## 8. ไฟร์วอลล์
 

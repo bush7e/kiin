@@ -4,12 +4,15 @@
 
 .DESCRIPTION
   ทำตามลำดับ:
-    1. ตรวจ Node.js 22+ และ api\.env
+    1. ตรวจ Node.js 22+, api\.env (ต้องเป็นค่าสำหรับเซิร์ฟเวอร์) และเชื่อมฐานข้อมูลได้ — ไม่ผ่านจะหยุดก่อนแตะอะไร
     2. หยุด service visitor-api / visitor-web (ถ้ามี) — ไม่งั้น prisma generate และ build web ล้มเพราะไฟล์ถูกล็อก
-    3. api: npm ci → prisma generate → prisma migrate deploy → build
-    4. web: npm ci → build (ลองซ้ำ 1 ครั้งถ้าโหลดฟอนต์ Google ไม่ทัน)
+    3. api: npm ci (เฉพาะเมื่อแพ็กเกจเปลี่ยน) → prisma generate → สำรองฐานข้อมูล → prisma migrate deploy → build
+    4. web: npm ci (เฉพาะเมื่อแพ็กเกจเปลี่ยน) → build (ลองซ้ำ 1 ครั้งถ้าโหลดฟอนต์ Google ไม่ทัน)
     5. เปิด service กลับ แล้วตรวจว่าหน้าเว็บและ API ตอบ
     6. (ถ้าใส่ -SetupIis) ตั้ง IIS: เปิด proxy ของ ARR, อนุญาต server variables, สร้าง app pool + site ที่ชี้ไปโฟลเดอร์ iis\
+
+  ถ้า build ล้มกลางทาง: คืนไฟล์ build ชุดเดิม (api\dist, web\.next) แล้วเปิด service กลับ — ระบบใช้งานต่อได้ด้วยเวอร์ชันเดิม
+  บันทึกการทำงานทุกครั้งอยู่ที่ logs\build-*.log (เก็บ 20 ครั้งล่าสุด) · ไฟล์สำรองฐานข้อมูลอยู่ที่ backup\ (เก็บ 10 ชุดล่าสุด)
 
   ติดตั้งครั้งแรกให้รัน install\1-setup.bat ก่อน (สร้าง .env, seed, นำเข้าแบบฟอร์ม) และ install\2-services.bat
   สคริปต์นี้ไม่ seed และไม่ลบข้อมูล — ใช้ build ซ้ำ / อัปเดตเวอร์ชันใหม่ได้ทุกเมื่อ
@@ -36,10 +39,16 @@ param(
   [string]$HostName,
   # ชื่อ site และ app pool ใน IIS
   [string]$SiteName = 'visitor-permit',
-  # ข้าม npm ci (ใช้ node_modules เดิม — เร็วขึ้นเมื่อแพ็กเกจไม่เปลี่ยน)
+  # ไม่รัน npm ci เลย (ใช้ node_modules เดิม)
   [switch]$SkipInstall,
+  # รัน npm ci เสมอ (ปกติข้ามเองเมื่อ package-lock.json ไม่เปลี่ยนจากครั้งก่อน)
+  [switch]$CleanInstall,
+  # ไม่สำรองฐานข้อมูลก่อน migrate (เช่น สำรองเองแล้ว หรือ pg_dump คนละรุ่นกับ server)
+  [switch]$NoBackup,
   # build แล้วไม่ต้องเปิด service
-  [switch]$NoRestart
+  [switch]$NoRestart,
+  # build ต่อแม้ api\.env ยังไม่ใช่ค่าสำหรับเซิร์ฟเวอร์ (เช่น เครื่องทดลอง)
+  [switch]$Force
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,36 +58,162 @@ $Root = $PSScriptRoot
 $Api = Join-Path $Root 'api'
 $Web = Join-Path $Root 'web'
 $IisDir = Join-Path $Root 'iis'
+$LogDir = Join-Path $Root 'logs'
+$BackupDir = Join-Path $Root 'backup'
 $ServiceNames = @('visitor-api', 'visitor-web')
+$Clock = [Diagnostics.Stopwatch]::StartNew()
+
+$script:StoppedServices = @()   # service ที่สคริปต์หยุดไว้ — เปิดกลับถ้า build ล้ม
+$script:SavedOutputs = @()      # โฟลเดอร์ build ที่ย้ายไปเป็น .prev — คืนถ้า build ล้ม
+$script:LogFile = $null
 
 function Write-Step([string]$Text) { Write-Host "`n▶ $Text" -ForegroundColor Cyan }
 function Write-Ok([string]$Text) { Write-Host "  ✔ $Text" -ForegroundColor Green }
 function Write-Warn([string]$Text) { Write-Host "  ⚠ $Text" -ForegroundColor Yellow }
-function Stop-Build([string]$Text) { Write-Host "`n✖ $Text`n" -ForegroundColor Red; exit 1 }
 
-# รันคำสั่งภายนอก (npm, npx, appcmd) แสดงผลบนจอ แล้วคืน $true/$false ตาม exit code
+function Exit-Build([int]$Code) {
+  if ($script:LogFile) {
+    Write-Host "บันทึกการทำงาน: $script:LogFile" -ForegroundColor DarkGray
+    try { Stop-Transcript | Out-Null } catch { }
+  }
+  exit $Code
+}
+
+function Stop-Build([string]$Text) {
+  Write-Host "`n✖ $Text`n" -ForegroundColor Red
+  # คืนไฟล์ build ชุดเดิม แล้วเปิด service กลับ — ระบบใช้งานต่อได้ด้วยเวอร์ชันก่อนหน้า
+  foreach ($path in $script:SavedOutputs) {
+    try {
+      if (Test-Path "$path.prev") {
+        if (Test-Path $path) { Remove-Item $path -Recurse -Force }
+        Rename-Item "$path.prev" (Split-Path $path -Leaf)
+        Write-Host "  ↺ คืนไฟล์ build เดิม: $path" -ForegroundColor Yellow
+      }
+    } catch { Write-Host "  ⚠ คืน $path ไม่ได้: $($_.Exception.Message)" -ForegroundColor Yellow }
+  }
+  foreach ($name in $script:StoppedServices) {
+    try { Start-Service -Name $name; Write-Host "  ↺ เปิด $name กลับแล้ว (เวอร์ชันเดิม)" -ForegroundColor Yellow }
+    catch { Write-Host "  ⚠ เปิด $name ไม่ได้: $($_.Exception.Message)" -ForegroundColor Yellow }
+  }
+  Exit-Build 1
+}
+
+# รันคำสั่งภายนอก (npm, npx, pg_dump, appcmd) แสดงผลบนจอ + log แล้วคืน $true/$false ตาม exit code
 function Invoke-Native {
   param([string]$Label, [string]$Dir, [string]$Exe, [string[]]$Arguments, [switch]$Soft)
   if ($Label) { Write-Step $Label }
   # คำเตือนที่ npm เขียนลง stderr ไม่ใช่ความผิดพลาด — ตัดสินจาก exit code อย่างเดียว
   $ErrorActionPreference = 'Continue'
+  $sw = [Diagnostics.Stopwatch]::StartNew()
   Push-Location $Dir
-  try { & $Exe @Arguments | Out-Host; $code = $LASTEXITCODE } finally { Pop-Location }
+  try {
+    & $Exe @Arguments 2>&1 | ForEach-Object { if ($_ -is [Management.Automation.ErrorRecord]) { $_.Exception.Message } else { $_ } } | Out-Host
+    $code = $LASTEXITCODE
+  } finally { Pop-Location }
+  if ($Label -and $sw.Elapsed.TotalSeconds -ge 10) { Write-Host ('  ({0:m\:ss} นาที)' -f $sw.Elapsed) -ForegroundColor DarkGray }
   if ($code -eq 0) { return $true }
   if ($Soft) { return $false }
   Stop-Build "ขั้นตอน `"$Label`" ไม่สำเร็จ (exit $code) — ดูข้อความด้านบน แก้แล้วรัน build.ps1 ซ้ำได้"
 }
 
-$IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+# npm ci เฉพาะเมื่อ package-lock.json (หรือ Node รุ่นหลัก) เปลี่ยนจากครั้งที่ติดตั้งสำเร็จล่าสุด
+function Install-Packages([string]$Dir, [string]$Name) {
+  $label = "ติดตั้งแพ็กเกจ $Name (npm ci)"
+  if ($SkipInstall) { Write-Step $label; Write-Ok 'ข้าม (-SkipInstall)'; return }
+  $stamp = Join-Path $Dir 'node_modules\.build-ps1-lock'
+  $want = '{0} node{1}' -f (Get-FileHash (Join-Path $Dir 'package-lock.json') -Algorithm SHA256).Hash, $script:NodeMajor
+  if (-not $CleanInstall -and (Test-Path $stamp) -and ((Get-Content $stamp -Raw).Trim() -eq $want)) {
+    Write-Step $label; Write-Ok 'แพ็กเกจไม่เปลี่ยนจากครั้งก่อน — ข้าม (ใส่ -CleanInstall ถ้าต้องการติดตั้งใหม่)'; return
+  }
+  $null = Invoke-Native -Label $label -Dir $Dir -Exe 'npm.cmd' -Arguments @('ci', '--no-audit', '--no-fund')
+  New-Item -ItemType Directory -Force (Split-Path $stamp) | Out-Null
+  Set-Content -Path $stamp -Value $want -Encoding ASCII
+}
+
+# ย้ายไฟล์ build เดิมไปเป็น <โฟลเดอร์>.prev ก่อน build — ถ้า build ล้ม Stop-Build คืนให้
+function Save-BuildOutput([string]$Path, [string]$KeepSubdir) {
+  if (-not (Test-Path $Path)) { return }
+  $prev = "$Path.prev"
+  try {
+    if (Test-Path $prev) { Remove-Item $prev -Recurse -Force }
+    Rename-Item $Path (Split-Path $prev -Leaf)
+  } catch { Stop-Build "ย้าย $Path ไปเป็น .prev ไม่ได้ — มีโปรแกรมเปิดไฟล์ในนั้นอยู่ (api/web ที่เปิดด้วยมือ, VS Code?) ปิดแล้วรันใหม่" }
+  $script:SavedOutputs += $Path
+  # เก็บ cache ไว้ใช้ต่อ (web\.next\cache) ไม่งั้น build ช้าลง
+  if ($KeepSubdir -and (Test-Path (Join-Path $prev $KeepSubdir))) {
+    New-Item -ItemType Directory -Force $Path | Out-Null
+    Move-Item (Join-Path $prev $KeepSubdir) (Join-Path $Path $KeepSubdir)
+  }
+}
+function Confirm-BuildOutput([string]$Path) {
+  $script:SavedOutputs = @($script:SavedOutputs | Where-Object { $_ -ne $Path })
+  if (Test-Path "$Path.prev") { Remove-Item "$Path.prev" -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# สำรองฐานข้อมูลด้วย pg_dump ก่อน migrate (เก็บ 10 ชุดล่าสุด)
+function Backup-Database {
+  $label = 'สำรองฐานข้อมูลก่อนอัปเดตตาราง'
+  if ($NoBackup) { Write-Step $label; Write-Warn 'ข้าม (-NoBackup)'; return }
+  # pg_dump ต้องเป็นรุ่นเท่ากับหรือใหม่กว่า server — ใช้รุ่นใหม่สุดใน Program Files ก่อน แล้วค่อยดูใน PATH
+  $candidates = @(Get-ChildItem "$env:ProgramFiles\PostgreSQL\*\bin\pg_dump.exe" -ErrorAction SilentlyContinue |
+      Sort-Object { [int]($_.Directory.Parent.Name -replace '\D.*$', '') } -Descending | ForEach-Object { $_.FullName })
+  $inPath = Get-Command pg_dump.exe -ErrorAction SilentlyContinue
+  if ($inPath) { $candidates += $inPath.Source }
+  if (-not $candidates) {
+    Write-Step $label
+    Write-Warn 'ไม่พบ pg_dump — ข้ามการสำรอง (ติดตั้ง PostgreSQL บนเครื่องนี้ หรือสำรองเองก่อนอัปเดตทุกครั้ง)'
+    return
+  }
+  if (-not (Test-Path $BackupDir)) {
+    New-Item -ItemType Directory -Force $BackupDir | Out-Null
+    # ไฟล์สำรองมีข้อมูลส่วนบุคคล (เลขบัตร) — ให้เฉพาะ Administrators (S-1-5-32-544) และ SYSTEM (S-1-5-18) เปิดได้
+    if ($script:IsAdmin) { & icacls $BackupDir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' /Q | Out-Null }
+  }
+  $file = Join-Path $BackupDir ('visitor-{0:yyyyMMdd-HHmmss}.dump' -f (Get-Date))
+  $env:PGPASSWORD = $script:Db.Password
+  try {
+    $ok = Invoke-Native -Label "$label → backup\$(Split-Path $file -Leaf)" -Dir $Root -Exe $candidates[0] -Soft -Arguments @(
+      '-Fc', '-w', '-h', $script:Db.Host, '-p', [string]$script:Db.Port, '-U', $script:Db.User, '-d', $script:Db.Name, '-f', $file)
+  } finally { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+  if (-not $ok) {
+    Remove-Item $file -ErrorAction SilentlyContinue
+    Stop-Build "สำรองฐานข้อมูลไม่สำเร็จ ($($candidates[0])) — pg_dump ต้องเป็นรุ่นเท่ากับหรือใหม่กว่า PostgreSQL server
+  ถ้าสำรองเองแล้ว รันใหม่โดยใส่ -NoBackup"
+  }
+  Write-Ok ('สำรองแล้ว {0:N1} MB' -f ((Get-Item $file).Length / 1MB))
+  Get-ChildItem $BackupDir -Filter 'visitor-*.dump' | Sort-Object Name -Descending | Select-Object -Skip 10 | Remove-Item -Force
+}
+
+# ข้อผิดพลาดที่ไม่คาดคิดตรงไหนก็ตาม: คืนไฟล์ build เดิม + เปิด service กลับ เหมือน build ล้มปกติ
+trap { Stop-Build "เกิดข้อผิดพลาด: $($_.Exception.Message)" }
+
+$script:IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
   [Security.Principal.WindowsBuiltInRole]::Administrator)
+
+# บันทึกทุกอย่างที่แสดงบนจอลง logs\ (ส่งไฟล์นี้ให้ผู้พัฒนาได้เลยเมื่อมีปัญหา — ไม่มีรหัสผ่านในนั้น)
+try {
+  New-Item -ItemType Directory -Force $LogDir | Out-Null
+  $script:LogFile = Join-Path $LogDir ('build-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date))
+  Start-Transcript -Path $script:LogFile | Out-Null
+  Get-ChildItem $LogDir -Filter 'build-*.log' | Sort-Object Name -Descending | Select-Object -Skip 20 | Remove-Item -Force
+} catch { $script:LogFile = $null }
 
 Write-Host '=== Build ระบบขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ (Windows + IIS) ===' -ForegroundColor White
 Write-Host "โฟลเดอร์: $Root"
 
-# ---------------------------------------------------------------- 1. ตรวจเครื่อง + api\.env
+# ---------------------------------------------------------------- 1. ตรวจความพร้อม (ยังไม่แตะอะไร)
 Write-Step 'ตรวจความพร้อม'
-if (($SetupIis -or $IisOnly) -and -not $IsAdmin) { Stop-Build 'การตั้ง IIS ต้องเปิด PowerShell แบบ Run as administrator' }
+if ($SkipInstall -and $CleanInstall) { Stop-Build 'ใส่ -SkipInstall กับ -CleanInstall พร้อมกันไม่ได้' }
+if (($SetupIis -or $IisOnly) -and -not $script:IsAdmin) { Stop-Build 'การตั้ง IIS ต้องเปิด PowerShell แบบ Run as administrator' }
 if (($SetupIis -or $IisOnly) -and -not $HostName) { Stop-Build 'ระบุโดเมนด้วย -HostName เช่น -HostName visitor.surinsugar.com' }
+
+if (-not $IisOnly) {
+  if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Stop-Build 'ไม่พบ node — ติดตั้ง Node.js 22 ขึ้นไป (https://nodejs.org) แล้วเปิด PowerShell ใหม่' }
+  $nodeVersion = (& node -v).Trim()
+  $script:NodeMajor = [int]($nodeVersion.TrimStart('v').Split('.')[0])
+  if ($script:NodeMajor -lt 22) { Stop-Build "ต้องใช้ Node.js 22 ขึ้นไป (เครื่องนี้ $nodeVersion)" }
+  Write-Ok "Node.js $nodeVersion"
+}
 
 $envFile = Join-Path $Api '.env'
 if (-not (Test-Path $envFile)) { Stop-Build 'ไม่พบ api\.env — ติดตั้งครั้งแรกให้รัน install\1-setup.bat ก่อน' }
@@ -87,36 +222,56 @@ foreach ($line in Get-Content $envFile -Encoding UTF8) {
   if ($line -match '^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$') { $cfg[$Matches[1]] = $Matches[2] -replace '^"(.*)"$', '$1' }
 }
 # แสดงเฉพาะว่าตั้งแล้วหรือยัง — ไม่พิมพ์ค่าในไฟล์ (มีรหัสผ่าน)
-if ($cfg['NODE_ENV'] -eq 'production') { Write-Ok 'NODE_ENV=production' } else { Write-Warn 'api\.env ยังไม่ได้ตั้ง NODE_ENV=production' }
-if ($cfg['HOST'] -eq '127.0.0.1') { Write-Ok 'HOST=127.0.0.1' } else { Write-Warn 'api\.env ควรตั้ง HOST=127.0.0.1 (ให้ API รับเฉพาะจากเครื่องนี้)' }
+$envProblems = @()
+if ($cfg['NODE_ENV'] -eq 'production') { Write-Ok 'NODE_ENV=production' } else { $envProblems += 'NODE_ENV ต้องเป็น production' }
 if ($cfg['PUBLIC_URL'] -match '^https://([^/\s]+)$') {
   Write-Ok "PUBLIC_URL=$($cfg['PUBLIC_URL'])"
   if ($HostName -and $Matches[1] -ne $HostName) { Write-Warn "PUBLIC_URL ($($Matches[1])) ไม่ตรงกับ -HostName ($HostName) — ลิงก์และ QR จะชี้ไปโดเมนใน PUBLIC_URL" }
-} else { Write-Warn 'PUBLIC_URL ควรเป็น https://<โดเมน> (ใช้ในลิงก์และ QR)' }
+} else { $envProblems += 'PUBLIC_URL ต้องเป็น https://<โดเมน> (ใช้ในลิงก์และ QR)' }
+$jwt = [string]$cfg['JWT_SECRET']
+if ($jwt.Length -ge 32 -and $jwt -ne 'change-this-in-production') { Write-Ok 'JWT_SECRET ตั้งแล้ว' } else { $envProblems += 'JWT_SECRET ยังเป็นค่าตัวอย่างหรือสั้นกว่า 32 ตัว' }
+if ($cfg['HOST'] -eq '127.0.0.1') { Write-Ok 'HOST=127.0.0.1' } else { Write-Warn 'api\.env ควรตั้ง HOST=127.0.0.1 (ให้ API รับเฉพาะจากเครื่องนี้)' }
+if ($envProblems.Count -gt 0) {
+  $list = ($envProblems | ForEach-Object { "    - $_" }) -join "`n"
+  if ($IisOnly -or $Force) {
+    Write-Warn "api\.env ยังไม่ใช่ค่าสำหรับเซิร์ฟเวอร์:`n$list"
+    if (-not $IisOnly) { Write-Warn 'build ต่อเพราะใส่ -Force' }
+  } else {
+    Stop-Build "api\.env ยังไม่ใช่ค่าสำหรับเซิร์ฟเวอร์:`n$list
+  วิธีแก้: รัน install\1-setup.bat เพื่อสร้าง api\.env ใหม่ (ถ้าตั้งใจ build ด้วยค่านี้ เช่นเครื่องทดลอง ใส่ -Force)"
+  }
+}
 
+# ฐานข้อมูลต้องเชื่อมได้ก่อน (ไม่งั้นไปล้มตอน migrate หลัง npm ci หลายนาที)
 if (-not $IisOnly) {
-  $node = Get-Command node -ErrorAction SilentlyContinue
-  if (-not $node) { Stop-Build 'ไม่พบ node — ติดตั้ง Node.js 22 ขึ้นไป (https://nodejs.org) แล้วเปิด PowerShell ใหม่' }
-  $nodeVersion = (& node -v).Trim()
-  if ([int]($nodeVersion.TrimStart('v').Split('.')[0]) -lt 22) { Stop-Build "ต้องใช้ Node.js 22 ขึ้นไป (เครื่องนี้ $nodeVersion)" }
-  Write-Ok "Node.js $nodeVersion"
+  if ($cfg['DATABASE_URL'] -notmatch '^postgres(?:ql)?://(?:([^:@/]*)(?::([^@/]*))?@)?(\[[^\]]+\]|[^:/?]+)(?::(\d+))?/([^?]+)') {
+    Stop-Build 'api\.env ไม่มี DATABASE_URL ที่ถูกต้อง — รัน install\1-setup.bat เพื่อสร้าง api\.env สำหรับเซิร์ฟเวอร์'
+  }
+  $script:Db = @{
+    User     = [Uri]::UnescapeDataString($Matches[1])
+    Password = [Uri]::UnescapeDataString($Matches[2])
+    Host     = $Matches[3].Trim('[', ']')
+    Port     = if ($Matches[4]) { [int]$Matches[4] } else { 5432 }
+    Name     = [Uri]::UnescapeDataString($Matches[5])
+  }
+  $tcp = New-Object System.Net.Sockets.TcpClient
+  try { $reach = $tcp.ConnectAsync($script:Db.Host, $script:Db.Port).Wait(3000) -and $tcp.Connected } catch { $reach = $false } finally { $tcp.Close() }
+  $dbAt = '{0}:{1}' -f $script:Db.Host, $script:Db.Port
+  if ($reach) { Write-Ok "ฐานข้อมูลเชื่อมได้ ($dbAt)" }
+  else {
+    $hint = if ($script:Db.Port -eq 5433) { 'พอร์ต 5433 คือฐานข้อมูลทดลองของเครื่องพัฒนา (npm run db) — api\.env นี้น่าจะคัดลอกมาจากเครื่องพัฒนา' }
+            else { 'ตรวจว่า service PostgreSQL ทำงานอยู่ และ host/port ใน DATABASE_URL ถูกต้อง' }
+    Stop-Build "เชื่อมต่อฐานข้อมูลที่ $dbAt ไม่ได้ — $hint
+  วิธีแก้: ติดตั้ง PostgreSQL + สร้างฐานข้อมูล UTF-8 (DEPLOY.md ข้อ 3) แล้วรัน install\1-setup.bat เพื่อสร้าง api\.env ใหม่ จากนั้นรัน build.ps1 อีกครั้ง"
+  }
 }
 
 # ---------------------------------------------------------------- 2-5. build
 if (-not $IisOnly) {
-  # หยุด service ก่อน: api ล็อกไฟล์ engine ของ Prisma (EPERM ตอน generate), web ล็อกโฟลเดอร์ .next
   $services = @(Get-Service -Name $ServiceNames -ErrorAction SilentlyContinue)
   $running = @($services | Where-Object { $_.Status -eq 'Running' })
-  if ($running.Count -gt 0) {
-    if (-not $IsAdmin) { Stop-Build "service $($running.Name -join ', ') กำลังทำงาน — ต้องหยุดก่อน build: เปิด PowerShell แบบ Run as administrator แล้วรันใหม่" }
-    Write-Step 'หยุด service'
-    foreach ($s in $running) { Stop-Service -Name $s.Name -Force; Write-Ok "หยุด $($s.Name)" }
-    Start-Sleep -Seconds 3
-  }
-  foreach ($port in 3000, 4000) {
-    if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
-      Write-Warn "ยังมีโปรแกรมใช้พอร์ต $port อยู่ (api/web ที่เปิดด้วยมือ?) — ปิดก่อน ไม่งั้น build อาจล้ม"
-    }
+  if ($running.Count -gt 0 -and -not $script:IsAdmin) {
+    Stop-Build "service $($running.Name -join ', ') กำลังทำงาน — ต้องหยุดก่อน build: เปิด PowerShell แบบ Run as administrator แล้วรันใหม่"
   }
 
   # web ฝังที่อยู่ API ไว้ตอน build (next.config.ts) — ชี้ไปที่ IPv4 ตรง ๆ ให้ตรงกับ HOST ของ api
@@ -127,22 +282,41 @@ if (-not $IisOnly) {
   }
   Write-Ok "web จะส่ง /api ต่อไปที่ $env:API_URL"
 
-  if (-not $SkipInstall) { $null = Invoke-Native -Label 'ติดตั้งแพ็กเกจ api (npm ci)' -Dir $Api -Exe 'npm.cmd' -Arguments @('ci') }
+  # หยุด service ก่อน: api ล็อกไฟล์ engine ของ Prisma (EPERM ตอน generate), web ล็อกโฟลเดอร์ .next
+  if ($running.Count -gt 0) {
+    Write-Step 'หยุด service'
+    foreach ($s in $running) { Stop-Service -Name $s.Name -Force; $script:StoppedServices += $s.Name; Write-Ok "หยุด $($s.Name)" }
+    Start-Sleep -Seconds 3
+  }
+  foreach ($port in 3000, 4000) {
+    if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
+      Write-Warn "ยังมีโปรแกรมใช้พอร์ต $port อยู่ (api/web ที่เปิดด้วยมือ?) — ปิดก่อน ไม่งั้น build อาจล้ม"
+    }
+  }
+
+  Install-Packages $Api 'api'
   $null = Invoke-Native -Label 'สร้าง Prisma client (prisma generate)' -Dir $Api -Exe 'npx.cmd' -Arguments @('prisma', 'generate')
+  Backup-Database
   $null = Invoke-Native -Label 'อัปเดตตารางฐานข้อมูล (prisma migrate deploy)' -Dir $Api -Exe 'npx.cmd' -Arguments @('prisma', 'migrate', 'deploy')
+  Save-BuildOutput (Join-Path $Api 'dist')
   $null = Invoke-Native -Label 'build api' -Dir $Api -Exe 'npm.cmd' -Arguments @('run', 'build')
 
-  if (-not $SkipInstall) { $null = Invoke-Native -Label 'ติดตั้งแพ็กเกจ web (npm ci)' -Dir $Web -Exe 'npm.cmd' -Arguments @('ci') }
+  Install-Packages $Web 'web'
+  Save-BuildOutput (Join-Path $Web '.next') 'cache'
   if (-not (Invoke-Native -Label 'build web' -Dir $Web -Exe 'npm.cmd' -Arguments @('run', 'build') -Soft)) {
     Write-Warn 'build web ไม่สำเร็จ — ลองอีกครั้ง (บางครั้งโหลดฟอนต์ Google ไม่ทัน)'
     $null = Invoke-Native -Label 'build web (ครั้งที่ 2)' -Dir $Web -Exe 'npm.cmd' -Arguments @('run', 'build')
   }
+  # build ผ่านทั้งคู่ — ลบชุดเดิมทิ้ง
+  Confirm-BuildOutput (Join-Path $Api 'dist')
+  Confirm-BuildOutput (Join-Path $Web '.next')
+  $script:StoppedServices = @()
 
   if ($NoRestart) {
     Write-Warn 'ไม่ได้เปิด service (-NoRestart)'
   } elseif ($services.Count -eq 0) {
     Write-Warn 'ยังไม่มี service visitor-api / visitor-web — รัน install\2-services.bat (Run as administrator)'
-  } elseif (-not $IsAdmin) {
+  } elseif (-not $script:IsAdmin) {
     Write-Warn 'เปิด service ไม่ได้เพราะไม่ได้ Run as administrator — เปิดเองใน services.msc'
   } else {
     Write-Step 'เปิด service'
@@ -232,4 +406,5 @@ if ($SetupIis -or $IisOnly) {
 "@ -ForegroundColor Green
 }
 
-Write-Host "`n✔ เสร็จ`n" -ForegroundColor Green
+Write-Host ("`n✔ เสร็จ ({0:m\:ss} นาที)`n" -f $Clock.Elapsed) -ForegroundColor Green
+Exit-Build 0

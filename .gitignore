@@ -9,3 +9,9 @@ api/.public-url
 
 # source zips made for handover (not part of the code)
 handover/
+
+# build.ps1: logs, database backups (personal data!), previous build kept for rollback
+/logs/
+/backup/
+api/dist.prev/
+web/.next.prev/
