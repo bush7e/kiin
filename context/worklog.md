@@ -5,8 +5,14 @@
 ใหม่สุดอยู่บน. รายละเอียดของแต่ละฟีเจอร์อยู่ในไฟล์หัวข้อ — ที่นี่บันทึกสั้นๆ ว่าวันไหนทำอะไร.
 งานก่อน 15 ธ.ค. 2569 ดูจากวันที่ในไฟล์หัวข้อและ `git log`.
 
+## 16 ธ.ค. 2569
+
+- ปุ่ม "คู่มือ" บนแถบบนทุกหน้า แสดงไอคอนคู่มือตาม role ([features/manuals.md](features/manuals.md)) — ทดสอบครบทุก role บนคอม/มือถือ และ build แบบ `/enter`; ยังไม่ขึ้นเซิร์ฟเวอร์จริง.
+- คู่มือแยกเล่มละ role 8 ไฟล์ที่ `handover/คู่มือการใช้งาน/แยกแต่ละหน้าที่/` (gitignored): หน้าเริ่มต้นของ role + หน้าจากเล่มรวม; สร้างด้วย `handover/old/manual-source/split.cjs` (รันหลัง `build.cjs`). ขึ้นเว็บจริงได้เองที่เมนู เอกสาร/แบบฟอร์ม → อัปโหลดเอกสาร (HR/ADMIN) ไม่ต้อง build ใหม่.
+
 ## 15 ธ.ค. 2569
 
+- คู่มือใช้งานแยกตาม role (user: "ขอแบบดูแล้วรู้"): PDF A4 แนวนอน 13 หน้า + ภาพแยกหน้า ที่ `handover/คู่มือการใช้งาน/` (gitignored) ใช้ภาพหน้าจอจริงกับข้อมูลสมมติจากฐานข้อมูลชั่วคราว (ลบแล้ว); สคริปต์ถ่ายภาพ/จัดหน้าเก็บที่ `handover/old/manual-source/`. หน้าจอเปลี่ยน = ต้องถ่ายใหม่.
 - build.ps1: ตรวจระบบหลัง build รอได้ 3.5 นาที (เกิน startupTimeLimit 180 วินาทีของ IIS) และบอก HTTP status ที่ได้ + สถานะ app pool เมื่อไม่ตอบ — บนเซิร์ฟเวอร์ build แล้ว web ไม่ตอบโดยไม่มี log ใหม่ใน logs\iis (Node.js ไม่ถูกเปิด) ยังหาสาเหตุอยู่
 
 - ย้ายที่อยู่จาก `https://kiin.surinsugar.com` ไป `https://app.surinsugar.com/enter` (user — เจ้านายไม่ชอบชื่อ kiin): Next.js basePath จาก `PUBLIC_URL`, `withBase()` ให้ลิงก์/รูป/fetch ที่ Next ไม่เติมให้, cookie login จำกัด path `/enter`, `build.ps1` สร้าง application ย่อย `/enter` ใน site DoPlant (ไม่แตะ root/binding/ใบรับรองของ DoPlant) และปิด site `kiin` เดิม. ลอง build + launcher ใต้ `/enter` บนเครื่องนี้แล้ว (หน้า, asset, api, login/logout ผ่าน), ส่วน IIS ยังไม่ได้ลองบนเครื่องจริง. รายละเอียด: [running.md](running.md).

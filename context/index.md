@@ -40,6 +40,7 @@
 | [features/people-search.md](features/people-search.md) | ค้นหาบุคคล, ประวัติอบรม/ใบรับรอง, Excel |
 | [features/behaviour-notes.md](features/behaviour-notes.md) | ประวัติพฤติกรรม (HR บันทึก, เตือนอย่างเดียว) |
 | [features/pwa.md](features/pwa.md) | ติดตั้งเป็นแอปบนมือถือ |
+| [features/manuals.md](features/manuals.md) | ปุ่ม "คู่มือ" + PDF คู่มือแยกตาม role |
 
 ## วิธีดูแลโฟลเดอร์นี้
 

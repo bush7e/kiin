@@ -32,6 +32,7 @@ import type { RoleCode } from '@/lib/types';
 import { Brand } from './Brand';
 import { IdCardAlert } from './IdCardAlert';
 import { InstallApp } from './InstallApp';
+import { Manuals } from './Manuals';
 import { cx, Spinner } from './ui';
 
 const NAV_KEY = 'svp_nav_collapsed';
@@ -207,12 +208,13 @@ function Header({ onMenu }: { onMenu: () => void }) {
       <Link href={isGuardOnly(user.roles) ? '/gate' : '/'} className="shrink-0">
         <Brand className="h-10" onDark />
       </Link>
-      <div className="min-w-0 flex-1 truncate text-sm font-bold leading-tight text-white sm:hidden">ขออนุญาตเข้าพื้นที่</div>
+      <div className="min-w-0 flex-1 truncate text-sm font-bold leading-tight text-white max-[430px]:hidden sm:hidden">ขออนุญาตเข้าพื้นที่</div>
       <div className="hidden flex-1 text-center lg:block">
         <div className="font-bold text-white lg:text-lg">ระบบขออนุญาตให้บุคคลภายนอกเข้าพื้นที่ในเขตโรงงาน</div>
         <div className="text-xs text-blue-200">ปลอดภัย เป็นระบบ สนับสนุนการทำงาน ร่วมสร้างสภาพแวดล้อมที่ดี</div>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+        <Manuals />
         <Notifications />
         <div className="relative" ref={ref}>
           <button onClick={() => setMenuOpen((o) => !o)} className="flex items-center gap-2 rounded-full bg-white/10 py-1 pl-1 pr-3 ring-1 ring-white/15 transition hover:bg-white/20">
