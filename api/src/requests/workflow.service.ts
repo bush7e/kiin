@@ -7,7 +7,7 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { ActionType, Prisma, Request, RequestStatus, RiskLevel, WorkflowStep } from '@prisma/client';
+import { ActionType, Prisma, Request, RequestStatus, RiskLevel, SafetyState, WorkflowStep } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { AuthUser, hasRole } from '../common/auth';
 import { parseDateOnly, todayBkk } from '../common/dates';
@@ -26,6 +26,10 @@ interface Transition {
   data?: Prisma.RequestUpdateInput;
 }
 
+/** จป. may still give a result: the passes are out, the visit is not over, and จป. has not allowed ป้อม 2 yet. */
+export const assessable = (r: Pick<Request, 'status' | 'safetyState'>) =>
+  ['APPROVED', 'IN_PROGRESS'].includes(r.status) && (r.safetyState === 'WAIT' || r.safetyState === 'REJECT');
+
 @Injectable()
 export class WorkflowService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(WorkflowService.name);
@@ -37,7 +41,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    void this.closeOverdue();
+    void this.releasePendingSafety().then(() => this.closeOverdue());
     this.timer = setInterval(() => void this.closeOverdue(), 60 * 60 * 1000);
   }
 
@@ -45,9 +49,15 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
-  /** ขั้นที่ 4 (สุดท้าย): จป. ประเมินความเสี่ยงรายหัวข้อ → อนุญาต = ออก QR ให้ผู้เข้าพื้นที่ทุกคน (หรือบันทึกฉบับร่าง) */
+  /**
+   * จป. ประเมินความเสี่ยงของคำขอที่มีคนเข้าโซนโรงงาน (user, 16 ธ.ค. 2569): the QR is already out since HR's approval and works at ป้อม 1;
+   * this result opens (PASS / CONDITIONAL) or closes (REJECT) ป้อม 2. A rejected one may be assessed again.
+   * RETURN takes the passes back and sends the request to its owner — only while nobody has come through a gate.
+   */
   async assess(user: AuthUser, id: number, dto: AssessDto) {
-    const req = await this.load(id, 'PENDING_SAFETY');
+    const req = await this.prisma.request.findUnique({ where: { id } });
+    if (!req) throw new NotFoundException('ไม่พบคำขอ');
+    if (!assessable(req)) throw new BadRequestException('สถานะคำขอเปลี่ยนไปแล้ว กรุณารีเฟรชหน้า');
     const criteria = await activeRiskCriteria(this.prisma);
     const unknown = dto.items.filter((i) => !criteria.some((c) => c.key === i.key));
     if (unknown.length) throw new BadRequestException('หัวข้อประเมินมีการเปลี่ยนแปลง กรุณารีเฟรชหน้า');
@@ -101,20 +111,25 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
       .join('\n');
 
     await this.prisma.$transaction(async (tx) => {
-      await this.lock(tx, id, 'PENDING_SAFETY');
+      await tx.$queryRaw`SELECT id FROM requests WHERE id = ${id} FOR UPDATE`;
+      const cur = await tx.request.findUniqueOrThrow({ where: { id }, include: { _count: { select: { gateLogs: true } } } });
+      if (!assessable(cur)) throw new BadRequestException('มีผู้อื่นดำเนินการคำขอนี้ไปแล้ว กรุณารีเฟรชหน้า');
+      if (result === 'RETURN' && (cur.status !== 'APPROVED' || cur._count.gateLogs)) {
+        throw new BadRequestException('มีผู้เข้าพื้นที่ผ่านป้อมแล้ว ส่งกลับให้แก้ไขไม่ได้ — เลือก "ไม่อนุญาต" เพื่อไม่ให้เข้าโซนโรงงาน (ประเมินใหม่ภายหลังได้)');
+      }
       await tx.riskAssessment.deleteMany({ where: { requestId: id, isDraft: true } });
       await tx.riskAssessment.updateMany({ where: { requestId: id }, data: { isCurrent: false } });
       await tx.riskAssessment.create({
         data: { ...data, result, measures: { create: dto.measureIds.map((measureId) => ({ measureId })) } },
       });
-      if (allowed) await this.issuePasses(tx, id);
-      await this.transition(tx, req, {
-        to: allowed ? 'APPROVED' : result === 'REJECT' ? 'REJECTED' : 'RETURNED',
+      if (result === 'RETURN') await this.revokePasses(tx, id);
+      await this.transition(tx, cur, {
+        to: result === 'RETURN' ? 'RETURNED' : cur.status,
         step: 'SAFETY',
         action: allowed ? 'PASS' : result,
         actorId: user.id,
         comment: reason,
-        data: allowed ? { approvedAt: new Date(), groupToken: randomBytes(18).toString('base64url') } : {},
+        data: result === 'RETURN' ? { safetyState: null, approvedAt: null, groupToken: null } : { safetyState: allowed ? 'PASS' : 'REJECT' },
       });
     });
 
@@ -122,13 +137,18 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
       await this.notify.toUsers([req.requesterId], {
         requestId: id,
         type: 'APPROVED',
-        title: `คำขอ ${req.requestNo} ได้รับอนุญาตแล้ว`,
-        message: `จป. ${result === 'CONDITIONAL' ? `อนุญาตแบบมีเงื่อนไข: ${data.conditions}` : 'อนุญาต'} (ความเสี่ยง${RISK_TH[riskLevel]}) — ดาวน์โหลด QR Code ให้ผู้เข้าพื้นที่ใช้แสดงที่ป้อม รปภ.`,
+        title: `คำขอ ${req.requestNo} จป. อนุญาตเข้าโซนโรงงานแล้ว`,
+        message: `จป. ${result === 'CONDITIONAL' ? `อนุญาตแบบมีเงื่อนไข: ${data.conditions}` : 'อนุญาต'} (ความเสี่ยง${RISK_TH[riskLevel]}) — คนที่อบรมผ่านแล้วใช้ QR ใบเดิมเข้าป้อม 2 ได้`,
       });
     } else if (result === 'REJECT') {
-      await this.notifyRejected(req, 'จป.', reason);
+      await this.notify.toUsers([req.requesterId], {
+        requestId: id,
+        type: 'REJECTED',
+        title: `คำขอ ${req.requestNo} จป. ไม่อนุญาตให้เข้าโซนโรงงาน`,
+        message: `${reason} — QR ยังใช้ที่ป้อม 1 (โซนออฟฟิศ) ได้ แต่ผ่านป้อม 2 ไม่ได้`,
+      });
     } else {
-      await this.notifyReturned(req, 'จป.', reason);
+      await this.notifyReturned(req, 'จป.', `${reason} — QR เดิมใช้ไม่ได้แล้ว จะได้ใบใหม่เมื่อ HR อนุมัติอีกครั้ง`);
     }
   }
 
@@ -141,42 +161,37 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * ขั้นที่ 3: ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล อนุมัติ / ไม่อนุมัติ → ส่งต่อ จป. ประเมินความเสี่ยง
-   * — or, while the จป. step is switched off (ตั้งค่าระบบ), HR is the last step and approval issues the QR passes.
+   * ขั้นที่ 3: ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล อนุมัติ / ไม่อนุมัติ. Approval always issues the QR passes (user, 16 ธ.ค. 2569): they work at
+   * ป้อม 1 at once. When somebody goes into the factory zone the request also goes to จป. (`safetyState` WAIT), and ป้อม 2 stays
+   * shut until จป. allows it — unless the จป. step is switched off (ตั้งค่าระบบ).
    */
   async hrReview(user: AuthUser, id: number, dto: HrReviewDto) {
     const req = await this.load(id, 'PENDING_HR');
     this.requireReason(dto);
-    const final = dto.decision === 'APPROVE' && !(await safetyStepOn(this.prisma));
+    const approve = dto.decision === 'APPROVE';
+    let safety: SafetyState | null = null;
 
     await this.prisma.$transaction(async (tx) => {
       await this.lock(tx, id, 'PENDING_HR');
-      if (final) await this.issuePasses(tx, id);
+      if (approve) {
+        safety = await this.safetyNeed(tx, req);
+        await this.issuePasses(tx, id);
+        // a result from before the request was sent back for changes no longer counts
+        await tx.riskAssessment.updateMany({ where: { requestId: id }, data: { isCurrent: false } });
+      }
       await this.transition(tx, req, {
-        to: NEXT_STATUS[dto.decision](final ? 'APPROVED' : 'PENDING_SAFETY'),
+        to: NEXT_STATUS[dto.decision]('APPROVED'),
         step: 'HR',
         action: dto.decision,
         actorId: user.id,
         comment: dto.comment,
-        data: final ? { approvedAt: new Date(), groupToken: randomBytes(18).toString('base64url') } : {},
+        data: approve ? { approvedAt: new Date(), groupToken: randomBytes(18).toString('base64url'), safetyState: safety } : {},
       });
     });
 
-    if (final) {
-      await this.notify.toUsers([req.requesterId], {
-        requestId: id,
-        type: 'APPROVED',
-        title: `คำขอ ${req.requestNo} ได้รับอนุญาตแล้ว`,
-        message: 'ผู้จัดการฝ่าย HR อนุมัติแล้ว — ดาวน์โหลด QR Code ให้ผู้เข้าพื้นที่ใช้แสดงที่ป้อม รปภ.',
-      });
-    } else if (dto.decision === 'APPROVE') {
-      await this.notify.toRole('SAFETY', {
-        requestId: id,
-        type: 'NEED_ASSESS',
-        title: `คำขอ ${req.requestNo} รอประเมินความเสี่ยง`,
-        message: `${req.applicantOrg} — ${req.purpose.slice(0, 80)}`,
-      });
-      await this.notifyProgress(req, `คำขอ ${req.requestNo} ผู้จัดการฝ่าย HR อนุมัติแล้ว`, 'รอ จป. ประเมินความเสี่ยง');
+    if (approve) {
+      await this.notifyPasses(req, safety, 'ผู้จัดการฝ่าย HR อนุมัติแล้ว');
+      if (safety) await this.notifySafety(req);
     } else if (dto.decision === 'REJECT') {
       await this.notifyRejected(req, 'ผู้จัดการฝ่าย HR', dto.comment);
     } else {
@@ -247,7 +262,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** One QR token per visitor, made when the request is finally allowed in. */
+  /** One QR token per visitor, made when HR approves. */
   private async issuePasses(tx: Prisma.TransactionClient, id: number) {
     const visitors = await tx.requestVisitor.findMany({ where: { requestId: id }, select: { id: true } });
     for (const v of visitors) {
@@ -257,6 +272,66 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     const cars = await tx.requestVehicle.findMany({ where: { requestId: id }, select: { id: true } });
     for (const c of cars) {
       await tx.requestVehicle.update({ where: { id: c.id }, data: { passToken: randomBytes(18).toString('base64url') } });
+    }
+  }
+
+  private async revokePasses(tx: Prisma.TransactionClient, id: number) {
+    await tx.requestVisitor.updateMany({ where: { requestId: id }, data: { qrToken: null } });
+    await tx.requestVehicle.updateMany({ where: { requestId: id }, data: { passToken: null } });
+  }
+
+  /** WAIT when somebody on the request goes into the factory zone and the จป. step is on, else null (ป้อม 2 asks for training only). */
+  async safetyNeed(tx: Prisma.TransactionClient, req: Pick<Request, 'id' | 'factoryAccess'>): Promise<SafetyState | null> {
+    if (!(await safetyStepOn(this.prisma))) return null;
+    const people = await tx.requestVisitor.findMany({ where: { requestId: req.id }, select: { factoryAccess: true } });
+    return people.some((v) => v.factoryAccess ?? req.factoryAccess) ? 'WAIT' : null;
+  }
+
+  private notifyPasses(req: Request, safety: SafetyState | null, lead: string) {
+    return this.notify.toUsers([req.requesterId], {
+      requestId: req.id,
+      type: 'APPROVED',
+      title: `คำขอ ${req.requestNo} ได้ QR Code แล้ว`,
+      message: `${lead} — ดาวน์โหลด QR Code ส่งให้ผู้เข้าพื้นที่ ใช้เข้าป้อม 1 ได้เลย${safety ? ' · โซนโรงงาน (ป้อม 2) เข้าได้เมื่ออบรมผ่านและ จป. อนุญาตแล้ว' : ''}`,
+    });
+  }
+
+  notifySafety(req: Pick<Request, 'id' | 'requestNo' | 'applicantOrg' | 'purpose'>) {
+    return this.notify.toRole('SAFETY', {
+      requestId: req.id,
+      type: 'NEED_ASSESS',
+      title: `คำขอ ${req.requestNo} รอประเมินความเสี่ยง`,
+      message: `${req.applicantOrg} — ${req.purpose.slice(0, 80)}`,
+    });
+  }
+
+  /**
+   * Requests left in PENDING_SAFETY by the old order (HR → จป. → QR): HR has approved them, so they get their QR now and,
+   * when they go into the factory zone, wait for จป. there. Runs at start; finds nothing once done.
+   */
+  async releasePendingSafety() {
+    try {
+      const rows = await this.prisma.request.findMany({ where: { status: 'PENDING_SAFETY' } });
+      for (const req of rows) {
+        let safety: SafetyState | null = null;
+        await this.prisma.$transaction(async (tx) => {
+          await this.lock(tx, req.id, 'PENDING_SAFETY');
+          safety = await this.safetyNeed(tx, req);
+          await this.issuePasses(tx, req.id);
+          await tx.riskAssessment.updateMany({ where: { requestId: req.id }, data: { isCurrent: false } });
+          await this.transition(tx, req, {
+            to: 'APPROVED',
+            step: 'SYSTEM',
+            action: 'APPROVE',
+            actorId: null,
+            comment: 'ออก QR ตามขั้นตอนใหม่: HR อนุมัติแล้วเข้าป้อม 1 ได้เลย',
+            data: { approvedAt: new Date(), groupToken: randomBytes(18).toString('base64url'), safetyState: safety },
+          });
+        });
+        await this.notifyPasses(req, safety, 'HR อนุมัติไว้แล้ว');
+      }
+    } catch (e) {
+      this.logger.error('releasePendingSafety failed', e as Error);
     }
   }
 

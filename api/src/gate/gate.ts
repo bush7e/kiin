@@ -25,7 +25,7 @@ import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { diskStorage } from 'multer';
-import { GateKind, Prisma } from '@prisma/client';
+import { GateKind, Prisma, SafetyState } from '@prisma/client';
 import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { readFile } from 'node:fs/promises';
 import { readIdCard } from '../common/idcard-ocr';
@@ -119,6 +119,8 @@ export const GATE_LABEL: Record<GateKind, string> = {
   FACTORY: 'ป้อม 2 (โซนโรงงาน)',
 };
 
+type TrainRow = { id: number; fullName: string; birthDate: Date | null; idCardNo: string | null; trainingSetId: number | null; priorVisitChecked: boolean; trainingSet: { isActive: boolean } | null };
+
 /** The open (not yet released) exit problem of a visitor, newest first. */
 const openIssueSelect = {
   orderBy: { createdAt: 'desc' },
@@ -133,7 +135,7 @@ const gateRequestInclude = {
   approver: { select: { fullName: true, position: true } },
   approvalDepartment: { select: { name: true } },
   areas: { include: { area: { select: { name: true } } } },
-  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, visitorType: { select: { name: true } }, visitorTypeOther: true, vehiclePlate: true, gateStatus: true, inFactory: true, handbookAt: true, addedLateAt: true, factoryAccess: true, vehicleId: true, idCardNo: true, age: true, birthDate: true, idCardName: true, idCardExpiry: true, idCardDocType: true, idCardCopyId: true, gateIssues: { where: { releasedAt: null }, ...openIssueSelect } } },
+  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, visitorType: { select: { name: true } }, visitorTypeOther: true, vehiclePlate: true, gateStatus: true, inFactory: true, handbookAt: true, addedLateAt: true, factoryAccess: true, vehicleId: true, trainingSetId: true, priorVisitChecked: true, trainingSet: { select: { isActive: true } }, idCardNo: true, age: true, birthDate: true, idCardName: true, idCardExpiry: true, idCardDocType: true, idCardCopyId: true, gateIssues: { where: { releasedAt: null }, ...openIssueSelect } } },
   vehicles: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, plate: true, factoryAccess: true, factoryInAt: true, addedLateAt: true } },
   assessments: {
     where: { isCurrent: true },
@@ -494,6 +496,8 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       // Everyone must come through ป้อม 1 (office zone) first; ป้อม 2 only lets them into the factory zone.
       if (visitor.gateStatus !== 'INSIDE') throw new BadRequestException('ต้องผ่านป้อม 1 (โซนออฟฟิศ) และบันทึกเข้าก่อน จึงจะเข้าโซนโรงงานได้');
       if (visitor.inFactory) throw new BadRequestException('บุคคลนี้บันทึกเข้าโซนโรงงานแล้ว');
+      const safety = this.safetyBlock(visitor.request) ?? (await this.untrainedReasons([visitor])).get(visitorId);
+      if (safety) throw new BadRequestException(safety);
       // ผู้เข้าโซนโรงงานต้องมีคู่มือความปลอดภัย — รับจาก รปภ. ป้อม 2 ครั้งแรกที่เข้า (user, 12 ธ.ค. 2569).
       if (!visitor.handbookAt && !dto.handbook) throw new BadRequestException(`${visitor.fullName} ยังไม่ได้รับคู่มือความปลอดภัย — มอบคู่มือแล้วกด "มอบคู่มือแล้ว" ก่อนเข้าโซนโรงงาน`);
       const giveHandbook = !visitor.handbookAt;
@@ -502,6 +506,8 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
         const cur = await this.lockFresh(tx, visitorId);
         if (cur.gateStatus !== 'INSIDE') throw new BadRequestException('ต้องผ่านป้อม 1 (โซนออฟฟิศ) และบันทึกเข้าก่อน จึงจะเข้าโซนโรงงานได้');
         if (cur.inFactory) throw new BadRequestException('บุคคลนี้บันทึกเข้าโซนโรงงานแล้ว');
+        const blocked = this.safetyBlock(cur.request);
+        if (blocked) throw new BadRequestException(blocked);
         await tx.requestVisitor.update({ where: { id: visitorId }, data: { inFactory: true, ...(giveHandbook && { handbookAt: new Date(), handbookById: user.id }) } });
         await startCarStay(tx, cur.vehicleId);
         await tx.gateLog.create({ data: { ...this.log(user, visitor, 'IN', dto, loc), handbookGiven: giveHandbook, ...(giveHandbook && { note: [dto.note, 'มอบคู่มือความปลอดภัย'].filter(Boolean).join(' · ') }) } });
@@ -511,7 +517,6 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
 
     if (visitor.gateStatus === 'INSIDE') throw new BadRequestException('บุคคลนี้บันทึกเข้าพื้นที่แล้ว');
     if (!visitor.idCardNo) throw new BadRequestException(`ยังไม่มีเลขบัตรประชาชนของ ${visitor.fullName} — กรอกเลขบัตรก่อนบันทึกเข้า`);
-    await this.assertLateTrained(visitor);
 
     let first = false;
     await this.prisma.$transaction(async (tx) => {
@@ -777,20 +782,25 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     return v;
   }
 
+  /** Why ป้อม 2 is shut for the whole request: จป. has not allowed it (user, 16 ธ.ค. 2569). ป้อม 1 never asks. */
+  private safetyBlock(r: { safetyState: SafetyState | null }) {
+    if (r.safetyState === 'WAIT') return 'จป. ยังไม่ได้อนุมัติ — เข้าได้เฉพาะป้อม 1 (โซนออฟฟิศ)';
+    if (r.safetyState === 'REJECT') return 'จป. ไม่อนุญาตให้เข้าโซนโรงงาน — เข้าได้เฉพาะป้อม 1 (โซนออฟฟิศ)';
+    return null;
+  }
+
   /**
-   * Someone the host added at the site (not on the approved list) must hold a valid pass for their own type's training set
-   * — a quiz just taken via the link, or an earlier pass that has not expired (user, 14 ธ.ค. 2569). A set switched off = no check.
+   * ป้อม 2 needs a valid pass for the person's own training set — a quiz taken via the link, an earlier unexpired pass, or จป.'s
+   * manual record. No set / a set switched off = no check; จป.'s tick "เคยมาแล้ว ไม่ต้องอบรมซ้ำ" counts too. Keyed by visitor id.
    */
-  private async assertLateTrained(v: { id: number; fullName: string; birthDate: Date | null; idCardNo: string | null; addedLateAt: Date | null; trainingSetId: number | null }) {
-    if (!v.addedLateAt || !v.trainingSetId) return;
-    const set = await this.prisma.trainingSet.findUnique({ where: { id: v.trainingSetId }, select: { isActive: true } });
-    if (!set?.isActive) return;
-    if ((await this.training.passesFor([v])).size) return;
-    throw new BadRequestException(`${v.fullName} (เพิ่มหน้างาน) ยังไม่ผ่านแบบทดสอบความปลอดภัย — ให้ทำแบบทดสอบจากลิงก์อบรมด้วยรหัสของตัวเองให้ผ่านก่อน`);
+  private async untrainedReasons(people: TrainRow[]) {
+    const need = people.filter((v) => v.trainingSetId && v.trainingSet?.isActive && !v.priorVisitChecked);
+    const passes = need.length ? await this.training.passesFor(need) : new Map<number, unknown>();
+    return new Map(need.filter((v) => !passes.has(v.id)).map((v) => [v.id, `${v.fullName} ยังไม่ผ่านการอบรมความปลอดภัย — ให้ทำแบบทดสอบจากลิงก์อบรมให้ผ่านก่อนเข้าป้อม 2`]));
   }
 
   private async visitorWithRequest(id: number) {
-    const v = await this.prisma.requestVisitor.findUnique({ where: { id }, include: { request: true } });
+    const v = await this.prisma.requestVisitor.findUnique({ where: { id }, include: { request: true, trainingSet: { select: { isActive: true } } } });
     if (!v) throw new NotFoundException('ไม่พบผู้เข้าพื้นที่');
     return v;
   }
@@ -829,6 +839,9 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     const zoneOf = (v: { factoryAccess: boolean | null }) => v.factoryAccess ?? r.factoryAccess ?? false;
     // ประวัติพฤติกรรมที่ HR บันทึก (user, 14 ธ.ค. 2569) — a warning only, entry is not blocked.
     const behavior = await behaviorFor(this.prisma, r.visitors);
+    // ป้อม 2 only: จป.'s result for the request, then each person's own training (user, 16 ธ.ค. 2569).
+    const safetyBlock = r.visitors.some((v) => zoneOf(v)) ? this.safetyBlock(r) : null;
+    const untrained = await this.untrainedReasons(r.visitors.filter((v) => zoneOf(v)));
     return {
       id: r.id,
       requestNo: r.requestNo,
@@ -858,6 +871,8 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       // "anyone may go into the factory zone"; each visitor carries their own zone (by car) below
       factoryAccess: r.visitors.some((v) => zoneOf(v)),
       factoryDenyReason: r.visitors.some((v) => zoneOf(v)) ? null : FACTORY_DENIED,
+      safetyState: r.safetyState,
+      safetyBlock,
       approval: r.approver ? { by: r.approver.fullName, position: r.approver.position, at: r.approvedAt } : null,
       assessment: r.assessments[0]
         ? { result: r.assessments[0].result, by: r.assessments[0].assessor.fullName, at: r.assessments[0].assessedAt }
@@ -866,8 +881,9 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       riskLevel: r.assessments[0]?.riskLevel ?? null,
       measures: r.assessments[0]?.measures.map((m) => m.measure.name) ?? [],
       riskConditions: r.assessments[0]?.result === 'CONDITIONAL' ? r.assessments[0].conditions : null,
-      visitors: r.visitors.map(({ gateIssues, ...v }, i) => ({
+      visitors: r.visitors.map(({ gateIssues, trainingSet: _set, ...v }, i) => ({
         ...v,
+        factoryBlock: zoneOf(v) ? safetyBlock ?? untrained.get(v.id) ?? null : null,
         visitorType: typeLabel(v),
         behavior: behavior[i].count ? behavior[i] : null,
         factoryAccess: zoneOf(v),

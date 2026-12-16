@@ -5,6 +5,7 @@ import { Response } from 'express';
 import { AuthUser, CurrentUser, hasRole, Roles } from '../common/auth';
 import { dateOnly, parseDateOnly, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
+import { SAFETY_QUEUE } from '../common/settings';
 import { typeLabels } from '../common/visitor-type';
 import { requestListInclude } from '../requests/requests.service';
 
@@ -79,7 +80,7 @@ export class DashboardService {
   /** Counts for the sidebar badges: what is waiting on this user. */
   async tasks(user: AuthUser) {
     const [assess, approve, hr, returned, gateIssues, idCards] = await Promise.all([
-      hasRole(user, 'SAFETY') ? this.prisma.request.count({ where: { status: 'PENDING_SAFETY' } }) : 0,
+      hasRole(user, 'SAFETY') ? this.prisma.request.count({ where: SAFETY_QUEUE }) : 0,
       hasRole(user, 'APPROVER')
         ? this.prisma.request.count({
             where: {
@@ -250,7 +251,7 @@ export class DashboardService {
         title: 'ผู้พาเข้าและการอนุมัติ', fill: 'FF475569', cols: [
           { header: 'พนักงานผู้พาเข้า', key: 'host', width: 22 },
           { header: 'หน่วยงานผู้พาเข้า', key: 'dept', width: 24 },
-          { header: 'ฝ่ายที่ไปทำงาน', key: 'workDept', width: 24 },
+          { header: 'หน่วยงานต้นสังกัด (ผู้อนุมัติ)', key: 'workDept', width: 24 },
           { header: 'ความเสี่ยง', key: 'risk', width: 11, center: true },
           { header: 'ผู้อนุมัติ', key: 'approver', width: 22 },
           { header: 'ส่งคำขอเมื่อ', key: 'submitted', width: 17, center: true },

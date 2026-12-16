@@ -398,14 +398,14 @@ export class PeopleController {
     });
   }
 
-  /** จป. ticks (or clears) "เคยมาแล้ว / ไม่ต้องอบรมซ้ำ" for one visitor, while the request is in the safety step. */
+  /** จป. ticks (or clears) "เคยมาแล้ว / ไม่ต้องอบรมซ้ำ" for one visitor, while the request is approved and not over (it counts as trained at ป้อม 2). */
   @Put('visitors/:id/prior-visit')
   @Roles('SAFETY')
   @HttpCode(204)
   async setPriorVisit(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: PriorVisitDto) {
     const v = await this.prisma.requestVisitor.findUnique({ where: { id }, select: { request: { select: { status: true } } } });
     if (!v) throw new NotFoundException('ไม่พบผู้เข้าพื้นที่');
-    if (v.request.status !== 'PENDING_SAFETY') throw new BadRequestException('แก้ไขได้เฉพาะคำขอที่อยู่ในขั้นประเมินความเสี่ยง');
+    if (!['APPROVED', 'IN_PROGRESS'].includes(v.request.status)) throw new BadRequestException('แก้ไขได้เฉพาะคำขอที่ HR อนุมัติแล้วและยังไม่ปิดงาน');
     await this.prisma.requestVisitor.update({ where: { id }, data: { priorVisitChecked: dto.checked } });
     await this.audit(user, String(id), dto.checked ? 'PRIOR_VISIT_CHECKED' : 'PRIOR_VISIT_CLEARED');
   }

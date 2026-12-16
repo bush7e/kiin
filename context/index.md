@@ -21,7 +21,7 @@
 | ไฟล์ | เนื้อหา |
 |---|---|
 | [stack-and-theme.md](stack-and-theme.md) | Stack (NestJS + Prisma + Next.js), ไฟล์หลัก, ธีมสี, เมนูย่อ |
-| [workflow.md](workflow.md) | ขั้นตอนอนุมัติ พนักงาน → ผู้จัดการฝ่าย → HR → จป. → รปภ., สวิตช์ขั้น จป., หน่วยอนุมัติ APV-01…10 |
+| [workflow.md](workflow.md) | ขั้นตอนอนุมัติ พนักงาน → ผู้จัดการฝ่าย → HR (ออก QR, ป้อม 1) → จป. + อบรม (เฉพาะป้อม 2) → รปภ., สวิตช์ขั้น จป., หน่วยอนุมัติ APV-01…10 |
 | [hr-integration.md](hr-integration.md) | เชื่อม CyberHRM (login, `V_Bank`, ResignStatus กลับด้าน, หน้าตั้งค่า) |
 
 ## ฟีเจอร์ (`features/`)
@@ -29,7 +29,7 @@
 | ไฟล์ | เนื้อหา |
 |---|---|
 | [features/request-form.md](features/request-form.md) | แบบฟอร์มคำขอ 7 ส่วน + แผงรถที่นำเข้ามา |
-| [features/request-list.md](features/request-list.md) | รายการคำขอ: ตัวกรองเดือน, admin ลบคำขอ |
+| [features/request-list.md](features/request-list.md) | รายการคำขอ: ตัวกรองเดือน, ลบคำขอ (เจ้าของ / admin) |
 | [features/birthdate-training-code-idcard.md](features/birthdate-training-code-idcard.md) | วันเกิด + รหัสอบรมแทนเลขบัตร, หัวหน้าคณะ, คำนำหน้า, สแกนบัตร/ใบขับขี่ที่ป้อม 1, หน้า HR "ข้อมูลบัตร" |
 | [features/id-numbers-group-qr.md](features/id-numbers-group-qr.md) | เลขบัตรประชาชน (ใครเห็น), QR ทั้งคณะ, พิมพ์เลขที่คำขอที่ป้อม |
 | [features/idcard-copy-ocr.md](features/idcard-copy-ocr.md) | สำเนาบัตร + อ่านบัตร (Tesseract / Claude), พาสปอร์ต MRZ — ตอนนี้ปิดในฟอร์ม |

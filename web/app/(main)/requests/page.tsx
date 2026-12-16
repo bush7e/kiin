@@ -1,10 +1,11 @@
 'use client';
 
-import { CalendarDays, FilePlus2, Search, Trash2, Users } from 'lucide-react';
+import { CalendarDays, FilePlus2, Search, Users } from 'lucide-react';
 import { useState } from 'react';
+import { canDeleteRequest, DeleteRequestModal } from '@/components/delete-request';
 import { RequestTable } from '@/components/RequestTable';
-import { Alert, Button, Card, LinkButton, Modal, PageHeader, Spinner } from '@/components/ui';
-import { api, useApi } from '@/lib/api';
+import { Alert, Button, Card, LinkButton, PageHeader, Spinner } from '@/components/ui';
+import { useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { STATUS_LABEL, fmtVisitDate } from '@/lib/format';
 import type { Paged, RequestStatus, RequestSummary } from '@/lib/types';
@@ -38,8 +39,7 @@ function monthOptions() {
 }
 
 export default function RequestsPage() {
-  const { hasRole, user } = useAuth();
-  const isAdmin = !!user?.roles.includes('ADMIN');
+  const { hasRole, user, refreshTasks } = useAuth();
   const canSeeAll = hasRole('SAFETY', 'APPROVER', 'HR');
   const [scope, setScope] = useState<'mine' | 'all'>(canSeeAll ? 'all' : 'mine');
   const [status, setStatus] = useState('');
@@ -48,8 +48,6 @@ export default function RequestsPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [toDelete, setToDelete] = useState<RequestSummary | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const params = new URLSearchParams({ scope, page: String(page) });
@@ -58,24 +56,6 @@ export default function RequestsPage() {
   if (search) params.set('q', search);
   const { data, error, loading, reload } = useApi<Paged<RequestSummary>>(`/requests?${params}`);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
-
-  async function confirmDelete() {
-    if (!toDelete) return;
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      await api(`/requests/${toDelete.id}`, { method: 'DELETE' });
-      setNotice(`ลบคำขอ ${toDelete.requestNo} แล้ว`);
-      setToDelete(null);
-      // The last row of a page was removed → step back a page.
-      if (data && data.items.length === 1 && page > 1) setPage((p) => p - 1);
-      else await reload();
-    } catch (e) {
-      setDeleteError((e as Error).message);
-    } finally {
-      setDeleting(false);
-    }
-  }
 
   return (
     <>
@@ -138,7 +118,8 @@ export default function RequestsPage() {
               offset={(data.page - 1) * data.pageSize}
               empty={month ? `ไม่พบคำขอในเดือน${monthLabel(month)}` : 'ไม่พบคำขอ'}
               showTraining={!!user?.roles.some((x) => x === 'SAFETY' || x === 'ADMIN')}
-              onDelete={isAdmin ? (r) => { setDeleteError(null); setNotice(null); setToDelete(r); } : undefined}
+              canDelete={(r) => canDeleteRequest(user, r)}
+              onDelete={(r) => { setNotice(null); setToDelete(r); }}
             />
           )
         )}
@@ -154,29 +135,18 @@ export default function RequestsPage() {
         )}
       </Card>
 
-      <Modal open={!!toDelete} title="ลบคำขอถาวร" onClose={() => !deleting && setToDelete(null)}>
-        {toDelete && (
-          <div className="space-y-4">
-            <div className="rounded-xl border border-slate-200 p-3 text-sm">
-              <div className="text-lg font-bold text-navy-800">{toDelete.requestNo}</div>
-              <div className="mt-1 text-slate-700">{toDelete.applicantOrg}</div>
-              <div className="text-slate-500">{toDelete.applicantName} · {fmtVisitDate(toDelete)} · {toDelete.visitorCount} คน</div>
-              <div className="mt-1 text-slate-500">สถานะ: {STATUS_LABEL[toDelete.status]}</div>
-            </div>
-            <div className="rounded-xl bg-red-50 p-3 text-sm text-red-800">
-              ข้อมูลทั้งหมดของคำขอนี้จะถูกลบ <b>และกู้คืนไม่ได้</b> — รายชื่อผู้เข้าพื้นที่, บันทึกเข้า-ออกที่ป้อม, ไฟล์แนบ, สำเนาบัตร และการแจ้งเตือน
-              <div className="mt-1 text-red-700">เลขที่คำขอนี้จะไม่ถูกนำกลับมาใช้อีก · ระบบบันทึกว่าใครเป็นผู้ลบ</div>
-            </div>
-            {deleteError && <Alert>{deleteError}</Alert>}
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setToDelete(null)} disabled={deleting}>ยกเลิก</Button>
-              <Button variant="danger" onClick={confirmDelete} loading={deleting}>
-                <Trash2 className="h-4 w-4" /> ลบถาวร
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
+      <DeleteRequestModal
+        request={toDelete}
+        onClose={() => setToDelete(null)}
+        onDeleted={async (r) => {
+          setNotice(`ลบคำขอ ${r.requestNo} แล้ว`);
+          setToDelete(null);
+          refreshTasks();
+          // The last row of a page was removed → step back a page.
+          if (data && data.items.length === 1 && page > 1) setPage((p) => p - 1);
+          else await reload();
+        }}
+      />
     </>
   );
 }

@@ -224,7 +224,7 @@ export default function LinkTrainingPage() {
             </div>
             <div className={cx('flex items-center gap-3 rounded-2xl px-4 py-3 text-sm', view?.videoEndedAt ? 'bg-green-50 text-green-800 ring-1 ring-green-200' : 'bg-white text-slate-600 ring-1 ring-slate-200')}>
               {view?.videoEndedAt ? <Check className="h-5 w-5 shrink-0" /> : <PlayCircle className="h-5 w-5 shrink-0 text-brand-600" />}
-              {view?.videoEndedAt ? 'ดูคลิปจบแล้ว — ไปทำแบบทดสอบได้' : 'กดเล่นและดูคลิปให้จบ ปุ่ม “ถัดไป” จะเปิดเมื่อคลิปเล่นจบ'}
+              {view?.videoEndedAt ? 'ดูคลิปจบแล้ว — ไปทำแบบทดสอบได้' : 'กดเล่นและดูคลิปให้จบ (เลื่อนข้ามไม่ได้ ย้อนดูได้) ปุ่ม “ถัดไป” จะเปิดเมื่อคลิปเล่นจบ'}
             </div>
           </div>
         ) : step === 'quiz' && me ? (

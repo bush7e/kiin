@@ -25,6 +25,10 @@ Plan and the customer's 5 Google Forms: see memory `safety-training-plan.md`. On
   links sent earlier die; employees must reopen the dialog and resend.** This PC must stay on. Staff keep using :3000 as before. `allowedDevOrigins`
   includes `*.trycloudflare.com`. Behind the tunnel the client IP for the wrong-ID lock is the right-most non-loopback `X-Forwarded-For` hop (`ip()`).
   When IT goes live: set `PUBLIC_URL` and stop using the tunnel (the script is not needed in production).
+- **No skipping the clip (user, 16 ธ.ค. 2569):** `TrainingVideo` (web/components/training.tsx) hides YouTube's controls (`controls=0`) and draws its own: play/pause, back 10 s, sound, full screen, and a bar that only
+  goes back over the watched part. A 250 ms check compares the position with the clock: a jump past the watched part returns to it, speed is forced to 1x, and `onEnded` fires only when the watched mark reached the end.
+  The first tap goes to YouTube itself (iPhones refuse to start it from outside); our layer covers the player after that. จป.'s preview on /training uses `free` = normal controls. The check is in the browser only
+  (the server trusts `videoEnded`). Closing or reloading the page starts the clip over; a hidden tab pauses it on phones.
 - **Per person since 16 ธ.ค. 2569 (user; [request-form.md](request-form.md)):** each visitor has their own set. `passesFor(visitors)` is keyed by visitor id; `GET /training/request/:id` returns
   `sets[]` + `visitors[].set`; people without a set do not count in "ผ่าน n/m". The form shows one TrainingFormSection per set; still one link per request — the link page gets the set from
   `identify` (after the code). จป.'s manual pass takes the name only for `nameOnly` sets. Notes below about "the request's set" mean the person's set.

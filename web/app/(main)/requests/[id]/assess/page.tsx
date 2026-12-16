@@ -25,6 +25,7 @@ import { use, useEffect, useState, type ReactNode } from 'react';
 import { StandingBadge, type Standing } from '@/components/people';
 import { Alert, Button, cx, LinkButton, Spinner } from '@/components/ui';
 import { TrainingPanel } from '@/components/training';
+import { isAssessable } from '@/components/safety-state';
 import { ZoneCardInfo } from '@/components/zone-card';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -79,9 +80,9 @@ const LEVEL_PICKED: Record<RiskLevel, string> = {
 };
 
 const RESULTS: { value: Exclude<AssessmentResult, 'RETURN'>; label: string; style: string }[] = [
-  { value: 'PASS', label: 'อนุญาตเข้าพื้นที่ได้', style: 'border-green-500 bg-green-50 text-green-800' },
+  { value: 'PASS', label: 'อนุญาตเข้าโซนโรงงาน', style: 'border-green-500 bg-green-50 text-green-800' },
   { value: 'CONDITIONAL', label: 'อนุญาตแบบมีเงื่อนไข', style: 'border-amber-500 bg-amber-50 text-amber-800' },
-  { value: 'REJECT', label: 'ไม่อนุญาต', style: 'border-red-500 bg-red-50 text-red-800' },
+  { value: 'REJECT', label: 'ไม่อนุญาต (เข้าได้แค่ป้อม 1)', style: 'border-red-500 bg-red-50 text-red-800' },
 ];
 
 export default function AssessPage({ params }: { params: Promise<{ id: string }> }) {
@@ -92,7 +93,7 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
   const master = useApi<Master>('/master');
   const draft = useApi<Draft | null>(hasRole('SAFETY') ? `/requests/${id}/assessment-draft` : null);
   const visitors = useApi<VisitorCheckRow[]>(hasRole('SAFETY') ? `/people/by-request/${id}` : null);
-  // จป. may allow entry only when every visitor passed the safety training (the API enforces it too).
+  // จป. may allow before everyone has passed the training; ป้อม 2 still stops each person who has not.
   const training = useApi<{ sets: { name: string }[]; visitors: { fullName: string; set: { name: string } | null; pass: unknown }[] }>(`/training/request/${id}`);
   const reloadTraining = training.reload;
   const notTrained = training.data ? (training.data.sets.length ? training.data.visitors.filter((v) => v.set && !v.pass).map((v) => v.fullName) : null) : [];
@@ -146,7 +147,7 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
   if (error) return <Alert>{error}</Alert>;
   if (!r || !master.data || !initialised) return <Spinner />;
   if (!hasRole('SAFETY')) return <Alert>หน้านี้สำหรับ จป. เท่านั้น</Alert>;
-  if (r.status !== 'PENDING_SAFETY') {
+  if (!isAssessable(r)) {
     return (
       <Alert kind="info">
         คำขอนี้ไม่ได้อยู่ในขั้นประเมินความเสี่ยงแล้ว — <Link href={`/requests/${r.id}`} className="underline">ดูรายละเอียดคำขอ</Link>
@@ -186,7 +187,7 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
     }
     if (kind === 'return') {
       if (!conditions.trim() && !summary.trim()) return setMessage({ kind: 'error', text: 'กรุณาระบุสิ่งที่ต้องแก้ไขในหมายเหตุเพิ่มเติม' });
-      if (!confirm('ส่งคำขอกลับให้ผู้ยื่นแก้ไข?')) return;
+      if (!confirm('ส่งคำขอกลับให้ผู้ยื่นแก้ไข? QR ที่ออกไปแล้วจะใช้ไม่ได้ และต้องผ่านผู้จัดการฝ่ายกับ HR ใหม่')) return;
     }
     setBusy(kind);
     try {
@@ -215,7 +216,7 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
           <ShieldCheck className="h-8 w-8" />
         </div>
         <div className="relative flex-1">
-          <h1 className="text-2xl font-extrabold sm:text-3xl">ประเมินความเสี่ยงก่อนอนุญาตเข้าพื้นที่</h1>
+          <h1 className="text-2xl font-extrabold sm:text-3xl">ประเมินความเสี่ยงก่อนเข้าโซนโรงงาน (ป้อม 2)</h1>
           <p className="mt-1 text-sm text-blue-100">หน่วยงานความปลอดภัยและอาชีวอนามัย (จป.)</p>
         </div>
         <div className="relative hidden rounded-2xl border border-green-200 bg-green-50 px-5 py-3 text-sm font-medium text-green-800 lg:block">
@@ -355,7 +356,7 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
             {trainBlock && (
               <div className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
                 <b>โปรดทราบ</b> — {trainBlock}
-                <div className="mt-1 text-xs text-amber-800">จป. ยังอนุญาตได้ตามดุลยพินิจ · บันทึกผลอบรมหน้างานด้วยมือได้ที่เมนู “อบรมความปลอดภัย” · หน้านี้อัปเดตเองทุก 15 วินาที</div>
+                <div className="mt-1 text-xs text-amber-800">จป. อนุญาตก่อนได้ แต่คนที่ยังอบรมไม่ผ่านจะเข้าป้อม 2 ไม่ได้จนกว่าจะผ่าน · บันทึกผลอบรมหน้างานด้วยมือได้ที่เมนู “อบรมความปลอดภัย” · หน้านี้อัปเดตเองทุก 15 วินาที</div>
               </div>
             )}
             <label className="mt-4 block">
@@ -419,9 +420,10 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
 
       <div className="sticky bottom-0 z-10 -mx-3 flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-white/95 px-3 py-3 backdrop-blur sm:-mx-6 sm:px-6">
         <Button variant="outline" onClick={() => router.push(`/requests/${id}`)}><ArrowLeft className="h-4 w-4" /> ย้อนกลับ</Button>
-        <Button variant="ghost" className="text-orange-600" loading={busy === 'return'} disabled={!!busy} onClick={() => send('return')}>
+        {/* the QR is already out: once someone has come through ป้อม 1 the request can't go back */}
+        {r.status === 'APPROVED' && !r.gateLogs?.length && <Button variant="ghost" className="text-orange-600" loading={busy === 'return'} disabled={!!busy} onClick={() => send('return')}>
           <RotateCcw className="h-4 w-4" /> ส่งกลับให้ผู้ยื่นแก้ไข
-        </Button>
+        </Button>}
         <Button variant="outline" loading={busy === 'draft'} disabled={!!busy} onClick={() => send('draft')}><Save className="h-4 w-4" /> บันทึกฉบับร่าง</Button>
         <Button variant="success" className="px-6" loading={busy === 'submit'} disabled={!!busy} onClick={() => send('submit')}><Send className="h-4 w-4" /> ส่งผลการประเมิน</Button>
       </div>

@@ -2,6 +2,9 @@
 
 [← index](../index.md)
 
+**16 ธ.ค. 2569 (user: "ป้อม 1 ไม่ต้องอบรม"):** ป้อม 1 no longer asks these people for training; ป้อม 2 does, like for everyone (`assertLateTrained` removed).
+The first factory-zone person added to an office-only request sends it to จป. (`safetyState` WAIT). The ป้อม 1 notes below are history.
+
 When more people turn up than were approved, the host, **HR** (user, 15 ธ.ค. 2569 — e.g. the host is away; HR then also sees the training codes and gets "ส่งลิงก์อบรม", and the host is notified "<HR name> เพิ่มผู้เข้าพื้นที่…") or ADMIN presses "เพิ่มผู้เข้าพื้นที่ (มาเพิ่มหน้างาน)" in the visitor list on the request page
 (`components/add-visitor.tsx`; `POST /requests/:id/visitors` → `RequestsService.addVisitor`): title + name, visitor type (starts as the head's; 16 ธ.ค. 2569), birth date (only if that type needs it), position, car.
 Only APPROVED / IN_PROGRESS requests up to `visitDateTo`, and **only when the person's type has a training set that is on** (user: else "เพิ่มไม่ได้" — file a new request).

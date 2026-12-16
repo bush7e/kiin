@@ -5,6 +5,7 @@ import { AuthUser, hasRole } from '../common/auth';
 import { dateOnly, parseDateOnly, todayBkk, yearBe } from '../common/dates';
 import { originalName, storedPath } from '../common/files';
 import { PrismaService } from '../common/prisma.service';
+import { SAFETY_QUEUE, safetyStepOn } from '../common/settings';
 import { NotificationsService } from '../notifications/notifications';
 import { TrainingService } from '../training/training';
 import { WorkflowService } from './workflow.service';
@@ -20,6 +21,8 @@ import { pastOverstays, plateKeyOf, orgKeyOf } from '../gate/factory-timer';
 
 const EDITABLE: RequestStatus[] = ['DRAFT', 'RETURNED'];
 const CANCELLABLE: RequestStatus[] = ['DRAFT', 'RETURNED', 'PENDING_SAFETY', 'PENDING_APPROVAL', 'PENDING_HR', 'APPROVED'];
+/** The person who made a request may delete it in these statuses (same list in web/components/delete-request.tsx). Approved ones are cancelled first. */
+const OWNER_DELETABLE: RequestStatus[] = ['DRAFT', 'RETURNED', 'PENDING_SAFETY', 'PENDING_APPROVAL', 'PENDING_HR', 'REJECTED', 'CANCELLED', 'EXPIRED'];
 const PAGE_SIZE = 20;
 
 /** "2026-12" → first and last day of that month (date-only, same convention as parseDateOnly). */
@@ -88,7 +91,9 @@ export class RequestsService {
     const where: Prisma.RequestWhereInput = {
       ...(mineOnly && { requesterId: user.id }),
       ...(q.status && { status: { in: q.status.split(',') as RequestStatus[] } }),
-      ...(!mineOnly && !q.status && { status: { not: 'DRAFT' } }),
+      ...(q.safety === 'wait' && SAFETY_QUEUE),
+      ...(q.safety === 'done' && { assessments: { some: { isDraft: false } }, NOT: SAFETY_QUEUE }),
+      ...(!mineOnly && !q.status && !q.safety && { status: { not: 'DRAFT' } }),
       ...(q.approver === 'me' && !user.roles.includes('ADMIN') && { AND: [{ OR: [{ approverIds: { has: user.id } }, { approverIds: { isEmpty: true } }, { approverId: user.id }] }] }),
       ...((q.from || q.to) && {
         visitDateFrom: {
@@ -334,7 +339,7 @@ export class RequestsService {
     if (!r.applicantAddress?.trim()) missing.push('ที่อยู่');
     if (!r.applicantPhone?.trim()) missing.push('เบอร์ติดต่อ');
     if (!r.purpose.trim()) missing.push('วัตถุประสงค์');
-    if (!r.approvalDepartmentId) missing.push('ฝ่ายที่บุคคลภายนอกจะไปทำงาน');
+    if (!r.approvalDepartmentId) missing.push('หน่วยงานต้นสังกัดของผู้ขออนุญาต');
     if (!r.areas.length && !r.areaOther) missing.push('พื้นที่ที่จะเข้า');
     // Zone per car, or per person for those without a car (user, 14 ธ.ค. 2569); older rows fall back to the request's zone.
     if (!r.visitors.length ? r.factoryAccess === null : r.visitors.some((v) => (v.factoryAccess ?? r.factoryAccess) === null)) missing.push('โซนที่จะเข้าของรถทุกคัน / ของคนที่ไม่ได้นำรถมา');
@@ -411,15 +416,17 @@ export class RequestsService {
   }
 
   /**
-   * ADMIN only: delete a request for good (test data typed by hand, mistakes). Everything hanging off it goes with it
+   * Delete a request for good (test data, mistakes). ADMIN: any request. The person who made it: their own, as long as it is
+   * not approved and nobody has been through a gate (user, 16 ธ.ค. 2569). Everything hanging off it goes with it
    * (visitors, gate logs/issues, notifications, actions — cascades); its files in uploads/ are removed too, and ID card
    * copies no other request uses. The request number is not reused. Written to the audit log.
    */
   async remove(user: AuthUser, id: number) {
-    if (!user.roles.includes('ADMIN')) throw new ForbiddenException('เฉพาะผู้ดูแลระบบที่ลบคำขอได้');
+    const isAdmin = user.roles.includes('ADMIN');
     const req = await this.prisma.request.findUnique({
       where: { id },
       select: {
+        requesterId: true,
         requestNo: true,
         status: true,
         applicantOrg: true,
@@ -429,9 +436,19 @@ export class RequestsService {
       },
     });
     if (!req) throw new NotFoundException('ไม่พบคำขอ');
+    if (!isAdmin && req.requesterId !== user.id) throw new ForbiddenException('ลบได้เฉพาะคำขอของตัวเอง');
     const copyIds = [...new Set(req.visitors.map((v) => v.idCardCopyId).filter((x): x is number => !!x))];
     const files = [...req.attachments.map((a) => a.filePath), ...req.gateIssues.map((g) => g.photo).filter((p): p is string => !!p)];
     await this.prisma.$transaction(async (tx) => {
+      if (!isAdmin) {
+        // Locked and re-read, so a request approved or scanned in at this very moment is not deleted.
+        await tx.$queryRaw`SELECT id FROM requests WHERE id = ${id} FOR UPDATE`;
+        const now = await tx.request.findUnique({ where: { id }, select: { status: true, _count: { select: { gateLogs: true, gateIssues: true } } } });
+        if (!now) throw new NotFoundException('ไม่พบคำขอ');
+        if (now._count.gateLogs || now._count.gateIssues) throw new BadRequestException('คำขอนี้มีบันทึกเข้า-ออกที่ป้อมแล้ว ลบเองไม่ได้ กรุณาติดต่อผู้ดูแลระบบ');
+        if (now.status === 'APPROVED') throw new BadRequestException('คำขอนี้อนุมัติแล้ว กรุณากด “ยกเลิกคำขอ” ก่อน แล้วจึงลบได้');
+        if (!OWNER_DELETABLE.includes(now.status)) throw new BadRequestException('คำขอสถานะนี้ลบเองไม่ได้ กรุณาติดต่อผู้ดูแลระบบ');
+      }
       await tx.request.delete({ where: { id } });
       // Copies left with no visitor row (only this request used them) are deleted with their files.
       const orphans = await tx.idCardCopy.findMany({ where: { id: { in: copyIds }, visitors: { none: {} } }, select: { id: true, filePath: true } });
@@ -459,8 +476,9 @@ export class RequestsService {
 
   /**
    * More people came than were on the approved request (user, 14 ธ.ค. 2569): the host adds them on the visit day(s).
-   * No new approval — HR is notified (name, age, position); the person must hold a valid pass for their own type's training set
-   * before ป้อม 1 lets them in (checked in GateService.checkIn). Without a training set that is on, nobody can be added.
+   * No new approval — HR is notified (name, age, position). ป้อม 1 lets them in like everyone else; ป้อม 2 asks for their training
+   * (user, 16 ธ.ค. 2569), and for จป. when this is the first person of the request who goes into the factory zone.
+   * Without a training set that is on, nobody can be added.
    */
   async addVisitor(user: AuthUser, id: number, dto: AddVisitorDto) {
     const fullName = dto.fullName.normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -519,25 +537,30 @@ export class RequestsService {
           addedLateById: user.id,
         },
       });
-      await tx.request.update({ where: { id }, data: { visitorCount: req.visitors.length + 1, ...(zone && !req.factoryAccess && { factoryAccess: true }) } });
+      // An office-only request never went to จป.; its first factory-zone person sends it there.
+      const officeOnly = !req.visitors.some((x) => x.factoryAccess ?? req.factoryAccess);
+      const toSafety = zone && officeOnly && !req.safetyState && (await safetyStepOn(this.prisma));
+      await tx.request.update({ where: { id }, data: { visitorCount: req.visitors.length + 1, ...(toSafety && { safetyState: 'WAIT' as const }), ...(zone && !req.factoryAccess && { factoryAccess: true }) } });
       await tx.auditLog.create({
         data: { userId: user.id, entity: 'request', entityId: String(id), action: 'ADD_VISITOR', newData: { visitorId: v.id, fullName, position: v.position, age: v.age } },
       });
-      return { v, req };
+      return { v, req, toSafety };
     });
-    const { v, req } = row;
+    const { v, req, toSafety } = row;
+    if (toSafety) await this.workflow.notifySafety(req);
+    const gateNote = v.factoryAccess ? 'ต้องอบรมผ่านก่อนเข้าป้อม 2' : 'เข้าป้อม 1 ได้เลย';
     await this.notify.toRole('HR', {
       requestId: id,
       type: 'VISITOR_ADDED',
       title: `มีผู้เข้าพื้นที่เพิ่มหน้างาน · ${req.requestNo}`,
-      message: `${user.fullName} เพิ่ม ${v.fullName} (${[v.age != null && `อายุ ${v.age} ปี`, v.position, v.vehiclePlate && `รถ ${v.vehiclePlate}`, v.factoryAccess ? 'โซนโรงงาน' : 'โซนออฟฟิศ'].filter(Boolean).join(' · ')}) เข้าคณะ ${req.applicantOrg} — ต้องผ่านแบบทดสอบก่อนเข้าป้อม 1`,
+      message: `${user.fullName} เพิ่ม ${v.fullName} (${[v.age != null && `อายุ ${v.age} ปี`, v.position, v.vehiclePlate && `รถ ${v.vehiclePlate}`, v.factoryAccess ? 'โซนโรงงาน' : 'โซนออฟฟิศ'].filter(Boolean).join(' · ')}) เข้าคณะ ${req.applicantOrg} — ${gateNote}`,
     });
     if (req.requesterId !== user.id) {
       await this.notify.toUsers([req.requesterId], {
         requestId: id,
         type: 'VISITOR_ADDED',
         title: `${user.fullName} เพิ่มผู้เข้าพื้นที่ในคำขอ ${req.requestNo}`,
-        message: `เพิ่ม ${v.fullName} เข้าคณะ ${req.applicantOrg} — ต้องผ่านแบบทดสอบก่อนเข้าป้อม 1`,
+        message: `เพิ่ม ${v.fullName} เข้าคณะ ${req.applicantOrg} — ${gateNote}`,
       });
     }
     return { id: v.id, fullName: v.fullName, trainingCode: v.trainingCode };

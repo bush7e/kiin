@@ -85,7 +85,7 @@ export interface Visitor {
   inFactory?: boolean;
   /** รับคู่มือความปลอดภัยจาก รปภ. ป้อม 2 แล้ว (ต้องมีก่อนเข้าโซนโรงงาน) */
   handbookAt?: string | null;
-  /** พนักงานเพิ่มหน้างานหลังอนุมัติ (มาจริงมากกว่าที่คีย์ไว้) — ต้องผ่านแบบทดสอบก่อนเข้าป้อม 1; แสดงป้าย NEW */
+  /** พนักงานเพิ่มหน้างานหลังอนุมัติ (มาจริงมากกว่าที่คีย์ไว้) — เข้าโซนโรงงานต้องอบรมผ่านก่อนเข้าป้อม 2; แสดงป้าย NEW */
   addedLateAt?: string | null;
   /** โซนของคนนี้ (ตามรถที่นั่งมา หรือเลือกเองเมื่อไม่มีรถ); null = คำขอเก่า ใช้โซนของคำขอ */
   factoryAccess?: boolean | null;
@@ -101,6 +101,8 @@ export interface Visitor {
   hold?: GateHold | null;
   /** เคยตรวจขาออกไม่ผ่านในการมาครั้งก่อน (นับจากเลขบัตร) */
   pastIssues?: number;
+  /** ที่ป้อม: เหตุผลที่ยังเข้าป้อม 2 ไม่ได้ (รอ จป. / ยังอบรมไม่ผ่าน); null = เข้าได้ */
+  factoryBlock?: string | null;
   /** ประวัติพฤติกรรมที่ HR บันทึก (ที่ป้อม) — null = ไม่มี */
   behavior?: { count: number; categories: string[]; last: string | null } | null;
 }
@@ -119,8 +121,12 @@ export interface GateHold {
   hasPhoto: boolean;
 }
 
+/** ป้อม 2 (โซนโรงงาน) after HR's approval: WAIT รอ จป., PASS อนุญาต, REJECT ไม่อนุญาต; null = ไม่ต้องผ่าน จป. */
+export type SafetyState = 'WAIT' | 'PASS' | 'REJECT';
+
 export interface RequestSummary {
   id: number;
+  safetyState?: SafetyState | null;
   requestNo: string;
   status: RequestStatus;
   applicantName: string;

@@ -398,7 +398,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
       if (noCar >= 0) return setError(`กรุณาเลือกรถของผู้เข้าพื้นที่คนที่ ${noCar + 1} (ถ้าไม่ได้นำรถเข้ามา ให้เลือก "ไม่ได้นำรถเข้ามา")`);
       const noPlate = vehicles.findIndex((c) => rows.some((v) => v.vehicle === c.id) && !c.plate.trim());
       if (noPlate >= 0) return setError(`กรุณากรอกทะเบียนรถคันที่ ${noPlate + 1} (ส่วนที่ 2)`);
-      if (!f.approvalDepartmentId) return setError('กรุณาเลือกฝ่าย / ส่วนที่บุคคลภายนอกจะไปทำงาน เพื่อขออนุมัติจากผู้จัดการของหน่วยงานนั้น (ส่วนที่ 4)');
+      if (!f.approvalDepartmentId) return setError('กรุณาเลือกหน่วยงานต้นสังกัดของผู้ขออนุญาต เพื่อขออนุมัติจากผู้จัดการของหน่วยงานนั้น (ส่วนที่ 4)');
       if (!f.purpose.trim()) return setError('กรุณาระบุวัตถุประสงค์ (ส่วนที่ 4)');
       if (areaOtherOn && !f.areaOther.trim()) return setError('กรุณาระบุพื้นที่อื่นๆ ที่ต้องการเข้า (ส่วนที่ 4)');
       if (!areaIds.length && !areaOtherOn) return setError('กรุณาเลือกพื้นที่ที่จะเข้าอย่างน้อย 1 พื้นที่ (ส่วนที่ 4)');
@@ -685,9 +685,9 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
       </Section>
 
       <Section id="part-purpose" no={4} title="วัตถุประสงค์และพื้นที่" icon={<ClipboardList className="h-4 w-4 text-brand-600" />} state={state.purpose}
-        hint="หน่วยงานที่ไปทำงาน (ผู้อนุมัติขั้นแรก) งานที่มาทำ พื้นที่ และการถ่ายภาพ">
+        hint="หน่วยงานต้นสังกัด (ผู้อนุมัติขั้นแรก) งานที่มาทำ พื้นที่ และการถ่ายภาพ">
         <div className="rounded-xl border border-brand-100 bg-brand-50 p-4">
-          <Field label="ฝ่าย / ส่วนที่บุคคลภายนอกจะไปทำงาน (ขออนุมัติจากผู้จัดการของหน่วยงานนี้)" required>
+          <Field label="หน่วยงานต้นสังกัดของผู้ขออนุญาต (ขออนุมัติจากผู้จัดการของหน่วยงานนี้)" required>
             <select className="input bg-white" value={f.approvalDepartmentId || ''} onChange={(e) => set('approvalDepartmentId', Number(e.target.value))}>
               <option value="">— เลือกหน่วยงาน เช่น ส่วนวิศวกรรม —</option>
               {divisions.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -695,7 +695,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
           </Field>
           {(() => {
             const d = divisions.data?.find((x) => x.id === f.approvalDepartmentId);
-            if (!d) return <p className="mt-2 text-xs text-slate-600">คำขอจะส่งให้ผู้จัดการของหน่วยงานที่เลือกนี้อนุมัติเป็นขั้นแรก (ไม่จำเป็นต้องเป็นหน่วยงานของคุณ)</p>;
+            if (!d) return <p className="mt-2 text-xs text-slate-600">คำขอจะส่งให้ผู้จัดการของหน่วยงานที่เลือกนี้อนุมัติเป็นขั้นแรก</p>;
             return d.approvers.length
               ? <p className="mt-2 text-sm text-slate-700">ผู้อนุมัติ: {d.approvers.map((a, i) => <span key={a.id}>{i > 0 && ' หรือ '}<b>{a.fullName}</b>{a.position && <span className="text-slate-500"> ({a.position})</span>}</span>)}{d.approvers.length > 1 && ' (คนใดคนหนึ่งอนุมัติได้)'}</p>
               : <p className="mt-2 text-sm text-amber-700">หน่วยงานนี้ยังไม่ได้กำหนดผู้อนุมัติในระบบ — ผู้มีสิทธิ์ผู้จัดการฝ่ายทุกคนจะเห็นคำขอนี้ (แจ้งผู้ดูแลระบบให้ตั้งผู้อนุมัติ)</p>;

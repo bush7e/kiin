@@ -79,7 +79,7 @@ export class RequestDto {
 
   @IsInt() visitorTypeId: number;
 
-  /** ฝ่ายที่บุคคลภายนอกจะไปทำงาน — ผู้จัดการฝ่ายนี้เป็นผู้อนุมัติขั้นสุดท้าย */
+  /** หน่วยงานต้นสังกัดของผู้ขออนุญาต — ผู้จัดการฝ่ายนี้เป็นผู้อนุมัติขั้นสุดท้าย */
   @IsOptional() @IsInt() approvalDepartmentId?: number;
   @IsOptional() @IsString() @MaxLength(200) visitorTypeOther?: string;
 
@@ -158,6 +158,8 @@ export class ListQuery {
   @IsOptional() @IsString() status?: string;
   /** "me": only requests assigned to the current approver (or not yet assigned). */
   @IsOptional() @IsIn(['me']) approver?: 'me';
+  /** จป.'s queue: "wait" = QR is out, ป้อม 2 still shut until จป. decides; "done" = จป. has given a result. */
+  @IsOptional() @IsIn(['wait', 'done']) safety?: 'wait' | 'done';
   @IsOptional() @IsString() q?: string;
   @IsOptional() @Matches(DATE) from?: string;
   @IsOptional() @Matches(DATE) to?: string;

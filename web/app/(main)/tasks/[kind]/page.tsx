@@ -10,13 +10,13 @@ import type { Paged, RequestSummary } from '@/lib/types';
 const KINDS = {
   assess: {
     title: 'ประเมินความเสี่ยง',
-    subtitle: 'คำขอที่ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่และผู้จัดการฝ่าย HR อนุมัติแล้ว รอ จป. ประเมินความเสี่ยง (ขั้นสุดท้าย) — อนุญาตแล้วระบบจะออก QR บัตรผ่าน',
-    query: 'status=PENDING_SAFETY',
-    done: 'status=APPROVED,IN_PROGRESS,COMPLETED,REJECTED,EXPIRED',
+    subtitle: 'คำขอที่มีคนเข้าโซนโรงงาน — HR อนุมัติและออก QR แล้ว (เข้าป้อม 1 ได้) จป. อนุญาตและคนนั้นอบรมผ่านแล้วจึงเข้าป้อม 2 ได้',
+    query: 'safety=wait',
+    done: 'safety=done',
   },
   hr: {
     title: 'อนุมัติ (ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล)',
-    subtitle: 'คำขอที่ผู้จัดการฝ่ายอนุมัติแล้ว รอผู้จัดการฝ่าย HR ตรวจสอบ อนุมัติ / ไม่อนุมัติ',
+    subtitle: 'คำขอที่ผู้จัดการฝ่ายอนุมัติแล้ว รอผู้จัดการฝ่าย HR ตรวจสอบ อนุมัติ / ไม่อนุมัติ — อนุมัติแล้วระบบออก QR ให้ทันที',
     query: 'status=PENDING_HR',
     done: 'status=PENDING_SAFETY,APPROVED,IN_PROGRESS,COMPLETED,REJECTED,EXPIRED',
   },

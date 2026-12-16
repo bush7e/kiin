@@ -2,16 +2,18 @@ import { GraduationCap, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { fmtVisitDate } from '@/lib/format';
 import type { RequestSummary } from '@/lib/types';
+import { SafetyChip } from './safety-state';
 import { Empty, StatusBadge, Table } from './ui';
 
-export function RequestTable({ items, offset = 0, empty = 'ยังไม่มีคำขอ', action, onDelete, showTraining }: {
+export function RequestTable({ items, offset = 0, empty = 'ยังไม่มีคำขอ', action, onDelete, canDelete, showTraining }: {
   items: RequestSummary[];
   offset?: number;
   empty?: string;
   /** Override the row button, e.g. to open the assessment page from the จป. queue. */
   action?: { label: string; href: (r: RequestSummary) => string };
-  /** ADMIN only: shows a red delete button on each row. */
+  /** Shows a red delete button on the rows `canDelete` allows (ADMIN: all; others: their own). */
   onDelete?: (r: RequestSummary) => void;
+  canDelete?: (r: RequestSummary) => boolean;
   /** show the safety test set and how many passed (จป. queue) */
   showTraining?: boolean;
 }) {
@@ -25,7 +27,7 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
             <Link href={href(r)} className="block rounded-xl border border-slate-200 p-3.5 active:bg-slate-50">
               <div className="flex items-start justify-between gap-2">
                 <span className="font-semibold text-brand-700">{r.requestNo}</span>
-                <StatusBadge status={r.status} />
+                <span className="flex flex-col items-end gap-1"><StatusBadge status={r.status} /><SafetyChip r={r} /></span>
               </div>
               <div className="mt-1.5 text-sm text-slate-800">{r.applicantOrg}</div>
               {showTraining && <div className="mt-1.5"><TrainingCell t={r.training} /></div>}
@@ -36,7 +38,7 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
               </div>
               {action && <div className="mt-2 text-right text-xs font-medium text-brand-700">{action.label} →</div>}
             </Link>
-            {onDelete && (
+            {onDelete && (canDelete?.(r) ?? true) && (
               <button type="button" onClick={() => onDelete(r)} className="mt-1.5 inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50">
                 <Trash2 className="h-3.5 w-3.5" /> ลบคำขอ
               </button>
@@ -61,7 +63,7 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
             </td>
           )}
           <td className="px-3 py-2.5">
-            <StatusBadge status={r.status} />
+            <span className="flex flex-col items-start gap-1"><StatusBadge status={r.status} /><SafetyChip r={r} /></span>
           </td>
           <td className="whitespace-nowrap px-3 py-2.5 text-right">
             <Link
@@ -70,8 +72,8 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
             >
               {action?.label ?? 'ดูรายละเอียด'}
             </Link>
-            {onDelete && (
-              <button type="button" onClick={() => onDelete(r)} title="ลบคำขอ (ผู้ดูแลระบบ)" aria-label={`ลบคำขอ ${r.requestNo}`}
+            {onDelete && (canDelete?.(r) ?? true) && (
+              <button type="button" onClick={() => onDelete(r)} title="ลบคำขอ" aria-label={`ลบคำขอ ${r.requestNo}`}
                 className="ml-1.5 inline-flex rounded-md border border-red-200 bg-red-50 p-1 align-middle text-red-600 hover:bg-red-100">
                 <Trash2 className="h-3.5 w-3.5" />
               </button>

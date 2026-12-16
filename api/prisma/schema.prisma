@@ -297,7 +297,10 @@ model Request {
   /// approverId คือคนที่กดอนุมัติจริง
   approverIds  Int[]         @default([])
   submittedAt  DateTime?
+  /// HR อนุมัติ = ออก QR เข้าป้อม 1 ได้เลย (16 ธ.ค. 2569)
   approvedAt   DateTime?
+  /// จป. สำหรับโซนโรงงาน (ป้อม 2) หลังออก QR แล้ว: WAIT รอประเมิน, PASS อนุญาต, REJECT ไม่อนุญาต; null = ไม่ต้องผ่าน จป. (โซนออฟฟิศล้วน / ข้ามขั้นตอน จป. / ยังไม่อนุมัติ)
+  safetyState  SafetyState?
   cancelReason String?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
@@ -434,6 +437,12 @@ model RequestNoSequence {
 }
 
 // ---------- Workflow ----------
+
+enum SafetyState {
+  WAIT
+  PASS
+  REJECT
+}
 
 model RiskAssessment {
   id         Int                     @id @default(autoincrement())

@@ -14,7 +14,7 @@ import { api, useApi } from '@/lib/api';
 
 /**
  * "เพิ่มผู้เข้าพื้นที่ (มาเพิ่มหน้างาน)": more people came than the approved list. No new approval — HR is told,
- * and the person must pass the quiz of their own visitor type (or already hold a valid pass) before ป้อม 1 lets them in.
+ * and the person must pass the quiz of their own visitor type (or already hold a valid pass) before ป้อม 2 lets them in.
  */
 export function AddVisitorButton({ requestId, head, vehicles = [], onAdded }: { requestId: number; /** person 1: the new person starts with the same type */ head?: RequestDetail['visitors'][number]; vehicles?: RequestVehicle[]; onAdded: () => void }) {
   const [open, setOpen] = useState(false);
@@ -84,7 +84,7 @@ function AddVisitorDialog({ requestId, head, vehicles, onClose, onAdded }: { req
             </div>
           )}
           <Alert kind="warning">
-            <b>ต้องทำแบบทดสอบให้ผ่านก่อน</b> รปภ. จึงบันทึกเข้าป้อม 1 ได้ — ส่งลิงก์อบรม (การ์ด &quot;อบรมความปลอดภัย&quot; ในหน้านี้) พร้อมรหัสด้านบนให้เขาทำบนมือถือ
+            เข้าป้อม 1 ได้เลย · ถ้าเข้าโซนโรงงาน <b>ต้องทำแบบทดสอบให้ผ่านก่อนเข้าป้อม 2</b> — ส่งลิงก์อบรม (การ์ด &quot;อบรมความปลอดภัย&quot; ในหน้านี้) พร้อมรหัสด้านบนให้เขาทำบนมือถือ
             · ถ้าเคยผ่านชุดนี้มาแล้วและยังไม่หมดอายุ ระบบนับว่าผ่านให้เอง
           </Alert>
           <div className="flex justify-end"><Button onClick={onClose}>ปิด</Button></div>
@@ -93,7 +93,7 @@ function AddVisitorDialog({ requestId, head, vehicles, onClose, onAdded }: { req
         <form onSubmit={save} className="space-y-4">
           <p className="text-sm text-slate-600">
             สำหรับคนที่มากับคณะแต่ไม่อยู่ในรายชื่อที่อนุมัติไว้ — ไม่ต้องขออนุมัติใหม่ ระบบแจ้ง HR ให้ทราบ และ
-            <b> คนนี้ต้องผ่านแบบทดสอบความปลอดภัยก่อน รปภ. จะบันทึกเข้าได้</b>
+            <b> ถ้าเข้าโซนโรงงาน คนนี้ต้องผ่านแบบทดสอบความปลอดภัยก่อนเข้าป้อม 2</b>
           </p>
           <Field label="ชื่อ - สกุล" required>
             <div className="flex gap-2">

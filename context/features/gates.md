@@ -6,6 +6,7 @@ Two gates: `GateKind.ENTRANCE` = ป้อม 1 (โซนออฟฟิศ, ev
 Admin may give a guard a home gate (`User.gate`, optional, shown in the user edit dialog when SECURITY is ticked); a guard without one picks it on the gate page.
 It only matters while the geofence is OFF — once ON the gate comes from the phone's position, so no per-guard gate is needed (user, 14 ธ.ค. 2569;
 the "ต้องตั้งค่าเพิ่ม" filter no longer flags guards without a gate).
+ป้อม 2 also needs จป.'s approval and the person's training (user, 16 ธ.ค. 2569 — see [workflow.md](../workflow.md)).
 Rules (`GateService.checkIn/checkOut`): ป้อม 2 entry needs the visitor already INSIDE via ป้อม 1 (`RequestVisitor.inFactory` marks "in the factory zone");
 ป้อม 2 exit only clears `inFactory`; the final exit is at ป้อม 1 (allowed even if the ป้อม 2 exit was forgotten, noted in the log).
 

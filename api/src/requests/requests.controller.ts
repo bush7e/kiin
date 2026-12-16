@@ -83,8 +83,8 @@ export class RequestsController {
     return this.requests.update(user, id, dto);
   }
 
+  /** ADMIN: any request. Others: their own, checked in the service. */
   @Delete(':id')
-  @Roles('ADMIN')
   @HttpCode(204)
   remove(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number) {
     return this.requests.remove(user, id);

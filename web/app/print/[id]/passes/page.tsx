@@ -170,6 +170,12 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
           </div>
         </section>
 
+        {passes.some((p) => p.zone) && (
+          <section className="flex gap-3 rounded-2xl border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-900">
+            <Info className="mt-0.5 h-5 w-5 shrink-0 text-yellow-600" />
+            <p><b>บัตรเหลืองเข้าป้อม 1 ได้ทันที</b> แต่จะผ่านป้อม 2 ได้ต่อเมื่อคนนั้นอบรมผ่าน{r.safetyState ? 'และ จป. อนุญาตแล้ว' : 'แล้ว'} (ใช้ QR ใบเดิม ไม่ต้องออกใหม่)</p>
+          </section>
+        )}
         <section className="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
           <p>ผู้เข้าพื้นที่ต้องมาตามวันและเวลาที่อนุญาต รปภ. จะตรวจรายชื่อ ทะเบียนรถ และพื้นที่ให้ตรงกับที่ขออนุญาต หากไม่ตรงอาจไม่อนุญาตให้เข้า</p>
@@ -208,7 +214,7 @@ function PassCard({ cardId, r, token, zone, plate, visitors, note }: { cardId: s
             </div>
             <div className="flex flex-col items-end gap-1.5">
               <span className={cx('rounded-full px-3 py-1 text-sm font-extrabold backdrop-blur-sm', card.pill)}>{card.zone}</span>
-              <span className={cx('text-[11px] font-semibold', card.solidSub)}>{zone ? 'ป้อม 1 + ป้อม 2' : 'ป้อม 1 เท่านั้น'}</span>
+              <span className={cx('text-[11px] font-semibold', card.solidSub)}>{zone ? 'ป้อม 1 · ป้อม 2 เมื่ออบรมผ่าน + จป. อนุญาต' : 'ป้อม 1 เท่านั้น'}</span>
             </div>
           </div>
         )}

@@ -14,12 +14,17 @@ import {
   Hand,
   Link2,
   Loader2,
+  Maximize,
+  Pause,
+  Play,
   PlayCircle,
   RotateCcw,
   Share2,
   ShieldCheck,
   Trophy,
   UserRound,
+  Volume2,
+  VolumeX,
   X,
   XCircle,
 } from 'lucide-react';
@@ -117,10 +122,18 @@ export function youtubeId(url: string) {
 
 interface YTPlayer {
   destroy(): void;
+  getCurrentTime(): number;
+  getDuration(): number;
+  playVideo(): void;
+  pauseVideo(): void;
+  seekTo(sec: number, allowSeekAhead: boolean): void;
+  setPlaybackRate(rate: number): void;
+  mute(): void;
+  unMute(): void;
 }
 interface YTNamespace {
   Player: new (el: HTMLElement, opts: Record<string, unknown>) => YTPlayer;
-  PlayerState: { ENDED: number };
+  PlayerState: { ENDED: number; PLAYING: number; PAUSED: number };
 }
 type YTWindow = Window & { YT?: YTNamespace; onYouTubeIframeAPIReady?: () => void };
 
@@ -147,17 +160,115 @@ function loadYouTube(): Promise<YTNamespace> {
   return ytLoading;
 }
 
-/** Plays the clip and calls onEnded when it has played to the end (YouTube or a plain video file). */
-export function TrainingVideo({ url, onEnded }: { url: string; onEnded: () => void }) {
+/** What the guard needs from a player — the same for YouTube and a plain video file. */
+interface ClipEngine {
+  time(): number;
+  duration(): number;
+  play(): void;
+  pause(): void;
+  seek(sec: number): void;
+  mute(on: boolean): void;
+}
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+/** Seconds the position may run ahead of the clock before it counts as a skip. */
+const SKIP_SLACK = 2;
+
+/**
+ * Plays the clip and calls onEnded once it has really been watched to the end (YouTube or a plain video file).
+ * No skipping ahead and normal speed only (user, 16 ธ.ค. 2569): the player's own controls are off, ours only go back,
+ * and any jump past the watched part returns to it. `free` = จป.'s preview, with the normal controls.
+ */
+export function TrainingVideo({ url, onEnded, free = false }: { url: string; onEnded: () => void; free?: boolean }) {
+  const wrap = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
+  const file = useRef<HTMLVideoElement>(null);
+  const engine = useRef<ClipEngine | null>(null);
   const ended = useRef(onEnded);
   ended.current = onEnded;
+  /** furthest second watched, when it was last checked, and whether the clip was playing then */
+  const guard = useRef({ max: 0, at: 0, playing: false });
   const yt = youtubeId(url);
   const [failed, setFailed] = useState(false);
+  const [started, setStarted] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [finished, setFinished] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [pos, setPos] = useState({ now: 0, max: 0, total: 0 });
+
+  /** Moves the watched mark along with the clock; a jump past it goes back. Returns false when it was a jump. */
+  const check = useCallback(() => {
+    const e = engine.current;
+    if (!e) return true;
+    const g = guard.current;
+    const at = performance.now();
+    const passed = g.playing ? (at - g.at) / 1000 : 0;
+    g.at = at;
+    const now = e.time() || 0;
+    const ok = now <= g.max + passed + SKIP_SLACK;
+    if (ok) g.max = Math.max(g.max, now);
+    else e.seek(g.max);
+    setPos({ now: ok ? now : g.max, max: g.max, total: e.duration() || 0 });
+    return ok;
+  }, []);
+
+  const onState = useCallback(
+    (state: 'playing' | 'paused' | 'ended') => {
+      if (free) {
+        if (state === 'ended') ended.current();
+        return;
+      }
+      const ok = check();
+      guard.current.playing = state === 'playing';
+      setPlaying(state === 'playing');
+      if (state === 'playing') {
+        setStarted(true);
+        setFinished(false);
+      }
+      if (state !== 'ended') return;
+      const total = engine.current?.duration() ?? 0;
+      if (ok && total > 0 && guard.current.max >= total - SKIP_SLACK) {
+        setFinished(true);
+        ended.current();
+      }
+      // Skipped to the end: check() has already gone back to the watched part, which also starts it playing again.
+      else if (ok) engine.current?.seek(guard.current.max);
+    },
+    [check, free],
+  );
 
   useEffect(() => {
+    if (free) return;
+    const id = setInterval(check, 250);
+    return () => clearInterval(id);
+  }, [check, free]);
+
+  useEffect(() => {
+    guard.current = { max: 0, at: performance.now(), playing: false };
+    setStarted(false);
+    setPlaying(false);
+    setFinished(false);
+    setMuted(false);
+    setFailed(false);
+    setPos({ now: 0, max: 0, total: 0 });
     const box = host.current;
-    if (!yt || !box) return;
+    if (!yt) {
+      const v = file.current;
+      if (v) {
+        engine.current = {
+          time: () => v.currentTime,
+          duration: () => (Number.isFinite(v.duration) ? v.duration : 0),
+          play: () => void v.play().catch(() => undefined),
+          pause: () => v.pause(),
+          seek: (s) => void (v.currentTime = s),
+          mute: (on) => void (v.muted = on),
+        };
+      }
+      return () => {
+        engine.current = null;
+      };
+    }
+    if (!box) return;
     let player: YTPlayer | null = null;
     let cancelled = false;
     const el = document.createElement('div');
@@ -165,26 +276,45 @@ export function TrainingVideo({ url, onEnded }: { url: string; onEnded: () => vo
     loadYouTube()
       .then((YT) => {
         if (cancelled) return;
-        player = new YT.Player(el, {
+        const p = new YT.Player(el, {
           videoId: yt,
           width: '100%',
           height: '100%',
-          playerVars: { rel: 0, playsinline: 1, modestbranding: 1 },
+          playerVars: { rel: 0, playsinline: 1, modestbranding: 1, ...(!free && { controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3 }) },
           events: {
-            onStateChange: (e: { data: number }) => e.data === YT.PlayerState.ENDED && ended.current(),
+            onReady: () => {
+              if (cancelled) return;
+              engine.current = {
+                time: () => p.getCurrentTime(),
+                duration: () => p.getDuration(),
+                play: () => p.playVideo(),
+                pause: () => p.pauseVideo(),
+                seek: (s) => p.seekTo(s, true),
+                mute: (on) => (on ? p.mute() : p.unMute()),
+              };
+            },
+            onStateChange: (e: { data: number }) => {
+              if (cancelled) return;
+              if (e.data === YT.PlayerState.ENDED) onState('ended');
+              else if (e.data === YT.PlayerState.PLAYING) onState('playing');
+              else if (e.data === YT.PlayerState.PAUSED) onState('paused');
+            },
+            onPlaybackRateChange: (e: { data: number }) => !free && e.data !== 1 && p.setPlaybackRate(1),
             onError: () => setFailed(true),
           },
         });
+        player = p;
       })
       .catch(() => setFailed(true));
     return () => {
       cancelled = true;
+      engine.current = null;
       try {
         player?.destroy();
       } catch {}
       box.innerHTML = '';
     };
-  }, [yt]);
+  }, [yt, url, free, onState]);
 
   if (failed) {
     return (
@@ -195,8 +325,87 @@ export function TrainingVideo({ url, onEnded }: { url: string; onEnded: () => vo
       </div>
     );
   }
-  if (!yt) return <video src={url} controls playsInline className="h-full w-full bg-black" onEnded={() => ended.current()} />;
-  return <div ref={host} className="h-full w-full [&>div]:h-full [&_iframe]:h-full [&_iframe]:w-full" />;
+
+  const toggle = () => (playing ? engine.current?.pause() : engine.current?.play());
+  const goTo = (s: number) => {
+    const to = Math.max(0, Math.min(s, guard.current.max));
+    engine.current?.seek(to);
+    setPos((p) => ({ ...p, now: to }));
+  };
+  const fullScreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void wrap.current?.requestFullscreen?.().catch(() => undefined);
+  };
+  const pct = (s: number) => `${pos.total ? Math.min(100, (s / pos.total) * 100) : 0}%`;
+  const ctl = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white hover:bg-white/20';
+
+  return (
+    <div ref={wrap} className="relative h-full w-full bg-black">
+      {yt ? (
+        <div ref={host} className="h-full w-full [&>div]:h-full [&_iframe]:h-full [&_iframe]:w-full" />
+      ) : (
+        <video
+          ref={file}
+          src={url}
+          controls={free}
+          playsInline
+          disablePictureInPicture={!free}
+          className="h-full w-full bg-black"
+          onPlay={() => onState('playing')}
+          onPause={(e) => !e.currentTarget.ended && onState('paused')}
+          onEnded={() => onState('ended')}
+          onRateChange={(e) => {
+            if (!free && e.currentTarget.playbackRate !== 1) e.currentTarget.playbackRate = 1;
+          }}
+          onError={() => setFailed(true)}
+        />
+      )}
+      {/* YouTube's first tap must land on the player itself (iPhones refuse to start it from outside); after that this layer takes every tap. */}
+      {!free && (started || !yt) && (
+        <>
+          <button type="button" onClick={toggle} aria-label={playing ? 'หยุดชั่วคราว' : 'เล่นคลิป'} className={cx('absolute inset-0 flex items-center justify-center transition', finished ? 'bg-slate-900/90' : playing ? 'bg-transparent' : 'bg-black/40')}>
+            {finished ? (
+              <span className="flex flex-col items-center gap-2 text-sm font-semibold text-white"><CheckCircle2 className="h-12 w-12 text-green-400" /> ดูคลิปจบแล้ว</span>
+            ) : (
+              !playing && <PlayCircle className="h-16 w-16 text-white drop-shadow-lg" />
+            )}
+          </button>
+          <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/85 to-transparent px-2 pb-1 pt-6 text-xs text-white sm:gap-2 sm:px-3">
+            <button type="button" className={ctl} onClick={toggle} aria-label={playing ? 'หยุด' : 'เล่น'}>{playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}</button>
+            <button type="button" className={ctl} onClick={() => goTo(pos.now - 10)} aria-label="ย้อนกลับ 10 วินาที" title="ย้อนกลับ 10 วินาที"><RotateCcw className="h-4 w-4" /></button>
+            <div
+              className="relative h-9 min-w-0 flex-1 cursor-pointer"
+              title="ย้อนดูได้ แต่เลื่อนข้ามส่วนที่ยังไม่ได้ดูไม่ได้"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                goTo(((e.clientX - r.left) / r.width) * pos.total);
+              }}
+            >
+              <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-white/25">
+                <div className="absolute inset-y-0 left-0 bg-white/40" style={{ width: pct(pos.max) }} />
+                <div className="absolute inset-y-0 left-0 bg-brand-500" style={{ width: pct(pos.now) }} />
+              </div>
+            </div>
+            <span className="shrink-0 tabular-nums">{clock(pos.now)} / {clock(pos.total)}</span>
+            <button
+              type="button"
+              className={ctl}
+              onClick={() => {
+                engine.current?.mute(!muted);
+                setMuted(!muted);
+              }}
+              aria-label={muted ? 'เปิดเสียง' : 'ปิดเสียง'}
+            >
+              {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+            </button>
+            {typeof document !== 'undefined' && document.fullscreenEnabled && (
+              <button type="button" className={ctl} onClick={fullScreen} aria-label="เต็มจอ"><Maximize className="h-4 w-4" /></button>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
 }
 
 // ---------- status chip ----------
@@ -371,7 +580,7 @@ export function TrainingFormSection({ set, people, requestId, autoLink, onAllPas
           <p><b className="text-slate-600">ทำบนเครื่องนี้</b> (มีผู้เข้าพื้นที่อยู่ด้วย): อ่านกฎ → ดูคลิปพร้อมกันครั้งเดียว → แต่ละคนแตะชื่อตัวเองทำแบบทดสอบ</p>
           {onPrepareLink && <p><b className="text-slate-600">หรือส่งลิงก์</b> ให้ผู้เข้าพื้นที่ทำเองบนมือถือ — แต่ละคนกรอกรหัส 6 หลักของตัวเอง ผลจะขึ้นในรายชื่อด้านบนเอง</p>}
           <p>คนที่เคยผ่านชุดนี้และยังไม่หมดอายุไม่ต้องทำซ้ำ</p>
-          <p className="font-medium text-brand-700">ส่งคำขอได้เลยแม้ยังอบรมไม่ครบ — ผู้เข้าพื้นที่ทำต่อผ่านลิงก์ได้จนถึงวันเข้าพื้นที่ และ จป. จะตรวจว่าทุกคนผ่านก่อนอนุมัติ</p>
+          <p className="font-medium text-brand-700">ส่งคำขอได้เลยแม้ยังอบรมไม่ครบ — ผู้เข้าพื้นที่ทำต่อผ่านลิงก์ได้จนถึงวันเข้าพื้นที่ คนที่เข้าโซนโรงงานต้องผ่านก่อนจึงเข้าป้อม 2 ได้</p>
         </div>
       )}
 
@@ -846,7 +1055,7 @@ export function TrainingRunner({ setId, people, requestId, onClose }: { setId: n
               </div>
               <div className={cx('flex items-center gap-3 rounded-2xl px-4 py-3 text-sm', view?.videoEndedAt ? 'bg-green-50 text-green-800 ring-1 ring-green-200' : 'bg-white text-slate-600 ring-1 ring-slate-200')}>
                 {view?.videoEndedAt ? <CheckCircle2 className="h-5 w-5 shrink-0" /> : <PlayCircle className="h-5 w-5 shrink-0 text-brand-600" />}
-                {view?.videoEndedAt ? `ดูคลิปจบแล้ว (${fmtDateTime(view.videoEndedAt)}) — ไปทำแบบทดสอบได้` : 'ดูคลิปพร้อมกันทั้งคณะให้จบ ปุ่ม “ถัดไป” จะเปิดเมื่อคลิปเล่นจบ'}
+                {view?.videoEndedAt ? `ดูคลิปจบแล้ว (${fmtDateTime(view.videoEndedAt)}) — ไปทำแบบทดสอบได้` : 'ดูคลิปพร้อมกันทั้งคณะให้จบ (เลื่อนข้ามไม่ได้ ย้อนดูได้) ปุ่ม “ถัดไป” จะเปิดเมื่อคลิปเล่นจบ'}
               </div>
             </div>
           ) : step === 'people' ? (
@@ -1124,7 +1333,7 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
           );
         })}
       </ul>
-      {variant === 'assess' && <p className="mt-3 text-xs text-slate-500">ข้อมูลประกอบการประเมิน — จป. ยังเลือกผลประเมินเองเหมือนเดิม</p>}
+      {variant === 'assess' && <p className="mt-3 text-xs text-slate-500">คนที่ยังไม่ผ่านจะเข้าป้อม 2 ไม่ได้ แม้ จป. อนุญาตคำขอแล้ว</p>}
       {linkOpen && (
         <TrainingLinkDialog requestId={requestId} onClose={() => { setLinkOpen(false); void reload(); }} />
       )}
@@ -1143,7 +1352,7 @@ export function TrainingGateInfo({ requestId, visitorId }: { requestId: number; 
     <div className={cx('mt-3 flex items-start gap-3 rounded-2xl px-4 py-3 text-sm ring-1', ok ? 'bg-green-50 text-green-900 ring-green-200' : 'bg-amber-50 text-amber-900 ring-amber-200')}>
       {ok ? <GraduationCap className="mt-0.5 h-5 w-5 shrink-0 text-green-700" /> : <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />}
       <div className="min-w-0">
-        <b>{ok ? 'อบรมความปลอดภัยแล้ว' : 'อบรมความปลอดภัยยังไม่ครบ'}</b> · {[...new Set(rows.map((v) => v.set!.name))].join(' + ')}
+        <b>{ok ? 'อบรมความปลอดภัยแล้ว' : 'อบรมความปลอดภัยยังไม่ครบ (ต้องผ่านก่อนเข้าป้อม 2)'}</b> · {[...new Set(rows.map((v) => v.set!.name))].join(' + ')}
         {rows.length === 1 ? (
           rows[0].pass?.expiresAt && <div className="text-xs">ใช้ได้ถึง {fmtDate(rows[0].pass.expiresAt, 'long')}</div>
         ) : (

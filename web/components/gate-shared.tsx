@@ -43,6 +43,8 @@ export interface GateRequest {
   approvalDepartment: string | null;
   factoryAccess: boolean;
   factoryDenyReason: string | null;
+  /** ป้อม 2 shut for the whole request: จป. has not allowed it (yet) */
+  safetyBlock?: string | null;
   approval: { by: string; position: string | null; at: string | null } | null;
   assessment: { result: keyof typeof RESULT_LABEL; by: string; at: string } | null;
   timeWarning: string | null;
@@ -115,7 +117,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
   const allowed = !r.denyReason;
   // zone per person (by the car they ride in) since 14 ธ.ค. 2569
   const zoneOf = (v: Visitor) => v.factoryAccess ?? r.factoryAccess;
-  const canIn = (v: Visitor) => (gate === 'FACTORY' ? v.gateStatus === 'INSIDE' && !v.inFactory && zoneOf(v) : v.gateStatus !== 'INSIDE');
+  const canIn = (v: Visitor) => (gate === 'FACTORY' ? v.gateStatus === 'INSIDE' && !v.inFactory && zoneOf(v) && !v.factoryBlock : v.gateStatus !== 'INSIDE');
   const car = vehicleId ? r.vehicles?.find((c) => c.id === vehicleId) ?? null : null;
   const canOut = (v: Visitor) => (gate === 'FACTORY' ? !!v.inFactory : v.gateStatus === 'INSIDE');
   const [sel, setSel] = useState<number[]>(() => r.visitors.filter((v) => (!vehicleId || v.vehicleId === vehicleId) && (gate === 'FACTORY' ? v.gateStatus === 'INSIDE' && !v.inFactory : v.gateStatus !== 'INSIDE')).map((v) => v.id));
@@ -147,7 +149,10 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
 
   const one = highlight ? r.visitors.find((v) => v.id === highlight) : undefined;
   const scopeZone = car ? car.factoryAccess : one ? zoneOf(one) : r.factoryAccess;
-  const factoryBlocked = allowed && gate === 'FACTORY' && !scopeZone;
+  // ป้อม 2: also shut while จป. has not allowed it, or when nobody on this pass has passed the training (user, 16 ธ.ค. 2569)
+  const scope = (one ? [one] : car ? r.visitors.filter((v) => v.vehicleId === car.id) : r.visitors).filter((v) => zoneOf(v) && !v.inFactory);
+  const notReady = scopeZone && scope.length > 0 && scope.every((v) => v.factoryBlock) ? r.safetyBlock ?? (scope.length === 1 ? scope[0].factoryBlock! : 'ทุกคนในบัตรนี้ยังอบรมไม่ผ่าน') : null;
+  const factoryBlocked = allowed && gate === 'FACTORY' && (!scopeZone || !!notReady);
   const verdict = !allowed ? 'deny' : factoryBlocked ? 'deny' : r.timeWarning ? 'warn' : 'ok';
   const people = highlight ? [...r.visitors].sort((a, b) => Number(b.id === highlight) - Number(a.id === highlight)) : r.visitors;
   const statusOf = (v: Visitor) =>
@@ -179,7 +184,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
               </div>
               <div className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-black/15 px-3 py-1 text-sm font-semibold">
                 {verdict === 'deny' ? <XCircle className="h-4 w-4" /> : <Clock className="h-4 w-4" />}
-                {r.denyReason ?? (factoryBlocked ? r.factoryDenyReason : `${fmtVisitDate(r)} · ${r.timeFrom}–${r.timeTo} น.`)}
+                {r.denyReason ?? (factoryBlocked ? notReady ?? r.factoryDenyReason ?? 'บัตรนี้เข้าได้เฉพาะโซนออฟฟิศ' : `${fmtVisitDate(r)} · ${r.timeFrom}–${r.timeTo} น.`)}
               </div>
             </div>
           </div>
@@ -192,7 +197,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
               <div className="min-w-0">
                 <div className="text-[11px] font-semibold text-slate-500">ให้บัตร</div>
                 <div className="text-lg font-extrabold leading-tight">{zc.name} · {zc.zone}</div>
-                <div className="text-xs font-medium text-slate-600">{r.factoryAccess ? 'ป้อม 1 แล้วเข้าป้อม 2 ได้' : 'เฉพาะป้อม 1 — ห้ามเข้าโรงงาน'}</div>
+                <div className="text-xs font-medium text-slate-600">{scopeZone ? (notReady ? 'เข้าป้อม 1 ได้ — ป้อม 2 ยังเข้าไม่ได้' : 'ป้อม 1 แล้วเข้าป้อม 2 ได้') : 'เฉพาะป้อม 1 — ห้ามเข้าโรงงาน'}</div>
               </div>
             </div>
           )}
@@ -201,7 +206,10 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
       {allowed && r.timeWarning && (
         <div className="flex items-start gap-2 rounded-2xl bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 ring-1 ring-amber-300"><Clock className="mt-0.5 h-4 w-4 shrink-0" /> {r.timeWarning} — โปรดตรวจสอบกับผู้พาเข้าก่อนอนุญาต</div>
       )}
-      {allowed && <TrainingGateInfo requestId={r.id} visitorId={group ? null : highlight} />}
+      {allowed && gate !== 'FACTORY' && scopeZone && r.safetyBlock && (
+        <div className="flex items-start gap-2 rounded-2xl bg-yellow-50 px-4 py-2.5 text-sm font-semibold text-yellow-900 ring-1 ring-yellow-300"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> บัตรเหลือง: {r.safetyBlock}</div>
+      )}
+      {allowed && scopeZone && <TrainingGateInfo requestId={r.id} visitorId={group ? null : highlight} />}
 
       {/* 2. three facts the guard checks at the barrier, in one card */}
       <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
@@ -292,7 +300,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
                   <div className="min-w-[9rem] flex-1">
                     {mine && <div className="text-[11px] font-bold text-brand-700">▶ ผู้ถือบัตรที่สแกน — ดูให้ตรงตัว</div>}
                     <div className="text-[1.05rem] font-bold leading-tight text-navy-800">{v.fullName}{nameKey(v.fullName) === nameKey(r.applicantName) && <span className="ml-2 whitespace-nowrap rounded-full bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-700 ring-1 ring-inset ring-violet-200">หัวหน้าคณะ</span>}<NewTag at={v.addedLateAt} /></div>
-                    {v.addedLateAt && <div className="text-xs font-semibold text-rose-600">พนักงานเพิ่มหน้างาน — ต้องผ่านแบบทดสอบก่อนบันทึกเข้าป้อม 1</div>}
+                    {v.addedLateAt && <div className="text-xs font-semibold text-rose-600">พนักงานเพิ่มหน้างาน{zoneOf(v) && ' — ต้องอบรมผ่านก่อนเข้าป้อม 2'}</div>}
                     <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
                       {v.position && <span>{v.position}</span>}
                       {manyTypes && visitorTypeText(v) && <span className="rounded-full bg-violet-50 px-2 py-0.5 font-medium text-violet-700 ring-1 ring-violet-200">{visitorTypeText(v)}</span>}
@@ -316,7 +324,8 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
                     <div className="ml-auto flex shrink-0 justify-end">
                       {canRecord && gate === 'ENTRANCE' && allowed && v.gateStatus !== 'INSIDE' && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} onDone={onDone} />}
                       {canRecord && gate === 'ENTRANCE' && v.gateStatus === 'INSIDE' && <GateButton visitorId={v.id} direction="out" gate={gate} method={mine ? method : 'MANUAL'} who={v.fullName} plate={v.vehiclePlate} hold={v.hold} onDone={onDone} />}
-                      {canRecord && gate === 'FACTORY' && allowed && zoneOf(v) && v.gateStatus === 'INSIDE' && !v.inFactory && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} handbookAt={v.handbookAt ?? null} onDone={onDone} />}
+                      {canRecord && gate === 'FACTORY' && allowed && canIn(v) && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} handbookAt={v.handbookAt ?? null} onDone={onDone} />}
+                      {canRecord && gate === 'FACTORY' && allowed && v.factoryBlock && v.gateStatus === 'INSIDE' && !v.inFactory && <span className="text-sm font-bold text-red-700">{r.safetyBlock ? 'จป. ยังไม่อนุญาต' : 'ยังอบรมไม่ผ่าน'} — เข้าป้อม 2 ไม่ได้</span>}
                       {canRecord && gate === 'FACTORY' && v.inFactory && <GateButton visitorId={v.id} direction="out" gate={gate} method={mine ? method : 'MANUAL'} who={v.fullName} plate={v.vehiclePlate} hold={v.hold} onDone={onDone} />}
                       {canRecord && gate === 'FACTORY' && allowed && zoneOf(v) && v.gateStatus !== 'INSIDE' && <span className="text-xs font-medium text-amber-700">ต้องผ่านป้อม 1 ก่อน</span>}
                       {canRecord && !gate && <span className="text-xs font-medium text-amber-700">เลือกป้อมก่อน</span>}

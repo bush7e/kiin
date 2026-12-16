@@ -423,7 +423,7 @@ function PreviewDialog({ set, quiz, onClose }: { set: TSet; quiz: Quiz | null; o
         )}
         <section>
           <h4 className="mb-2 text-sm font-semibold text-navy-800">② คลิปอบรม</h4>
-          {set.videoUrl ? <div className="aspect-video overflow-hidden rounded-2xl bg-black"><TrainingVideo url={set.videoUrl} onEnded={() => undefined} /></div> : <Alert kind="warning">ยังไม่ได้ใส่ลิงก์คลิป</Alert>}
+          {set.videoUrl ? <div className="aspect-video overflow-hidden rounded-2xl bg-black"><TrainingVideo free url={set.videoUrl} onEnded={() => undefined} /></div> : <Alert kind="warning">ยังไม่ได้ใส่ลิงก์คลิป</Alert>}
         </section>
         <section>
           <h4 className="mb-2 text-sm font-semibold text-navy-800">③ แบบทดสอบ {quiz ? `${quiz.questions.length} ข้อ · ผ่าน ${quiz.passScore} ข้อ (สีเขียว = เฉลย)` : ''}</h4>

@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Send,
   ShieldCheck,
+  Trash2,
   XCircle,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -24,6 +25,8 @@ import { use, useState, type ReactNode } from 'react';
 import { Alert, Button, Card, cx, LinkButton, Modal, RiskBadge, Spinner, StatusBadge, Table } from '@/components/ui';
 import { TrainingPanel } from '@/components/training';
 import { AddVisitorButton, NewTag } from '@/components/add-visitor';
+import { canDeleteRequest, DeleteRequestModal } from '@/components/delete-request';
+import { isAssessable, SafetyChip } from '@/components/safety-state';
 import { ZoneCardChip, ZoneCardInfo } from '@/components/zone-card';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -35,7 +38,7 @@ import { IdCardCopyLink } from '@/components/idcard-copy';
 import { PhotoLink } from '@/components/photo-viewer';
 import { fmtOver } from '@/components/gate-shared';
 import { ShieldAlert as BehaviorIcon } from 'lucide-react';
-import { type AssessmentResult, type Master, type RequestDetail, type RequestStatus, visitorTypeText } from '@/lib/types';
+import { type AssessmentResult, type Master, type RequestDetail, type RequestStatus, type SafetyState, visitorTypeText } from '@/lib/types';
 import { withBase } from '@/lib/base-path';
 
 const RESULT_STYLE: Record<AssessmentResult, string> = {
@@ -55,6 +58,8 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
   const master = useApi<Master>('/master');
   const flow = useApi<{ safetyStep: boolean }>('/master/workflow');
   const [showCancel, setShowCancel] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
+  const router = useRouter();
 
   if (error) return <Alert>{error}</Alert>;
   if (!r) return <Spinner />;
@@ -73,6 +78,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
   const canAddLate = (isOwner || hasRole('HR')) && ['APPROVED', 'IN_PROGRESS'].includes(r.status) && today <= r.visitDateTo.slice(0, 10);
   const assessment = r.assessments[0];
+  const anyFactory = r.visitors.some((v) => v.factoryAccess ?? r.factoryAccess);
   const criteria = master.data?.riskCriteria;
   const after = () => {
     void reload();
@@ -102,6 +108,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
           {hasPasses && <LinkButton href={`/print/${r.id}/passes`} variant="success"><QrCode className="h-4 w-4" /> บัตรผ่าน QR</LinkButton>}
           <a href={withBase(`/api/requests/${r.id}/pdf`)} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 sm:py-2"><Printer className="h-4 w-4 shrink-0" /> พิมพ์<span className="max-sm:hidden">แบบ</span>ฟอร์ม (PDF)</a>
           {cancellable && <Button variant="ghost" className="bg-white text-red-600 hover:bg-red-50" onClick={() => setShowCancel(true)}><Ban className="h-4 w-4" /> ยกเลิกคำขอ</Button>}
+          {canDeleteRequest(user, r) && <Button variant="ghost" className="bg-white text-red-600 hover:bg-red-50" onClick={() => setShowDelete(true)}><Trash2 className="h-4 w-4" /> ลบคำขอ</Button>}
         </div>
       </div>
 
@@ -113,7 +120,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 text-lg font-bold text-green-800 sm:text-xl">
-              <CheckCircle2 className="h-6 w-6 shrink-0 text-leaf-600 sm:hidden" /> คำขอได้รับการอนุมัติแล้ว
+              <CheckCircle2 className="h-6 w-6 shrink-0 text-leaf-600 sm:hidden" /> คำขอได้รับการอนุมัติแล้ว <SafetyChip r={r} />
             </div>
             <p className="mt-0.5 text-sm text-slate-600">
               {r.approver && <>อนุมัติโดย <b className="text-slate-800">{r.approver.fullName}</b>{r.approver.position && ` (${r.approver.position})`}</>}
@@ -124,7 +131,12 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
               {r.status === 'IN_PROGRESS' && ' · ขณะนี้มีผู้อยู่ในพื้นที่'}
               {r.status === 'COMPLETED' && ' · เสร็จสิ้นแล้ว'}
             </p>
-            {r.status === 'APPROVED' && <p className="mt-1 text-sm font-medium text-green-700">ให้บุคคลภายนอกแสดงบัตรผ่าน QR ที่ป้อม รปภ. ตอนเข้าพื้นที่</p>}
+            {r.status === 'APPROVED' && <p className="mt-1 text-sm font-medium text-green-700">ส่งบัตรผ่าน QR ให้บุคคลภายนอก ใช้เข้าป้อม 1 ได้เลย</p>}
+            {r.status !== 'COMPLETED' && anyFactory && (
+              <p className={cx('mt-1 text-sm font-medium', r.safetyState === 'REJECT' ? 'text-red-700' : r.safetyState === 'WAIT' ? 'text-amber-800' : 'text-slate-600')}>
+                โซนโรงงาน (ป้อม 2): {r.safetyState === 'REJECT' ? 'จป. ไม่อนุญาต — เข้าได้เฉพาะป้อม 1' : r.safetyState === 'WAIT' ? 'ยังเข้าไม่ได้ — รอ จป. อนุญาต และทุกคนที่จะเข้าต้องอบรมผ่าน' : 'เข้าได้เฉพาะคนที่อบรมผ่านแล้ว'}
+              </p>
+            )}
           </div>
           {hasPasses && <LinkButton href={`/print/${r.id}/passes`} variant="success" className="w-full py-3 sm:w-auto sm:py-2"><QrCode className="h-4 w-4" /> เปิดบัตรผ่าน QR</LinkButton>}
         </div>
@@ -254,7 +266,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
               <Info label="การขออนุญาตถ่ายภาพ">
                 {r.photoRequested ? <span className="flex items-center gap-1 text-amber-700"><Camera className="h-4 w-4" /> ต้องการ — {r.photoReason}</span> : 'ไม่ต้องการ'}
               </Info>
-              <Info label="ฝ่ายที่ขออนุมัติ (ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่)" wide>{r.approvalDepartment?.name ?? '-'}{r.approver && ` — ผู้อนุมัติ ${r.approver.fullName}`}{!r.approver && r.pendingApprovers.length > 0 && ` — ผู้อนุมัติ ${r.pendingApprovers.map((p) => p.fullName).join(' หรือ ')}`}</Info>
+              <Info label="หน่วยงานต้นสังกัดของผู้ขออนุญาต" wide>{r.approvalDepartment?.name ?? '-'}{r.approver && ` — ผู้อนุมัติ ${r.approver.fullName}`}{!r.approver && r.pendingApprovers.length > 0 && ` — ผู้อนุมัติ ${r.pendingApprovers.map((p) => p.fullName).join(' หรือ ')}`}</Info>
               <Info label="ประเภทบุคคลภายนอก">{[...new Set(r.visitors.map(visitorTypeText).filter(Boolean))].join(' · ') || r.visitorTypeOther || r.visitorType.name}</Info>
             </dl>
           </Card>
@@ -302,18 +314,16 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
         </div>
 
         <div className="space-y-5">
-          {r.status === 'PENDING_SAFETY' && hasRole('SAFETY') && (
+          {isAssessable(r) && hasRole('SAFETY') && (
             <Card title="ประเมินความเสี่ยง" icon={<ShieldCheck className="h-5 w-5 text-cyan-600" />} className="ring-2 ring-cyan-200">
-              <p className="mb-3 text-sm text-slate-600">ขั้นสุดท้าย — ประเมินความเสี่ยงรายหัวข้อ กำหนดมาตรการ เมื่ออนุญาต ระบบจะออก QR Code บัตรผ่านให้ผู้เข้าพื้นที่ทุกคน</p>
-              <LinkButton href={`/requests/${r.id}/assess`} className="w-full"><ShieldCheck className="h-4 w-4" /> เริ่มประเมินความเสี่ยง</LinkButton>
+              <p className="mb-3 text-sm text-slate-600">{r.safetyState === 'REJECT' ? 'จป. ไม่อนุญาตไว้ — ถ้าแก้ไขเรียบร้อยแล้ว ประเมินใหม่ได้' : 'QR ออกแล้วและใช้เข้าป้อม 1 ได้ — ป้อม 2 จะเปิดเมื่อ จป. อนุญาตและคนนั้นอบรมผ่าน'}</p>
+              <LinkButton href={`/requests/${r.id}/assess`} className="w-full"><ShieldCheck className="h-4 w-4" /> {r.safetyState === 'REJECT' ? 'ประเมินใหม่' : 'เริ่มประเมินความเสี่ยง'}</LinkButton>
             </Card>
           )}
           {r.status === 'PENDING_HR' && hasRole('HR') && (
             <DecisionPanel
               title="ผู้จัดการฝ่าย HR พิจารณา"
-              hint={flow.data?.safetyStep === false
-                ? 'ขั้นสุดท้าย (ตอนนี้ข้ามขั้นตอน จป.) — เมื่ออนุมัติ ระบบจะออก QR Code บัตรผ่านให้ผู้เข้าพื้นที่ทุกคน'
-                : 'เมื่ออนุมัติ คำขอจะส่งต่อให้ จป. ประเมินความเสี่ยง (ขั้นสุดท้าย)'}
+              hint={`เมื่ออนุมัติ ระบบออก QR Code ให้ผู้พาเข้าทันที ใช้เข้าป้อม 1 ได้เลย${anyFactory ? ` · คำขอนี้มีคนเข้าโซนโรงงาน — ป้อม 2 เข้าได้เมื่ออบรมผ่าน${flow.data?.safetyStep === false ? '' : 'และ จป. อนุญาต'}` : ''}`}
               path={`/requests/${r.id}/hr-review`}
               options={DECISIONS}
               onDone={after}
@@ -334,8 +344,8 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
               {r.pendingApprovers.length > 1 && ' (คนใดคนหนึ่งอนุมัติก็ได้)'}
             </Alert>
           )}
-          {/* The จป. row is left out while that step is switched off, unless this request already went through จป. */}
-          <Progress status={r.status} skipSafety={flow.data?.safetyStep === false && r.status !== 'PENDING_SAFETY' && !r.actions.some((a) => a.step === 'SAFETY')} />
+          {/* The จป. row: only when somebody goes into the factory zone, and not while that step is switched off. */}
+          <Progress status={r.status} safety={r.safetyState ?? null} showSafety={!!r.safetyState || (anyFactory && !r.approvedAt && flow.data?.safetyStep !== false)} />
           {!!r.gateLogs?.length && <GateLogs rows={r.gateLogs} />}
           <Card title="ประวัติการดำเนินการ" icon={<Clock className="h-5 w-5 text-brand-600" />}>
             <ol className="relative space-y-4 border-l border-slate-200 pl-5">
@@ -356,6 +366,14 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
       </div>
 
       <CancelModal open={showCancel} id={r.id} onClose={() => setShowCancel(false)} onDone={after} />
+      <DeleteRequestModal
+        request={showDelete ? r : null}
+        onClose={() => setShowDelete(false)}
+        onDeleted={() => {
+          refreshTasks();
+          router.replace('/requests');
+        }}
+      />
     </div>
   );
 }
@@ -379,21 +397,25 @@ const DECISIONS: DecisionOption[] = [
 const PROGRESS: { label: string; done: RequestStatus[]; current: RequestStatus[] }[] = [
   { label: 'พนักงานยื่นคำขอ', done: ['PENDING_SAFETY', 'PENDING_HR', 'PENDING_APPROVAL', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED', 'EXPIRED'], current: ['DRAFT', 'RETURNED'] },
   { label: 'ผู้จัดการฝ่ายอนุมัติ', done: ['PENDING_HR', 'PENDING_SAFETY', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_APPROVAL'] },
-  { label: 'ผู้จัดการฝ่าย HR อนุมัติ', done: ['PENDING_SAFETY', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_HR'] },
-  { label: 'จป. ประเมินความเสี่ยง', done: ['APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_SAFETY'] },
+  { label: 'ผู้จัดการฝ่าย HR อนุมัติ → ได้ QR เข้าป้อม 1', done: ['PENDING_SAFETY', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'], current: ['PENDING_HR'] },
   { label: 'รปภ. ควบคุมการเข้า-ออก', done: ['COMPLETED'], current: ['APPROVED', 'IN_PROGRESS'] },
 ];
 
-function Progress({ status, skipSafety }: { status: RequestStatus; skipSafety: boolean }) {
+function Progress({ status, safety, showSafety }: { status: RequestStatus; safety: SafetyState | null; showSafety: boolean }) {
+  const rows = PROGRESS.map((p) => ({ label: p.label, state: p.done.includes(status) ? 'done' : p.current.includes(status) ? 'now' : 'next' }));
+  if (showSafety) {
+    const state = safety === 'PASS' ? 'done' : safety === 'REJECT' ? 'no' : safety === 'WAIT' && ['APPROVED', 'IN_PROGRESS'].includes(status) ? 'now' : 'next';
+    rows.splice(3, 0, { label: safety === 'REJECT' ? 'จป. ไม่อนุญาตโซนโรงงาน (ป้อม 2)' : 'จป. อนุญาตโซนโรงงาน (ป้อม 2)', state });
+  }
   return (
     <Card title="ขั้นตอน">
       <ol className="space-y-3">
-        {PROGRESS.filter((p) => !(skipSafety && p.current.includes('PENDING_SAFETY'))).map((p) => {
-          const done = p.done.includes(status);
-          const current = p.current.includes(status);
+        {rows.map((p) => {
+          const done = p.state === 'done';
+          const current = p.state === 'now';
           return (
             <li key={p.label} className="flex items-center gap-3 text-sm">
-              {done ? <CheckCircle2 className="h-5 w-5 text-leaf-600" /> : current ? <Clock className="h-5 w-5 text-amber-500" /> : <Circle className="h-5 w-5 text-slate-300" />}
+              {done ? <CheckCircle2 className="h-5 w-5 text-leaf-600" /> : p.state === 'no' ? <XCircle className="h-5 w-5 text-red-500" /> : current ? <Clock className="h-5 w-5 text-amber-500" /> : <Circle className="h-5 w-5 text-slate-300" />}
               <span className={cx(done ? 'text-slate-700' : current ? 'font-semibold text-amber-700' : 'text-slate-400')}>{p.label}</span>
             </li>
           );

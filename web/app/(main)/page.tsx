@@ -43,12 +43,12 @@ interface Summary {
   expectedToday: number;
 }
 
-// ลำดับที่ลูกค้าเลือก (7 ธ.ค. 2569): พนักงาน → ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่ → ผู้จัดการฝ่าย HR → จป. (ออก QR) → รปภ.
+// ลำดับที่ลูกค้าเลือก (7 ธ.ค. 2569): พนักงาน → ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่ → ผู้จัดการฝ่าย HR (ออก QR, เข้าป้อม 1) → จป. + อบรม (ป้อม 2, 16 ธ.ค. 2569) → รปภ.
 const STEPS: { icon: LucideIcon; title: string; desc: string; role: RoleCode }[] = [
   { icon: FileText, title: 'พนักงานยื่นคำขอ', desc: 'กรอกข้อมูลบุคคลภายนอกที่จะพาเข้า', role: 'REQUESTER' },
   { icon: CheckCircle2, title: 'ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่', desc: 'ตรวจสอบ อนุมัติ / ไม่อนุมัติ', role: 'APPROVER' },
-  { icon: BadgeCheck, title: 'ผู้จัดการฝ่าย HR', desc: 'ตรวจสอบ อนุมัติ / ไม่อนุมัติ', role: 'HR' },
-  { icon: ShieldCheck, title: 'จป. ประเมินความเสี่ยง', desc: 'กำหนดมาตรการ อนุญาตเข้าพื้นที่ (ออก QR)', role: 'SAFETY' },
+  { icon: BadgeCheck, title: 'ผู้จัดการฝ่าย HR', desc: 'อนุมัติแล้วได้ QR เข้าป้อม 1', role: 'HR' },
+  { icon: ShieldCheck, title: 'จป. + อบรม', desc: 'เฉพาะโซนโรงงาน ก่อนเข้าป้อม 2', role: 'SAFETY' },
   { icon: ScanLine, title: 'รปภ.', desc: 'ควบคุมการเข้า-ออก', role: 'SECURITY' },
 ];
 
@@ -63,9 +63,9 @@ export default function HomePage() {
   }, [guardOnly, router]);
   const summary = useApi<Summary>('/dashboard/summary');
   const flow = useApi<{ safetyStep: boolean }>('/master/workflow');
-  // The จป. step can be switched off in ตั้งค่าระบบ; then HR approval issues the QR.
+  // The จป. step can be switched off in ตั้งค่าระบบ.
   const steps = flow.data?.safetyStep === false
-    ? STEPS.filter((st) => st.role !== 'SAFETY').map((st) => (st.role === 'HR' ? { ...st, desc: 'อนุมัติเข้าพื้นที่ (ออก QR)' } : st))
+    ? STEPS.filter((st) => st.role !== 'SAFETY')
     : STEPS;
   const recent = useApi<RequestSummary[]>('/dashboard/recent');
   const news = useApi<NewsItem[]>('/news');
@@ -96,7 +96,7 @@ export default function HomePage() {
 
   // What is waiting on this person; the first kind also lists its requests.
   const waiting = [
-    { key: 'assess', href: '/tasks/assess', label: 'คำขอรอประเมินความเสี่ยง', n: hasRole('SAFETY') ? tasks.assess : 0, icon: ShieldCheck, query: 'scope=all&status=PENDING_SAFETY' },
+    { key: 'assess', href: '/tasks/assess', label: 'คำขอรอประเมินความเสี่ยง', n: hasRole('SAFETY') ? tasks.assess : 0, icon: ShieldCheck, query: 'scope=all&safety=wait' },
     { key: 'hr', href: '/tasks/hr', label: 'คำขอรอผู้จัดการฝ่าย HR อนุมัติ', n: hasRole('HR') ? tasks.hr : 0, icon: ClipboardCheck, query: 'scope=all&status=PENDING_HR' },
     { key: 'approve', href: '/tasks/approve', label: 'คำขอรอคุณอนุมัติ', n: hasRole('APPROVER') ? tasks.approve : 0, icon: BadgeCheck, query: 'scope=all&status=PENDING_APPROVAL&approver=me' },
     { key: 'returned', href: '/requests', label: 'คำขอที่ถูกส่งกลับให้แก้ไข', n: tasks.returned, icon: FilePlus2, query: 'status=RETURNED' },
