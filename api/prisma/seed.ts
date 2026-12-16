@@ -33,7 +33,7 @@ async function main() {
       'กลุ่มคณะผู้ตรวจประเมินภายนอก',
       'อื่นๆ',
     ].map((name, i) =>
-      prisma.visitorType.create({ data: { name, sortOrder: i + 1, requiresOtherText: name === 'อื่นๆ' } }),
+      prisma.visitorType.create({ data: { name, sortOrder: i + 1, requiresOtherText: name === 'อื่นๆ', requiresBirthDate: name === 'อื่นๆ' } }),
     ),
   );
 

@@ -17,7 +17,7 @@ import { IdCardCopyLink } from './idcard-copy';
 import { PhotoLink } from './photo-viewer';
 import { NewTag } from './new-tag';
 import { BehaviorLine } from './behavior';
-import type { GateHold, RiskLevel, Visitor } from '@/lib/types';
+import { type GateHold, type RiskLevel, type Visitor, visitorTypeText } from '@/lib/types';
 import { withBase } from '@/lib/base-path';
 
 /** Pieces shared by the gate page layouts (guard console and the general view). */
@@ -156,6 +156,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
       : v.gateStatus === 'LEFT' ? { t: 'ออกแล้ว', c: 'bg-green-50 text-green-700 ring-1 ring-green-200', dot: 'bg-green-500', avatar: 'bg-green-100 text-green-700' }
       : { t: 'ยังไม่เข้า', c: 'bg-slate-50 text-slate-600 ring-1 ring-slate-200', dot: 'bg-slate-400', avatar: 'bg-slate-100 text-slate-600' };
 
+  const manyTypes = new Set(r.visitors.map(visitorTypeText)).size > 1;
   const plates = [...new Set(r.visitors.map((v) => v.vehiclePlate?.trim()).filter(Boolean))] as string[];
   const insideCount = r.visitors.filter((v) => v.gateStatus === 'INSIDE').length;
   const leftCount = r.visitors.filter((v) => v.gateStatus === 'LEFT').length;
@@ -294,6 +295,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
                     {v.addedLateAt && <div className="text-xs font-semibold text-rose-600">พนักงานเพิ่มหน้างาน — ต้องผ่านแบบทดสอบก่อนบันทึกเข้าป้อม 1</div>}
                     <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
                       {v.position && <span>{v.position}</span>}
+                      {manyTypes && visitorTypeText(v) && <span className="rounded-full bg-violet-50 px-2 py-0.5 font-medium text-violet-700 ring-1 ring-violet-200">{visitorTypeText(v)}</span>}
                       {v.birthDate ? <span>เกิด {fmtBirth(v.birthDate)}{v.age != null && ` (อายุ ${v.age} ปี)`} — ตรวจกับบัตร</span> : v.age != null && <span>อายุ {v.age} ปี</span>}
                       {plates.length > 1 && v.vehiclePlate && <span className="inline-flex items-center gap-0.5"><Car className="h-3 w-3" />{v.vehiclePlate}</span>}
                     </div>

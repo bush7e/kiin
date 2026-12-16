@@ -71,7 +71,7 @@ export default function AdminPage() {
           intro="รายชื่อหน่วยงานในระบบ — ฝ่ายที่มีรหัสขึ้นต้นด้วย HRM- มาจาก CyberHRM อัตโนมัติ (ใช้เป็นตัวเลือก “ฝ่ายที่บุคคลภายนอกจะไปทำงาน”)" />
       )}
       {tab === 'visitor-types' && (
-        <MasterTab entity="visitor-types" extra={['sortOrder', 'requiresOtherText']} noun="ประเภท"
+        <MasterTab entity="visitor-types" extra={['sortOrder', 'requiresOtherText', 'requiresBirthDate']} noun="ประเภท"
           intro="ตัวเลือก “ประเภทบุคคลภายนอก” ในแบบฟอร์มคำขอ เรียงตามลำดับ" />
       )}
       {tab === 'areas' && (
@@ -150,7 +150,7 @@ function FormFooter({ onCancel, left }: { onCancel: () => void; left?: ReactNode
 
 // ---------- generic master data ----------
 
-type Extra = 'code' | 'sortOrder' | 'requiresOtherText' | 'defaultRiskLevel';
+type Extra = 'code' | 'sortOrder' | 'requiresOtherText' | 'requiresBirthDate' | 'defaultRiskLevel';
 interface MasterRow {
   id: number;
   name: string;
@@ -158,9 +158,10 @@ interface MasterRow {
   code?: string;
   sortOrder?: number;
   requiresOtherText?: boolean;
+  requiresBirthDate?: boolean;
   defaultRiskLevel?: RiskLevel;
 }
-const EXTRA_LABEL: Record<Extra, string> = { code: 'รหัส', sortOrder: 'ลำดับ', requiresOtherText: 'ต้องระบุเพิ่ม', defaultRiskLevel: 'ความเสี่ยงตั้งต้น' };
+const EXTRA_LABEL: Record<Extra, string> = { code: 'รหัส', sortOrder: 'ลำดับ', requiresOtherText: 'ต้องระบุเพิ่ม', requiresBirthDate: 'วันเกิด', defaultRiskLevel: 'ความเสี่ยงตั้งต้น' };
 const RISK_PILL: Record<RiskLevel, string> = {
   LOW: 'bg-green-50 text-green-700 ring-green-200',
   MEDIUM: 'bg-amber-50 text-amber-700 ring-amber-200',
@@ -188,6 +189,7 @@ function MasterTab({ entity, extra, intro, noun }: { entity: string; extra: Extr
       ...(extra.includes('code') && { code: editing.code }),
       ...(extra.includes('sortOrder') && { sortOrder: Number(editing.sortOrder ?? 0) }),
       ...(extra.includes('requiresOtherText') && { requiresOtherText: !!editing.requiresOtherText }),
+      ...(extra.includes('requiresBirthDate') && { requiresBirthDate: editing.requiresBirthDate ?? true }),
       ...(extra.includes('defaultRiskLevel') && { defaultRiskLevel: editing.defaultRiskLevel ?? 'LOW' }),
     };
     try {
@@ -202,6 +204,7 @@ function MasterTab({ entity, extra, intro, noun }: { entity: string; extra: Extr
 
   const show = (row: MasterRow, k: Extra): ReactNode => {
     if (k === 'requiresOtherText') return row[k] ? <span className="text-brand-700">ต้องพิมพ์รายละเอียด</span> : <span className="text-slate-400">-</span>;
+    if (k === 'requiresBirthDate') return row[k] === false ? <span className="text-slate-400">ไม่ต้องกรอก</span> : <span className="text-brand-700">ต้องกรอก</span>;
     if (k === 'defaultRiskLevel') {
       const r = row[k] ?? 'LOW';
       return <span className={cx('rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset', RISK_PILL[r])}>{RISK_LABEL[r]}</span>;
@@ -256,6 +259,12 @@ function MasterTab({ entity, extra, intro, noun }: { entity: string; extra: Extr
               <label className="flex items-start gap-2 rounded-xl border border-slate-200 p-3 text-sm">
                 <input type="checkbox" className="mt-0.5" checked={!!editing.requiresOtherText} onChange={(e) => setEditing({ ...editing, requiresOtherText: e.target.checked })} />
                 <span>ต้องให้ผู้ขอพิมพ์รายละเอียดเพิ่ม<span className="block text-xs text-slate-500">เช่น ตัวเลือก “อื่นๆ” ที่ต้องระบุว่าเป็นอะไร</span></span>
+              </label>
+            )}
+            {extra.includes('requiresBirthDate') && (
+              <label className="flex items-start gap-2 rounded-xl border border-slate-200 p-3 text-sm">
+                <input type="checkbox" className="mt-0.5" checked={editing.requiresBirthDate ?? true} onChange={(e) => setEditing({ ...editing, requiresBirthDate: e.target.checked })} />
+                <span>ต้องกรอกวันเดือนปีเกิดของผู้เข้าพื้นที่<span className="block text-xs text-slate-500">ไม่ติ๊ก = แบบคำขอไม่ถามวันเกิดของคนประเภทนี้ ผลอบรมจะผูกกับชื่ออย่างเดียว</span></span>
               </label>
             )}
             <Toggle on={editing.isActive ?? true} onChange={(isActive) => setEditing({ ...editing, isActive })} label="สถานะ"

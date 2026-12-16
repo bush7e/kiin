@@ -13,7 +13,8 @@ import { AddVisitorDto, AttachmentMetaDto, ListQuery, RequestDto } from './dto';
 import { randomBytes } from 'node:crypto';
 import { maskIdCard, normalizeIdCard, validIdCard } from '../common/idcard';
 import { readIdCard } from '../common/idcard-ocr';
-import { ageFrom, newTrainingCode, personKey, nameKey } from '../common/person-key';
+import { ageFrom, newTrainingCode, passKeys, personKey, nameKey } from '../common/person-key';
+import { type ResolvedType, typeResolver } from '../common/visitor-type';
 import { behaviorFor, behaviorText } from '../people/behavior';
 import { pastOverstays, plateKeyOf, orgKeyOf } from '../gate/factory-timer';
 
@@ -36,7 +37,8 @@ export const requestDetailInclude = {
   visitorType: true,
   trainingSet: { select: { id: true, name: true, isActive: true } },
   areas: { include: { area: true } },
-  visitors: { orderBy: { seq: 'asc' } },
+  // type + training set are per person since 16 ธ.ค. 2569
+  visitors: { orderBy: { seq: 'asc' }, include: { visitorType: { select: { id: true, name: true, requiresOtherText: true, requiresBirthDate: true } }, trainingSet: { select: { id: true, name: true, isActive: true } } } },
   vehicles: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, plate: true, factoryAccess: true, passToken: true, addedLateAt: true, factoryInAt: true } },
   attachments: { orderBy: { uploadedAt: 'asc' } },
   // Problems รปภ. found on the way out (anti-theft check); open ones = the person is being held at the gate.
@@ -63,8 +65,7 @@ export const requestListInclude = {
 /** List page only: + training set and ID numbers to count passes (dropped again in withTraining — never sent). */
 const requestListWithTraining = {
   ...requestListInclude,
-  trainingSet: { select: { id: true, name: true } },
-  visitors: { select: { idCardNo: true, fullName: true, birthDate: true } },
+  visitors: { select: { id: true, idCardNo: true, fullName: true, birthDate: true, trainingSetId: true, trainingSet: { select: { name: true } } } },
 } satisfies Prisma.RequestInclude;
 
 @Injectable()
@@ -123,25 +124,20 @@ export class RequestsService {
   }
 
   /**
-   * Each request's safety-training standing for the lists (จป. queue): which test set and how many of its people hold a valid pass.
+   * Each request's safety-training standing for the lists (จป. queue): which test set(s) and how many of the people who need one hold a valid pass.
    * One query for the whole page; the ID numbers themselves are dropped from the response.
    */
-  private async withTraining<T extends { trainingSet: { id: number; name: string } | null; visitors: { idCardNo: string | null; fullName: string; birthDate: Date | null }[]; visitorCount: number }>(items: T[]) {
-    const wanted = items.filter((r) => r.trainingSet);
-    const ids = [...new Set(wanted.flatMap((r) => r.visitors.map(personKey).filter(Boolean)))];
-    const passes = ids.length
-      ? await this.prisma.trainingAttempt.findMany({
-          where: { setId: { in: [...new Set(wanted.map((r) => r.trainingSet!.id))] }, idCardNo: { in: ids }, passed: true, expiresAt: { gte: parseDateOnly(todayBkk()) } },
-          select: { setId: true, idCardNo: true },
-        })
-      : [];
-    const has = new Set(passes.map((p) => `${p.setId}:${p.idCardNo}`));
-    return items.map(({ visitors, ...r }) => ({
-      ...r,
-      training: r.trainingSet
-        ? { setName: r.trainingSet.name, passed: visitors.filter((v) => personKey(v) && has.has(`${r.trainingSet!.id}:${personKey(v)}`)).length, total: visitors.length }
-        : null,
-    }));
+  private async withTraining<T extends { visitors: { id: number; idCardNo: string | null; fullName: string; birthDate: Date | null; trainingSetId: number | null; trainingSet: { name: string } | null }[] }>(items: T[]) {
+    const passes = await this.training.passesFor(items.flatMap((r) => r.visitors));
+    return items.map(({ visitors, ...r }) => {
+      const need = visitors.filter((v) => v.trainingSet);
+      return {
+        ...r,
+        training: need.length
+          ? { setName: [...new Set(need.map((v) => v.trainingSet!.name))].join(' + '), passed: need.filter((v) => passes.has(v.id)).length, total: need.length }
+          : null,
+      };
+    });
   }
 
   async get(user: AuthUser, id: number) {
@@ -210,20 +206,20 @@ export class RequestsService {
 
   async create(user: AuthUser, dto: RequestDto) {
     this.validate(dto);
-    await this.checkTrainingSet(dto);
+    const types = await this.resolveTypes(dto);
     await this.checkIdCardCopies(user, dto);
     return this.prisma.$transaction(async (tx) => {
       const requestNo = await this.nextRequestNo(tx);
       const req = await tx.request.create({
         data: {
-          ...this.fields(dto),
+          ...this.fields(dto, types[0]),
           requestNo,
           requesterId: user.id,
           departmentId: user.departmentId,
           areas: { create: dto.areaIds.map((areaId) => ({ areaId })) },
         },
       });
-      await this.saveCarsAndVisitors(tx, req.id, dto, []);
+      await this.saveCarsAndVisitors(tx, req.id, dto, types, []);
       await tx.requestAction.create({
         data: { requestId: req.id, step: 'REQUESTER', action: 'CREATE', toStatus: 'DRAFT', actorId: user.id },
       });
@@ -233,7 +229,7 @@ export class RequestsService {
 
   async update(user: AuthUser, id: number, dto: RequestDto) {
     this.validate(dto);
-    await this.checkTrainingSet(dto);
+    const types = await this.resolveTypes(dto);
     await this.ownedEditable(user, id);
     await this.checkIdCardCopies(user, dto, id);
     return this.prisma.$transaction(async (tx) => {
@@ -245,11 +241,11 @@ export class RequestsService {
       const req = await tx.request.update({
         where: { id },
         data: {
-          ...this.fields(dto),
+          ...this.fields(dto, types[0]),
           areas: { create: dto.areaIds.map((areaId) => ({ areaId })) },
         },
       });
-      await this.saveCarsAndVisitors(tx, id, dto, old);
+      await this.saveCarsAndVisitors(tx, id, dto, types, old);
       return req;
     });
   }
@@ -331,7 +327,7 @@ export class RequestsService {
 
   /** Drafts may be incomplete; a request can only be submitted once every required field is filled. */
   private async assertComplete(id: number) {
-    const r = await this.prisma.request.findUniqueOrThrow({ where: { id }, include: { visitors: true, areas: true } });
+    const r = await this.prisma.request.findUniqueOrThrow({ where: { id }, include: { visitors: { include: { visitorType: true } }, visitorType: true, areas: true } });
     const missing: string[] = [];
     if (!r.applicantName.trim()) missing.push('ชื่อผู้ขออนุญาต');
     if (!r.applicantOrg.trim()) missing.push('ชื่อหน่วยงาน/บริษัท');
@@ -344,8 +340,11 @@ export class RequestsService {
     if (!r.visitors.length ? r.factoryAccess === null : r.visitors.some((v) => (v.factoryAccess ?? r.factoryAccess) === null)) missing.push('โซนที่จะเข้าของรถทุกคัน / ของคนที่ไม่ได้นำรถมา');
     if (!r.visitors.length) missing.push('รายชื่อผู้เข้าพื้นที่');
     else if (r.visitors.some((v) => !v.position?.trim())) missing.push('ตำแหน่งของผู้เข้าพื้นที่ทุกคน');
-    // Since 12 ธ.ค. 2569 the form asks for the birth date; the ID number is taken by the guard at ป้อม 1.
-    if (r.visitors.length && r.visitors.some((v) => !v.birthDate)) missing.push('วันเกิดของผู้เข้าพื้นที่ทุกคน');
+    if (r.visitors.some((v) => !v.visitorTypeId || (v.visitorType?.requiresOtherText && !v.visitorTypeOther))) missing.push('ประเภทบุคคลภายนอกของผู้เข้าพื้นที่ทุกคน');
+    // Birth date (12 ธ.ค. 2569) only for the types that ask for it: contractors and deliveries, not the 4 visitor groups (user, 16 ธ.ค. 2569).
+    // The ID number is taken by the guard at ป้อม 1 for everyone.
+    const noBirth = r.visitors.filter((v) => !v.birthDate && (v.visitorType ?? r.visitorType).requiresBirthDate);
+    if (noBirth.length) missing.push(`วันเกิดของ ${noBirth.map((v) => v.fullName).join(', ')}`);
     // หัวหน้าคณะ takes the quiz like everyone else, so they must be in the visitor list (user, 12 ธ.ค. 2569).
     if (r.applicantName.trim() && r.visitors.length && !r.visitors.some((v) => nameKey(v.fullName) === nameKey(r.applicantName))) missing.push('หัวหน้าคณะ (ชื่อผู้ขออนุญาต) ในรายชื่อผู้เข้าพื้นที่');
     if (missing.length) throw new BadRequestException(`กรอกข้อมูลไม่ครบ: ${missing.join(', ')}`);
@@ -460,25 +459,32 @@ export class RequestsService {
 
   /**
    * More people came than were on the approved request (user, 14 ธ.ค. 2569): the host adds them on the visit day(s).
-   * No new approval — HR is notified (name, age, position); the person must hold a valid pass for the request's training set
-   * before ป้อม 1 lets them in (checked in GateService.checkIn). Requests without a training set cannot add people.
+   * No new approval — HR is notified (name, age, position); the person must hold a valid pass for their own type's training set
+   * before ป้อม 1 lets them in (checked in GateService.checkIn). Without a training set that is on, nobody can be added.
    */
   async addVisitor(user: AuthUser, id: number, dto: AddVisitorDto) {
     const fullName = dto.fullName.normalize('NFC').replace(/\s+/g, ' ').trim();
     if (!fullName) throw new BadRequestException('กรุณากรอกชื่อ-สกุล');
     const today = todayBkk();
-    if (dto.birthDate > today || dto.birthDate < '1900-01-01' || isNaN(parseDateOnly(dto.birthDate).getTime())) throw new BadRequestException('วันเกิดไม่ถูกต้อง');
+    if (dto.birthDate && (dto.birthDate > today || dto.birthDate < '1900-01-01' || isNaN(parseDateOnly(dto.birthDate).getTime()))) throw new BadRequestException('วันเกิดไม่ถูกต้อง');
+    const resolve = await typeResolver(this.prisma);
     const row = await this.prisma.$transaction(async (tx) => {
       // Lock the request so two adds at once can't take the same seq / training code.
       await tx.$queryRaw`SELECT id FROM requests WHERE id = ${id} FOR UPDATE`;
-      const req = await tx.request.findUnique({ where: { id }, include: { visitors: true, trainingSet: true } });
+      const req = await tx.request.findUnique({ where: { id }, include: { visitors: { orderBy: { seq: 'asc' } } } });
       if (!req) throw new NotFoundException('ไม่พบคำขอ');
       // HR may add on the host's behalf (user, 15 ธ.ค. 2569 — e.g. the host is away); ADMIN passes every role check.
       if (req.requesterId !== user.id && !hasRole(user, 'HR')) throw new ForbiddenException('เพิ่มผู้เข้าพื้นที่ได้เฉพาะพนักงานผู้พาเข้าของคำขอนี้ หรือ HR');
       if (!['APPROVED', 'IN_PROGRESS'].includes(req.status)) throw new BadRequestException('เพิ่มคนหน้างานได้เฉพาะคำขอที่อนุมัติแล้ว (ยังไม่ปิดงาน)');
       if (today > dateOnly(req.visitDateTo)) throw new BadRequestException('เลยวันที่ขอเข้าพื้นที่แล้ว เพิ่มคนไม่ได้');
-      if (!req.trainingSet || !req.trainingSet.isActive) throw new BadRequestException('คำขอนี้ไม่มีชุดอบรมความปลอดภัย จึงเพิ่มคนหน้างานไม่ได้ — กรุณายื่นคำขอใหม่');
-      const birthDate = parseDateOnly(dto.birthDate);
+      // No type sent = same as the head of the party.
+      const type = resolve(dto.visitorTypeId ? dto : (req.visitors[0]?.visitorTypeId ? req.visitors[0] : req));
+      const active = await tx.trainingSet.findMany({ where: { isActive: true }, select: { id: true } });
+      const on = (setId: number | null) => !!setId && active.some((s) => s.id === setId);
+      if (!req.visitors.some((v) => on(v.trainingSetId))) throw new BadRequestException('คำขอนี้ไม่มีชุดอบรมความปลอดภัย จึงเพิ่มคนหน้างานไม่ได้ — กรุณายื่นคำขอใหม่');
+      if (!on(type.trainingSetId)) throw new BadRequestException('ประเภทบุคคลที่เลือกไม่มีชุดอบรมที่เปิดใช้ จึงเพิ่มคนหน้างานไม่ได้ — กรุณายื่นคำขอใหม่');
+      if (type.requiresBirthDate && !dto.birthDate) throw new BadRequestException('กรุณาระบุวันเกิด');
+      const birthDate = dto.birthDate ? parseDateOnly(dto.birthDate) : null;
       const key = personKey({ fullName, birthDate });
       if (req.visitors.some((v) => personKey(v) === key)) throw new BadRequestException(`${fullName} อยู่ในรายชื่อของคำขอนี้แล้ว`);
       const taken = new Set(req.visitors.map((v) => v.trainingCode).filter((x): x is string => !!x));
@@ -503,7 +509,10 @@ export class RequestsService {
           vehicleId: car?.id ?? null,
           factoryAccess: zone,
           birthDate,
-          age: ageFrom(dto.birthDate, today),
+          age: dto.birthDate ? ageFrom(dto.birthDate, today) : null,
+          visitorTypeId: type.visitorTypeId,
+          visitorTypeOther: type.visitorTypeOther,
+          trainingSetId: type.trainingSetId,
           trainingCode: newTrainingCode(taken),
           qrToken: randomBytes(18).toString('base64url'),
           addedLateAt: new Date(),
@@ -521,7 +530,7 @@ export class RequestsService {
       requestId: id,
       type: 'VISITOR_ADDED',
       title: `มีผู้เข้าพื้นที่เพิ่มหน้างาน · ${req.requestNo}`,
-      message: `${user.fullName} เพิ่ม ${v.fullName} (อายุ ${v.age} ปี${v.position ? ` · ${v.position}` : ''}${v.vehiclePlate ? ` · รถ ${v.vehiclePlate}` : ''} · ${v.factoryAccess ? 'โซนโรงงาน' : 'โซนออฟฟิศ'}) เข้าคณะ ${req.applicantOrg} — ต้องผ่านแบบทดสอบก่อนเข้าป้อม 1`,
+      message: `${user.fullName} เพิ่ม ${v.fullName} (${[v.age != null && `อายุ ${v.age} ปี`, v.position, v.vehiclePlate && `รถ ${v.vehiclePlate}`, v.factoryAccess ? 'โซนโรงงาน' : 'โซนออฟฟิศ'].filter(Boolean).join(' · ')}) เข้าคณะ ${req.applicantOrg} — ต้องผ่านแบบทดสอบก่อนเข้าป้อม 1`,
     });
     if (req.requesterId !== user.id) {
       await this.notify.toUsers([req.requesterId], {
@@ -555,14 +564,15 @@ export class RequestsService {
     if (badId) throw new BadRequestException(`เลขบัตรประชาชนของ "${badId.fullName}" ไม่ถูกต้อง (13 หลัก หรือเลขพาสปอร์ตของชาวต่างชาติ)`);
   }
 
-  private async checkTrainingSet(dto: RequestDto) {
-    if (!dto.trainingSetId) return;
-    if (!(await this.prisma.trainingSet.findUnique({ where: { id: dto.trainingSetId }, select: { id: true } }))) {
-      throw new BadRequestException('ไม่พบชุดอบรมความปลอดภัยที่เลือก');
-    }
+  /** Each person's type + training set (a form from before 16 ธ.ค. 2569 sends them for the whole request only). */
+  private async resolveTypes(dto: RequestDto): Promise<ResolvedType[]> {
+    const resolve = await typeResolver(this.prisma);
+    if (!dto.visitors.length) return [resolve(dto)];
+    return dto.visitors.map((v) => resolve(v.visitorTypeId === undefined ? dto : v));
   }
 
-  private fields(dto: RequestDto) {
+  /** `head` = person 1's type: kept on the request for the FM form (one tick, as before), lists and reports. */
+  private fields(dto: RequestDto, head: ResolvedType) {
     return {
       applicantName: dto.applicantName.trim(),
       applicantOrg: dto.applicantOrg.trim(),
@@ -577,12 +587,12 @@ export class RequestsService {
       purpose: dto.purpose.trim(),
       photoRequested: dto.photoRequested,
       photoReason: dto.photoRequested ? dto.photoReason?.trim() || null : null,
-      visitorTypeId: dto.visitorTypeId,
+      visitorTypeId: head.visitorTypeId ?? dto.visitorTypeId,
       approvalDepartmentId: dto.approvalDepartmentId || null, // 0 = not chosen yet (draft)
-      visitorTypeOther: dto.visitorTypeOther?.trim() || null,
+      visitorTypeOther: head.visitorTypeId ? head.visitorTypeOther : dto.visitorTypeOther?.trim() || null,
       areaOther: dto.areaOther?.trim() || null,
       factoryAccess: dto.factoryAccess ?? null,
-      trainingSetId: dto.trainingSetId || null,
+      trainingSetId: head.trainingSetId,
     };
   }
 
@@ -591,7 +601,7 @@ export class RequestsService {
    * someone without a car has their own. Request.factoryAccess = "someone goes into the factory zone" (null while any zone is missing),
    * kept for the FM form, the assess page and older screens.
    */
-  private async saveCarsAndVisitors(tx: Prisma.TransactionClient, requestId: number, dto: RequestDto, old: Parameters<RequestsService['visitors']>[1]) {
+  private async saveCarsAndVisitors(tx: Prisma.TransactionClient, requestId: number, dto: RequestDto, types: ResolvedType[], old: Parameters<RequestsService['visitors']>[1]) {
     const pk = (p: string) => p.replace(/\s+/g, '').toLowerCase();
     const cars = new Map<string, { plate: string; factoryAccess: boolean | null }>();
     for (const c of dto.vehicles ?? []) if (c.plate.trim() && !cars.has(pk(c.plate))) cars.set(pk(c.plate), { plate: c.plate.trim(), factoryAccess: c.factoryAccess ?? null });
@@ -608,7 +618,8 @@ export class RequestsService {
     const rows = this.visitors(dto, old).map((r, i) => {
       const car = r.vehiclePlate ? ids.get(pk(r.vehiclePlate)) : undefined;
       const own = dto.vehicles ? (dto.visitors[i].factoryAccess ?? null) : (dto.factoryAccess ?? null);
-      return { ...r, requestId, vehicleId: car?.id ?? null, factoryAccess: car ? car.factoryAccess : own };
+      const { visitorTypeId, visitorTypeOther, trainingSetId } = types[i];
+      return { ...r, requestId, vehicleId: car?.id ?? null, factoryAccess: car ? car.factoryAccess : own, visitorTypeId, visitorTypeOther, trainingSetId };
     });
     if (rows.length) await tx.requestVisitor.createMany({ data: rows });
     const zones = rows.map((r) => r.factoryAccess);
@@ -617,7 +628,8 @@ export class RequestsService {
   }
 
   private visitors(dto: RequestDto, old: { fullName: string; birthDate: Date | null; idCardNo: string | null; trainingCode: string | null }[]) {
-    const kept = new Map(old.filter((o) => o.trainingCode).map((o) => [personKey(o), o.trainingCode!]));
+    const coded = old.filter((o) => o.trainingCode);
+    const kept = new Map(coded.map((o) => [personKey(o), o.trainingCode!]));
     const taken = new Set<string>();
     const rows = dto.visitors.map((v, i) => {
       const birthDate = v.birthDate ? parseDateOnly(v.birthDate) : null;
@@ -636,6 +648,12 @@ export class RequestsService {
       if (code && !taken.has(code)) { row.trainingCode = code; taken.add(code); }
       return row;
     });
+    // Birth date added / removed with the person's type: same name on this request = same person, keep the code already sent.
+    for (const r of rows) {
+      if (r.trainingCode || !r.fullName) continue;
+      const code = coded.find((o) => !taken.has(o.trainingCode!) && passKeys(o).some((k) => passKeys(r).includes(k)))?.trainingCode;
+      if (code) { r.trainingCode = code; taken.add(code); }
+    }
     // Everyone with a name gets a code the host sends them for the training link.
     for (const r of rows) if (!r.trainingCode && r.fullName) r.trainingCode = newTrainingCode(taken);
     return rows;

@@ -26,7 +26,7 @@ import { AuthUser, CurrentUser, hasRole, Roles } from '../common/auth';
 import { dateOnly, parseDateOnly, todayBkk } from '../common/dates';
 import { originalName, storedPath, uploadOptions } from '../common/files';
 import { maskIdCard, normalizeIdCard } from '../common/idcard';
-import { personKeyOf } from '../common/person-key';
+import { nameOnlyKey, personKeyOf } from '../common/person-key';
 import { PrismaService } from '../common/prisma.service';
 import { behaviorFor } from './behavior';
 
@@ -367,6 +367,9 @@ export class PeopleController {
       }),
       this.prisma.personRecord.findMany({ where: { idCardNo: { in: [...all] } } }),
     ]) : [[], []];
+    // Visitor groups without a birth date train under their name only, until ป้อม 1 records the card (user, 16 ธ.ค. 2569).
+    const nameKeys = request.visitors.filter((v) => !v.birthDate).map((v) => nameOnlyKey(v.fullName));
+    const byName = nameKeys.length ? await this.prisma.personRecord.findMany({ where: { idCardNo: { in: nameKeys }, kind: 'TRAINING' } }) : [];
     const today = todayBkk();
     const behavior = await behaviorFor(this.prisma, request.visitors);
     const detail = (r: PersonRecord | null) => (r ? { title: r.title, expiresAt: r.expiresAt } : null);
@@ -375,7 +378,7 @@ export class PeopleController {
       const mine = earlier.filter((e) => overlaps(keys, e));
       const reqs = new Map(mine.map((e) => [e.request.id, e.request]));
       const last = [...reqs.values()].sort((a, b) => b.visitDateFrom.getTime() - a.visitDateFrom.getTime())[0] ?? null;
-      const rec = records.filter((r) => keys.has(r.idCardNo));
+      const rec = [...records.filter((r) => keys.has(r.idCardNo)), ...(v.birthDate ? [] : byName.filter((r) => r.idCardNo === nameOnlyKey(v.fullName)))];
       return {
         visitorId: v.id,
         fullName: v.fullName,

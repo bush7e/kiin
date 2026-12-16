@@ -1,7 +1,12 @@
 /**
  * Who a training pass belongs to — same rule as api/src/common/person-key.ts (keep them identical).
  * New requests: "P:<name>|<YYYY-MM-DD birth date>"; older ones without a birth date use the ID number.
+ * Visitor types without a birth date (user, 16 ธ.ค. 2569) use "N:<name>".
  */
+export function nameOnlyKey(fullName: string): string {
+  const n = fullName.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+  return n ? `N:${n}` : '';
+}
 export function personKeyOf(fullName: string, birthDate: string): string {
   return `P:${fullName.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase()}|${birthDate}`;
 }

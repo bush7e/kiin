@@ -37,7 +37,8 @@ import { dateOnly, parseDateOnly, timeBkk, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
 import { WorkflowService } from '../requests/workflow.service';
 import { TrainingService } from '../training/training';
-import { personKey } from '../common/person-key';
+import { nameOnlyKey } from '../common/person-key';
+import { typeLabel, typeLabels } from '../common/visitor-type';
 import { endCarStayIfEmpty, FACTORY_LIMIT_MIN, minutesSince, orgKeyOf, overstayBase, pastOverstays, plateKeyOf, startCarStay } from './factory-timer';
 import { GeoDto, GateLocation, loadGeofence, MAX_ACCURACY_M, resolveGate } from './geofence';
 import { entranceInLog, fmtOver, OVERDUE_HOST_MIN, OVERDUE_HR_MIN, overMinutes, stayDeadline } from './overtime';
@@ -126,13 +127,13 @@ const openIssueSelect = {
 } satisfies Prisma.RequestVisitor$gateIssuesArgs;
 
 const gateRequestInclude = {
-  visitorType: { select: { name: true } },
+  visitorType: { select: { name: true } }, // head's type; everyone's own type is on the visitor rows
   department: { select: { name: true } },
   requester: { select: { fullName: true, phone: true } },
   approver: { select: { fullName: true, position: true } },
   approvalDepartment: { select: { name: true } },
   areas: { include: { area: { select: { name: true } } } },
-  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, vehiclePlate: true, gateStatus: true, inFactory: true, handbookAt: true, addedLateAt: true, factoryAccess: true, vehicleId: true, idCardNo: true, age: true, birthDate: true, idCardName: true, idCardExpiry: true, idCardDocType: true, idCardCopyId: true, gateIssues: { where: { releasedAt: null }, ...openIssueSelect } } },
+  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, visitorType: { select: { name: true } }, visitorTypeOther: true, vehiclePlate: true, gateStatus: true, inFactory: true, handbookAt: true, addedLateAt: true, factoryAccess: true, vehicleId: true, idCardNo: true, age: true, birthDate: true, idCardName: true, idCardExpiry: true, idCardDocType: true, idCardCopyId: true, gateIssues: { where: { releasedAt: null }, ...openIssueSelect } } },
   vehicles: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, plate: true, factoryAccess: true, factoryInAt: true, addedLateAt: true } },
   assessments: {
     where: { isCurrent: true },
@@ -570,6 +571,14 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
         idCardCheckedById: user.id,
       },
     });
+    // Trained with a name only (visitor groups without a birth date): now that the ID number is known, their training record
+    // moves under it so it shows in ค้นหาบุคคล. Only this visit's record — the name alone may be someone else's.
+    if (!v.birthDate) {
+      await this.prisma.personRecord.updateMany({
+        where: { idCardNo: nameOnlyKey(v.fullName), kind: 'TRAINING', expiresAt: v.request.visitDateTo },
+        data: { idCardNo },
+      });
+    }
     // HR keeps these records (user, 12 ธ.ค. 2569): tell every HR user; the pop-up and the page show the details. No ID number in the message.
     if (changed) {
       await this.notify.toRole('HR', {
@@ -769,15 +778,14 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Someone the host added at the site (not on the approved list) must hold a valid pass for the request's training set
+   * Someone the host added at the site (not on the approved list) must hold a valid pass for their own type's training set
    * — a quiz just taken via the link, or an earlier pass that has not expired (user, 14 ธ.ค. 2569). A set switched off = no check.
    */
-  private async assertLateTrained(v: { fullName: string; birthDate: Date | null; idCardNo: string | null; addedLateAt: Date | null; request: { trainingSetId: number | null } }) {
-    if (!v.addedLateAt || !v.request.trainingSetId) return;
-    const set = await this.prisma.trainingSet.findUnique({ where: { id: v.request.trainingSetId }, select: { id: true, isActive: true } });
+  private async assertLateTrained(v: { id: number; fullName: string; birthDate: Date | null; idCardNo: string | null; addedLateAt: Date | null; trainingSetId: number | null }) {
+    if (!v.addedLateAt || !v.trainingSetId) return;
+    const set = await this.prisma.trainingSet.findUnique({ where: { id: v.trainingSetId }, select: { isActive: true } });
     if (!set?.isActive) return;
-    const keys = [personKey({ fullName: v.fullName, birthDate: v.birthDate }), v.idCardNo ? normalizeIdCard(v.idCardNo) : ''].filter(Boolean);
-    if ((await this.training.validPasses(set.id, keys)).size) return;
+    if ((await this.training.passesFor([v])).size) return;
     throw new BadRequestException(`${v.fullName} (เพิ่มหน้างาน) ยังไม่ผ่านแบบทดสอบความปลอดภัย — ให้ทำแบบทดสอบจากลิงก์อบรมด้วยรหัสของตัวเองให้ผ่านก่อน`);
   }
 
@@ -842,7 +850,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       timeTo: r.timeTo,
       purpose: r.purpose,
       photoRequested: r.photoRequested,
-      visitorType: r.visitorType.name,
+      visitorType: typeLabels(r).join(' · '),
       department: r.department?.name ?? null,
       host: r.requester,
       areas: [...r.areas.map((a) => a.area.name), ...(r.areaOther ? [`อื่นๆ: ${r.areaOther}`] : [])],
@@ -860,6 +868,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       riskConditions: r.assessments[0]?.result === 'CONDITIONAL' ? r.assessments[0].conditions : null,
       visitors: r.visitors.map(({ gateIssues, ...v }, i) => ({
         ...v,
+        visitorType: typeLabel(v),
         behavior: behavior[i].count ? behavior[i] : null,
         factoryAccess: zoneOf(v),
         hold: gateIssues[0] ? holdView(gateIssues[0]) : null,

@@ -5,6 +5,7 @@ import { Response } from 'express';
 import { AuthUser, CurrentUser, hasRole, Roles } from '../common/auth';
 import { dateOnly, parseDateOnly, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
+import { typeLabels } from '../common/visitor-type';
 import { requestListInclude } from '../requests/requests.service';
 
 const GROUPS: Record<string, RequestStatus[]> = {
@@ -207,7 +208,7 @@ export class DashboardService {
         ...requestListInclude,
         approver: { select: { fullName: true } },
         approvalDepartment: { select: { name: true } },
-        visitors: { orderBy: { seq: 'asc' } },
+        visitors: { orderBy: { seq: 'asc' }, include: { visitorType: { select: { name: true } } } },
         assessments: { where: { isCurrent: true }, select: { riskLevel: true } },
       },
       orderBy: { requestNo: 'asc' },
@@ -375,7 +376,7 @@ export class DashboardService {
         time: `${r.timeFrom}–${r.timeTo}`,
         org: r.applicantOrg,
         applicant: r.applicantName,
-        type: r.visitorTypeOther ? `${r.visitorType.name}: ${r.visitorTypeOther}` : r.visitorType.name,
+        type: typeLabels(r).join('\n'),
         purpose: r.purpose,
         count: r.visitorCount,
         names: r.visitors.map((v, i) => `${i + 1}. ${v.fullName}`).join('\n'),

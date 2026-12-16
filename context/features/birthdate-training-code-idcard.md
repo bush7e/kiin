@@ -4,9 +4,12 @@
 
 **หัวหน้าคณะ = visitor row 1 (user, 12 ธ.ค. 2569):** the head is typed once, at ชื่อผู้ขออนุญาต in section 1 (title dropdown + name) — that edits visitor row 1, whose name is read-only with a violet "★ หัวหน้าคณะ" chip (row 1 cannot be deleted); the form sends row 1 as `applicantName`. So the head takes the quiz, gets a QR and is row 1 on the FM-51110-60 list. Opening a saved request moves the row matching `applicantName` (`nameKey`) to the top, or adds it if missing. `assertComplete` still checks the head is in the list (`nameKey` in both person-key.ts files). A violet "หัวหน้าคณะ" chip marks that visitor on the request page and in the gate dialog.
 **คำนำหน้า (user, 12 ธ.ค. 2569):** the name field is a title dropdown (นาย/นาง/นางสาว/Mr./Mrs./Ms./อื่นๆ + free text) + name; the form composes `fullName` (Thai no space, English with a space; `composeName`/`splitTitle` in RequestForm.tsx) so the same person is written the same way every time — the API still stores one `fullName`. A title is required to submit. The form asks per visitor only **ชื่อ-สกุล, ตำแหน่ง, วันเดือนปีเกิด (3 dropdowns วัน/เดือน/ปี พ.ศ., `components/BirthDateInput.tsx`), นั่งรถคัน** — no ID number, no age box
-(age is computed from the birth date). Submit needs a birth date for everyone. **The ID number is recorded by the guard at ป้อม 1** (existing
+(age is computed from the birth date). Submit needs a birth date for everyone whose visitor type asks for it (since 16 ธ.ค. 2569 not the 4 visitor groups — [request-form.md](request-form.md)). **The ID number is recorded by the guard at ป้อม 1** (existing
 "กรอกเลขบัตร" box in the gate dialog; ป้อม 1 entry still refuses a visitor without one; the gate dialog shows the birth date to check against the card).
 Columns `RequestVisitor.birthDate` (@db.Date) + `trainingCode` (migration `20261212120000_visitor_birthdate_training_code`).
+**No birth date → person key `N:<name>`** (16 ธ.ค. 2569, `nameOnlyKey`; `passKeys` = every key a person's pass may be under). Allowed only for sets used by a type without
+a birth date (VISITOR, whose pass ends with the visit). Such a person has no ID ↔ name + birth link, so HR's history for them only shows once ป้อม 1 records the card;
+their TRAINING PersonRecord is moved to the ID number at that moment.
 **Training code:** every visitor gets a random 6-digit code on save (unique within the request, kept across edits by matching name + birth date;
 requests saved before this get codes when the link is opened). The host sees the codes on the form under each person, on the request detail
 ("รหัสอบรม" column) and in the link dialog ("ส่งให้ทีละคน — ลิงก์ + รหัสของคนนั้น", copy/share per person). Only the host and ADMIN get codes from the API.

@@ -25,6 +25,9 @@ Plan and the customer's 5 Google Forms: see memory `safety-training-plan.md`. On
   links sent earlier die; employees must reopen the dialog and resend.** This PC must stay on. Staff keep using :3000 as before. `allowedDevOrigins`
   includes `*.trycloudflare.com`. Behind the tunnel the client IP for the wrong-ID lock is the right-most non-loopback `X-Forwarded-For` hop (`ip()`).
   When IT goes live: set `PUBLIC_URL` and stop using the tunnel (the script is not needed in production).
+- **Per person since 16 ธ.ค. 2569 (user; [request-form.md](request-form.md)):** each visitor has their own set. `passesFor(visitors)` is keyed by visitor id; `GET /training/request/:id` returns
+  `sets[]` + `visitors[].set`; people without a set do not count in "ผ่าน n/m". The form shows one TrainingFormSection per set; still one link per request — the link page gets the set from
+  `identify` (after the code). จป.'s manual pass takes the name only for `nameOnly` sets. Notes below about "the request's set" mean the person's set.
 - **Visitor type → training set + pass validity (user, 14 ธ.ค. 2569):** `VisitorType.trainingSetId` (migration `20261214090000_visitor_type_training_set`):
   the 4 groups (รัฐ / สื่อ / เยี่ยมชม / ผู้ตรวจประเมิน) → VISITOR, ผู้รับเหมา → contractor set; picking a type on the form selects its set and **shows only that set** (user, 14 ธ.ค. 2569; `autoTrainingSetId` in RequestForm.tsx — the full list
   appears only for "อื่นๆ (ระบุเอง)" or a type with no set; drafts saved with another set switch to the type's set when opened).

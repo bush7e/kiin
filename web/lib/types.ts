@@ -35,7 +35,7 @@ export interface Named {
 
 export interface Master {
   departments: (Named & { code: string })[];
-  visitorTypes: (Named & { requiresOtherText: boolean; trainingSetId: number | null })[];
+  visitorTypes: (Named & { requiresOtherText: boolean; requiresBirthDate: boolean; trainingSetId: number | null })[];
   areas: (Named & { defaultRiskLevel: RiskLevel })[];
   measures: Named[];
   riskCriteria: { key: string; label: string }[];
@@ -91,6 +91,12 @@ export interface Visitor {
   factoryAccess?: boolean | null;
   /** รถที่นั่งมา (RequestVehicle.id) */
   vehicleId?: number | null;
+  /** ประเภท + ชุดอบรมของคนนี้ (รายคนตั้งแต่ 16 ธ.ค. 2569); null = ยังไม่เลือก. หน้าป้อมส่ง visitorType เป็นข้อความ */
+  visitorTypeId?: number | null;
+  visitorType?: (Named & { requiresOtherText: boolean; requiresBirthDate: boolean }) | string | null;
+  visitorTypeOther?: string | null;
+  trainingSetId?: number | null;
+  trainingSet?: { id: number; name: string; isActive: boolean } | null;
   /** รปภ. ตรวจขาออกแล้วพบปัญหา — ยังไม่ให้ออก รอ HR (ที่ป้อมเท่านั้น) */
   hold?: GateHold | null;
   /** เคยตรวจขาออกไม่ผ่านในการมาครั้งก่อน (นับจากเลขบัตร) */
@@ -98,6 +104,10 @@ export interface Visitor {
   /** ประวัติพฤติกรรมที่ HR บันทึก (ที่ป้อม) — null = ไม่มี */
   behavior?: { count: number; categories: string[]; last: string | null } | null;
 }
+
+/** "ผู้รับเหมา", or the job chosen / typed under "อื่นๆ" (gate screens already get it as text). */
+export const visitorTypeText = (v: Pick<Visitor, 'visitorType' | 'visitorTypeOther'>): string | null =>
+  typeof v.visitorType === 'string' ? v.visitorType : v.visitorTypeOther || v.visitorType?.name || null;
 
 export interface GateHold {
   id: number;
@@ -159,7 +169,7 @@ export interface RequestDetail extends RequestSummary {
   approvalDepartment: Named | null;
   visitorTypeOther: string | null;
   areaOther: string | null;
-  /** ชุดอบรมความปลอดภัยที่เลือก (ว่าง = ไม่มีชุดอบรมสำหรับงานนี้) */
+  /** ชุดอบรมของหัวหน้าคณะ (คนที่ 1) — ของแต่ละคนอยู่ที่ visitors[] */
   trainingSetId?: number | null;
   trainingSet?: { id: number; name: string; isActive: boolean } | null;
   /** รถที่นำเข้ามา: โซน + บัตรผ่านต่อคัน (user, 14 ธ.ค. 2569) */

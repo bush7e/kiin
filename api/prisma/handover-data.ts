@@ -34,11 +34,12 @@ type Data = {
  */
 const SET = { CONTRACTOR: 'ผู้รับเหมาชั้นต้น / ผู้รับเหมาช่วง', VISITOR: 'VISITOR (ผู้มาติดต่อ / เยี่ยมชม)' };
 const OTHER_SETS = ['ส่งของ / พัสดุ', 'รับ-ส่งน้ำตาล / กากน้ำตาล (โมลาส) / ไม้สับเชื้อเพลิง', 'ส่งน้ำมันและสารเคมี'];
-const TYPES: { name: string; set: string | null; other?: boolean }[] = [
-  { name: 'กลุ่มหน่วยงานภาครัฐและองค์กรอิสระ', set: SET.VISITOR },
-  { name: 'กลุ่มสื่อมวลชนและผู้ผลิตสื่อประชาสัมพันธ์', set: SET.VISITOR },
-  { name: 'กลุ่มคณะผู้เยี่ยมชมและศึกษาดูงาน', set: SET.VISITOR },
-  { name: 'กลุ่มคณะผู้ตรวจประเมินภายนอก', set: SET.VISITOR },
+// noBirth: the form does not ask these people's birth date (user, 16 ธ.ค. 2569)
+const TYPES: { name: string; set: string | null; other?: boolean; noBirth?: boolean }[] = [
+  { name: 'กลุ่มหน่วยงานภาครัฐและองค์กรอิสระ', set: SET.VISITOR, noBirth: true },
+  { name: 'กลุ่มสื่อมวลชนและผู้ผลิตสื่อประชาสัมพันธ์', set: SET.VISITOR, noBirth: true },
+  { name: 'กลุ่มคณะผู้เยี่ยมชมและศึกษาดูงาน', set: SET.VISITOR, noBirth: true },
+  { name: 'กลุ่มคณะผู้ตรวจประเมินภายนอก', set: SET.VISITOR, noBirth: true },
   { name: 'ผู้รับเหมา', set: SET.CONTRACTOR },
   { name: 'อื่นๆ', set: null, other: true },
 ];
@@ -55,7 +56,7 @@ async function applyTypesAndValidity() {
   for (const n of OTHER_SETS) await prisma.trainingSet.update({ where: { id: setId(n) }, data: { validUntilVisitEnd: false, validDays: 30 } });
 
   for (const [i, t] of TYPES.entries()) {
-    const data = { sortOrder: i + 1, requiresOtherText: !!t.other, isActive: true, trainingSetId: t.set ? setId(t.set) : null };
+    const data = { sortOrder: i + 1, requiresOtherText: !!t.other, requiresBirthDate: !t.noBirth, isActive: true, trainingSetId: t.set ? setId(t.set) : null };
     const found = await prisma.visitorType.findFirst({ where: { name: t.name }, orderBy: { id: 'asc' } });
     if (found) await prisma.visitorType.update({ where: { id: found.id }, data });
     else await prisma.visitorType.create({ data: { name: t.name, ...data } });

@@ -6,30 +6,38 @@ import { BirthDateInput } from './BirthDateInput';
 import { composeName, OTHER_TITLE, TITLES } from './RequestForm';
 import { Alert, Button, Field, Modal } from './ui';
 import { ZonePicker } from './zone-card';
-import type { RequestVehicle } from '@/lib/types';
+import type { Master, RequestDetail, RequestVehicle } from '@/lib/types';
+import type { TrainingSetOption } from './training';
+import { typeInfo, type TypeValue, VisitorTypeFields } from './visitor-type';
 export { NewTag } from './new-tag';
-import { api } from '@/lib/api';
+import { api, useApi } from '@/lib/api';
 
 /**
  * "เพิ่มผู้เข้าพื้นที่ (มาเพิ่มหน้างาน)": more people came than the approved list. No new approval — HR is told,
- * and the person must pass the request's quiz (or already hold a valid pass) before ป้อม 1 lets them in.
+ * and the person must pass the quiz of their own visitor type (or already hold a valid pass) before ป้อม 1 lets them in.
  */
-export function AddVisitorButton({ requestId, vehicles = [], onAdded }: { requestId: number; vehicles?: RequestVehicle[]; onAdded: () => void }) {
+export function AddVisitorButton({ requestId, head, vehicles = [], onAdded }: { requestId: number; /** person 1: the new person starts with the same type */ head?: RequestDetail['visitors'][number]; vehicles?: RequestVehicle[]; onAdded: () => void }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button size="sm" variant="outline" onClick={() => setOpen(true)}><UserPlus className="h-4 w-4" /> เพิ่มผู้เข้าพื้นที่ (มาเพิ่มหน้างาน)</Button>
-      {open && <AddVisitorDialog requestId={requestId} vehicles={vehicles} onClose={() => setOpen(false)} onAdded={onAdded} />}
+      {open && <AddVisitorDialog requestId={requestId} head={head} vehicles={vehicles} onClose={() => setOpen(false)} onAdded={onAdded} />}
     </>
   );
 }
 
-function AddVisitorDialog({ requestId, vehicles, onClose, onAdded }: { requestId: number; vehicles: RequestVehicle[]; onClose: () => void; onAdded: () => void }) {
+function AddVisitorDialog({ requestId, head, vehicles, onClose, onAdded }: { requestId: number; head?: RequestDetail['visitors'][number]; vehicles: RequestVehicle[]; onClose: () => void; onAdded: () => void }) {
   const [f, setF] = useState({ title: '', titleOther: '', name: '', position: '', birthDate: '', vehiclePlate: '' });
   // car: one already on the request (rides with it, takes its zone) / a new car / none — new car or none needs a zone
   const [car, setCar] = useState<string>(vehicles.length ? String(vehicles[0].id) : 'none');
   const [zone, setZone] = useState<boolean | null>(null);
   const known = vehicles.find((c) => String(c.id) === car);
+  const master = useApi<Master>('/master');
+  const trainingSets = useApi<TrainingSetOption[]>('/training/sets');
+  const [type, setType] = useState<TypeValue>({ visitorTypeId: head?.visitorTypeId ?? 0, visitorTypeOther: head?.visitorTypeOther ?? '', otherCustom: false, trainingSetId: head?.trainingSetId ?? 0 });
+  const types = master.data?.visitorTypes ?? [];
+  const sets = trainingSets.data ?? [];
+  const info = typeInfo(types, sets, type);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ fullName: string; trainingCode: string | null } | null>(null);
@@ -40,13 +48,14 @@ function AddVisitorDialog({ requestId, vehicles, onClose, onAdded }: { requestId
     setError(null);
     if (!f.title || (f.title === OTHER_TITLE && !f.titleOther.trim())) return setError('กรุณาเลือกคำนำหน้า');
     if (!f.name.trim()) return setError('กรุณากรอกชื่อ-สกุล');
-    if (!f.birthDate) return setError('กรุณาเลือกวันเกิดให้ครบ (วัน / เดือน / ปี)');
+    if (!info.done) return setError('กรุณาเลือกประเภทบุคคลภายนอก');
+    if (info.needsBirth && !f.birthDate) return setError('กรุณาเลือกวันเกิดให้ครบ (วัน / เดือน / ปี)');
     if (car === 'new' && !f.vehiclePlate.trim()) return setError('กรุณากรอกทะเบียนรถคันใหม่');
     if (!known && zone === null) return setError(car === 'new' ? 'กรุณาเลือกโซนของรถคันใหม่' : 'กรุณาเลือกโซนที่จะเข้า');
     setBusy(true);
     try {
       const r = await api<{ fullName: string; trainingCode: string | null }>(`/requests/${requestId}/visitors`, {
-        body: { fullName: composeName(f.title, f.titleOther, f.name), position: f.position, birthDate: f.birthDate, vehiclePlate: known ? known.plate : car === 'new' ? f.vehiclePlate : '', ...(!known && { factoryAccess: zone }) },
+        body: { fullName: composeName(f.title, f.titleOther, f.name), position: f.position, birthDate: info.needsBirth ? f.birthDate : null, visitorTypeId: type.visitorTypeId, visitorTypeOther: type.visitorTypeOther.trim(), trainingSetId: type.trainingSetId || null, vehiclePlate: known ? known.plate : car === 'new' ? f.vehiclePlate : '', ...(!known && { factoryAccess: zone }) },
       });
       setDone(r);
       onAdded();
@@ -97,7 +106,8 @@ function AddVisitorDialog({ requestId, vehicles, onClose, onAdded }: { requestId
               <input className="input min-w-0 flex-1" placeholder="ชื่อ นามสกุล" value={f.name} onChange={(e) => up('name', e.target.value)} />
             </div>
           </Field>
-          <Field label="วันเดือนปีเกิด" required><BirthDateInput value={f.birthDate} onChange={(v) => up('birthDate', v)} /></Field>
+          {master.data && trainingSets.data && <VisitorTypeFields types={types} sets={sets} value={type} onChange={setType} />}
+          {info.needsBirth && <Field label="วันเดือนปีเกิด" required><BirthDateInput value={f.birthDate} onChange={(v) => up('birthDate', v)} /></Field>}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="ตำแหน่ง"><input className="input" value={f.position} onChange={(e) => up('position', e.target.value)} /></Field>
             <Field label="นั่งรถคัน" required>

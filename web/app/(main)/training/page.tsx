@@ -58,6 +58,8 @@ interface TSet {
   isActive: boolean;
   sortOrder: number;
   passedCount: number;
+  /** used by visitor types without a birth date: passes are kept by name only */
+  nameOnly: boolean;
 }
 interface ManualRow {
   id: number;
@@ -91,7 +93,7 @@ export default function TrainingAdminPage() {
     <>
       <PageHeader
         title="ชุดอบรมความปลอดภัย"
-        subtitle="กฎระเบียบ คลิป และแบบทดสอบที่ผู้เข้าพื้นที่ต้องผ่านก่อนส่งคำขอ — แยกตามประเภทงาน ผลผ่านผูกกับเลขบัตรและใช้ได้ทุกคำขอจนหมดอายุ"
+        subtitle="กฎระเบียบ คลิป และแบบทดสอบที่ผู้เข้าพื้นที่ต้องผ่านก่อนส่งคำขอ — แยกตามประเภทงาน ผลผ่านผูกกับตัวคน ใช้ได้ทุกคำขอจนหมดอายุ"
         actions={<Button onClick={() => setEditSet('new')}><Plus className="h-4 w-4" /> เพิ่มชุดอบรม</Button>}
       />
       {error && <Alert>{error}</Alert>}
@@ -465,14 +467,16 @@ function ManualCard({ sets, rows, onSaved }: { sets: TSet[]; rows: ManualRow[]; 
   const [done, setDone] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const nameOnly = !!sets.find((s) => s.id === f.setId)?.nameOnly;
+
   async function save(e: FormEvent) {
     e.preventDefault();
-    if (!f.birthDate) return setError('กรุณาเลือกวันเกิด (วัน เดือน ปี ให้ครบ)');
+    if (!nameOnly && !f.birthDate) return setError('กรุณาเลือกวันเกิด (วัน เดือน ปี ให้ครบ)');
     setSaving(true);
     setError(null);
     setDone(null);
     try {
-      const r = await api<{ expiresAt: string }>('/training/manual', { body: f });
+      const r = await api<{ expiresAt: string }>('/training/manual', { body: { setId: f.setId, fullName: f.fullName, note: f.note, ...(!nameOnly && { birthDate: f.birthDate }) } });
       setDone(`บันทึกแล้ว: ${f.fullName} ผ่านการอบรม ใช้ได้ถึง ${fmtDate(r.expiresAt, 'long')} — ในแบบคำขอจะขึ้น “ผ่าน” ให้อัตโนมัติ`);
       setF((p) => ({ ...p, fullName: '', birthDate: '', note: '' }));
       onSaved();
@@ -487,7 +491,7 @@ function ManualCard({ sets, rows, onSaved }: { sets: TSet[]; rows: ManualRow[]; 
     <Card title="บันทึกผลอบรมหน้างาน (จป.)" icon={<ClipboardPen className="text-brand-700" />}>
       <p className="mb-4 text-sm text-slate-600">
         ใช้เมื่อผู้เข้าพื้นที่ทำในระบบไม่ได้ เช่น ไม่มีมือถือ อ่านหนังสือไม่คล่อง หรืออินเทอร์เน็ต/คลิปใช้ไม่ได้ — จป. อบรมด้วยตัวเองแล้วบันทึกผลที่นี่
-        ผลผูกกับชื่อ + วันเกิด เหมือนสอบในระบบ (ชื่อต้องสะกดตรงกับในคำขอ)
+        {nameOnly ? 'ชุดนี้ผลผูกกับชื่ออย่างเดียว' : 'ผลผูกกับชื่อ + วันเกิด'} เหมือนสอบในระบบ (คำนำหน้าและชื่อต้องสะกดตรงกับในคำขอ)
       </p>
       <form onSubmit={save} className="grid gap-3 sm:grid-cols-2">
         <Field label="ชุดอบรม" required>
@@ -496,7 +500,7 @@ function ManualCard({ sets, rows, onSaved }: { sets: TSet[]; rows: ManualRow[]; 
           </select>
         </Field>
         <Field label="ชื่อ - สกุล" required><input className="input" value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} required /></Field>
-        <Field label="วันเดือนปีเกิด" required><BirthDateInput value={f.birthDate} onChange={(birthDate) => setF((p) => ({ ...p, birthDate }))} /></Field>
+        {!nameOnly && <Field label="วันเดือนปีเกิด" required><BirthDateInput value={f.birthDate} onChange={(birthDate) => setF((p) => ({ ...p, birthDate }))} /></Field>}
         <Field label="หมายเหตุ (อบรมอย่างไร / ที่ไหน)" required><input className="input" placeholder="เช่น อบรมด้วยวาจาที่ป้อม 1 เพราะไม่มีมือถือ" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} required /></Field>
         <div className="sm:col-span-2">
           {error && <div className="mb-2"><Alert>{error}</Alert></div>}
@@ -511,7 +515,7 @@ function ManualCard({ sets, rows, onSaved }: { sets: TSet[]; rows: ManualRow[]; 
             {rows.map((r) => (
               <li key={r.id} className="flex flex-wrap items-baseline gap-x-2 rounded-xl bg-slate-50 px-3 py-2">
                 <b className="text-slate-800">{r.fullName}</b>
-                <span className="font-mono text-xs text-slate-500">{r.idCardNo.startsWith('P:') ? `เกิด ${fmtBirth(r.idCardNo.split('|')[1])}` : fmtIdCard(r.idCardNo)}</span>
+                <span className="font-mono text-xs text-slate-500">{r.idCardNo.startsWith('N:') ? 'ชื่ออย่างเดียว' : r.idCardNo.startsWith('P:') ? `เกิด ${fmtBirth(r.idCardNo.split('|')[1])}` : fmtIdCard(r.idCardNo)}</span>
                 <span className="text-xs text-slate-600">· {r.setName} · โดย {r.by} {fmtDateTime(r.finishedAt)}{r.expiresAt && ` · ถึง ${fmtDate(r.expiresAt)}`}</span>
                 {r.note && <span className="w-full text-xs text-slate-500">{r.note}</span>}
               </li>

@@ -184,7 +184,10 @@ model VisitorType {
   /// ชุดอบรมที่แบบคำขอเลือกให้อัตโนมัติเมื่อเลือกประเภทนี้ (ว่าง = ผู้ขอเลือกเอง; "อื่นๆ" เลือกจากชุดที่ไม่ผูกกับประเภทใด)
   trainingSetId     Int?
   trainingSet       TrainingSet? @relation(fields: [trainingSetId], references: [id], onDelete: SetNull)
+  /// false = ไม่ต้องกรอกวันเกิดในแบบคำขอ (ภาครัฐ / สื่อ / เยี่ยมชม / ผู้ตรวจประเมิน — user, 16 ธ.ค. 2569)
+  requiresBirthDate Boolean   @default(true)
   requests          Request[]
+  visitors          RequestVisitor[]
 
   @@map("visitor_types")
 }
@@ -269,7 +272,7 @@ model Request {
   photoRequested Boolean @default(false)
   photoReason    String?
 
-  // ส่วนที่ 3
+  // ส่วนที่ 3 — since 16 ธ.ค. 2569 chosen per person (RequestVisitor); these keep the head's (person 1) choice: the FM form prints it
   visitorTypeId     Int
   visitorType       VisitorType  @relation(fields: [visitorTypeId], references: [id])
   visitorTypeOther  String?
@@ -368,6 +371,12 @@ model RequestVisitor {
   vehicle             RequestVehicle? @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
   /// โซนของคนนี้: ตามรถที่นั่งมา หรือเลือกเองเมื่อไม่มีรถ (null = คำขอเก่า ใช้ Request.factoryAccess)
   factoryAccess       Boolean?
+  /// ประเภทบุคคลภายนอก + ชุดอบรมของคนนี้ (user, 16 ธ.ค. 2569: เลือกเป็นรายคน); null = ร่างที่ยังไม่เลือก
+  visitorTypeId       Int?
+  visitorType         VisitorType?    @relation(fields: [visitorTypeId], references: [id])
+  visitorTypeOther    String?
+  trainingSetId       Int?
+  trainingSet         TrainingSet?    @relation(fields: [trainingSetId], references: [id])
 
   @@index([vehiclePlate])
   @@index([fullName])
@@ -672,6 +681,7 @@ model TrainingSet {
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
   requests    Request[]
+  visitors    RequestVisitor[]
   visitorTypes VisitorType[]
   views       TrainingView[]
   attempts    TrainingAttempt[]

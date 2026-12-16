@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { Roles } from '../common/auth';
 import { parseDateOnly, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
+import { typeLabels } from '../common/visitor-type';
 import { FACTORY_LIMIT_MIN, minutesSince, orgKeyOf, pastOverstays, plateKeyOf } from '../gate/factory-timer';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -29,7 +30,7 @@ export class VehiclesController {
       where: { request: { status: { in: ['APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'] }, visitDateFrom: { lte: d }, visitDateTo: { gte: d } } },
       orderBy: [{ requestId: 'asc' }, { seq: 'asc' }],
       include: {
-        visitors: { orderBy: { seq: 'asc' }, select: { id: true, fullName: true, position: true, gateStatus: true, inFactory: true, addedLateAt: true } },
+        visitors: { orderBy: { seq: 'asc' }, select: { id: true, fullName: true, position: true, gateStatus: true, inFactory: true, addedLateAt: true, visitorType: { select: { name: true } }, visitorTypeOther: true } },
         request: {
           select: {
             id: true, requestNo: true, status: true, applicantName: true, applicantOrg: true, applicantPhone: true, purpose: true,
@@ -81,7 +82,7 @@ export class VehiclesController {
         request: {
           id: r.id, requestNo: r.requestNo, status: r.status, applicantName: r.applicantName, applicantOrg: r.applicantOrg, applicantPhone: r.applicantPhone,
           purpose: r.purpose, visitDateFrom: r.visitDateFrom, visitDateTo: r.visitDateTo, timeFrom: r.timeFrom, timeTo: r.timeTo,
-          visitorType: r.visitorTypeOther || r.visitorType.name, host: r.requester, approvalDepartment: r.approvalDepartment?.name ?? null,
+          visitorType: typeLabels({ ...r, visitors: c.visitors }).join(' · '), host: r.requester, approvalDepartment: r.approvalDepartment?.name ?? null,
           areas: [...r.areas.map((a) => a.area.name), ...(r.areaOther ? [`อื่นๆ: ${r.areaOther}`] : [])],
         },
       };

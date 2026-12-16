@@ -32,6 +32,11 @@ export class VisitorDto {
   @IsOptional() @IsInt() idCardCopyId?: number | null;
   /** โซนของคนที่ไม่ได้นำรถมา (คนในรถใช้โซนของรถ) */
   @IsOptional() @IsBoolean() factoryAccess?: boolean | null;
+  /** ประเภทบุคคลภายนอกของคนนี้ (user, 16 ธ.ค. 2569); ไม่ส่งมา = ใช้ของคำขอ (ฟอร์มรุ่นเก่า), null = ยังไม่เลือก */
+  @IsOptional() @IsInt() visitorTypeId?: number | null;
+  @IsOptional() @IsString() @MaxLength(200) visitorTypeOther?: string | null;
+  /** ชุดอบรมของคนนี้ — ใช้เฉพาะประเภทที่ไม่ได้ผูกชุดไว้ ที่เหลือ server เลือกให้เอง */
+  @IsOptional() @IsInt() trainingSetId?: number | null;
 }
 
 /** รถที่นำเข้ามา — โซนต่อคัน (user, 14 ธ.ค. 2569) */
@@ -46,8 +51,12 @@ export class AddVisitorDto {
   @IsString() @MinLength(1) @MaxLength(150) fullName: string;
   @IsOptional() @IsString() @MaxLength(100) position?: string;
   @IsOptional() @IsString() @MaxLength(100) vehiclePlate?: string;
-  /** วันเกิด YYYY-MM-DD (ค.ศ.) — required: the training pass is keyed by name + birth date */
-  @Matches(DATE, { message: 'กรุณาระบุวันเกิด' }) birthDate: string;
+  /** วันเกิด YYYY-MM-DD (ค.ศ.) — required unless the person's type does not ask for it */
+  @IsOptional() @Matches(DATE, { message: 'วันเกิดไม่ถูกต้อง' }) birthDate?: string | null;
+  /** ประเภทของคนนี้; ไม่ส่งมา = ตามหัวหน้าคณะ */
+  @IsOptional() @IsInt() visitorTypeId?: number | null;
+  @IsOptional() @IsString() @MaxLength(200) visitorTypeOther?: string | null;
+  @IsOptional() @IsInt() trainingSetId?: number | null;
   /** โซน — ใช้เมื่อไม่มีรถ หรือรถคันใหม่ (รถคันเดิมใช้โซนของรถ) */
   @IsOptional() @IsBoolean() factoryAccess?: boolean | null;
 }

@@ -35,7 +35,7 @@ import { IdCardCopyLink } from '@/components/idcard-copy';
 import { PhotoLink } from '@/components/photo-viewer';
 import { fmtOver } from '@/components/gate-shared';
 import { ShieldAlert as BehaviorIcon } from 'lucide-react';
-import type { AssessmentResult, Master, RequestDetail, RequestStatus } from '@/lib/types';
+import { type AssessmentResult, type Master, type RequestDetail, type RequestStatus, visitorTypeText } from '@/lib/types';
 import { withBase } from '@/lib/base-path';
 
 const RESULT_STYLE: Record<AssessmentResult, string> = {
@@ -175,12 +175,12 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
                 รายชื่อผู้เข้าพื้นที่ ({r.visitors.length} คน)
                 {r.visitors.some((v) => v.addedLateAt) && <span className="ml-2 text-xs font-medium text-rose-600">· เพิ่มหน้างาน {r.visitors.filter((v) => v.addedLateAt).length} คน</span>}
               </h3>
-              {canAddLate && (r.trainingSet?.isActive
-                ? <AddVisitorButton requestId={r.id} vehicles={r.vehicles ?? []} onAdded={() => void reload()} />
+              {canAddLate && (r.visitors.some((v) => v.trainingSet?.isActive)
+                ? <AddVisitorButton requestId={r.id} head={r.visitors[0]} vehicles={r.vehicles ?? []} onAdded={() => void reload()} />
                 : <span className="text-xs text-slate-500">มาเพิ่มหน้างานไม่ได้ — คำขอนี้ไม่มีชุดอบรมความปลอดภัย (ยื่นคำขอใหม่)</span>)}
             </div>
             {/* Since 12 ธ.ค. 2569: birth date on the form, ID number recorded by the guard at ป้อม 1, a training code per person (host only). */}
-            <Table head={['ลำดับ', 'ชื่อ - สกุล', 'วันเกิด / อายุ', ...(showId ? ['เลขบัตร (ป้อม 1)'] : []), ...(hasCopies ? ['สำเนาบัตร'] : []), ...(hasCodes ? ['รหัสอบรม'] : []), 'ตำแหน่ง', 'ทะเบียนรถ', 'สถานะที่ป้อม']}>
+            <Table head={['ลำดับ', 'ชื่อ - สกุล', 'ประเภท', 'วันเกิด / อายุ', ...(showId ? ['เลขบัตร (ป้อม 1)'] : []), ...(hasCopies ? ['สำเนาบัตร'] : []), ...(hasCodes ? ['รหัสอบรม'] : []), 'ตำแหน่ง', 'ทะเบียนรถ', 'สถานะที่ป้อม']}>
               {r.visitors.map((v) => (
                 <tr key={v.id}>
                   <td className="px-3 py-2">{v.seq}</td>
@@ -191,6 +191,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
                     {v.priorVisitChecked && <span className="ml-2 whitespace-nowrap rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 ring-1 ring-inset ring-blue-200">จป. ยืนยัน: เคยมาแล้ว</span>}
                     {(v.factoryAccess ?? r.factoryAccess) && v.handbookAt && <span className="ml-2 whitespace-nowrap rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium text-green-800 ring-1 ring-inset ring-green-200">รับคู่มือแล้ว {fmtDateTime(v.handbookAt)}</span>}
                   </td>
+                  <td className="min-w-36 px-3 py-2 text-[13px]">{visitorTypeText(v) ?? '-'}</td>
                   <td className="whitespace-nowrap px-3 py-2">{v.birthDate ? <>{fmtBirth(v.birthDate)}<div className="text-xs text-slate-500">{v.age != null && `${v.age} ปี`}</div></> : v.age != null ? `${v.age} ปี` : '-'}</td>
                   {showId && <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px]">{fmtIdCard(v.idCardNo) || <span className="font-sans text-xs text-slate-400">รปภ. บันทึกตอนเข้า</span>}</td>}
                   {hasCopies && <td className="whitespace-nowrap px-3 py-2">
@@ -254,7 +255,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
                 {r.photoRequested ? <span className="flex items-center gap-1 text-amber-700"><Camera className="h-4 w-4" /> ต้องการ — {r.photoReason}</span> : 'ไม่ต้องการ'}
               </Info>
               <Info label="ฝ่ายที่ขออนุมัติ (ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่)" wide>{r.approvalDepartment?.name ?? '-'}{r.approver && ` — ผู้อนุมัติ ${r.approver.fullName}`}{!r.approver && r.pendingApprovers.length > 0 && ` — ผู้อนุมัติ ${r.pendingApprovers.map((p) => p.fullName).join(' หรือ ')}`}</Info>
-              <Info label="ประเภทบุคคลภายนอก">{r.visitorType.name}{r.visitorTypeOther && `: ${r.visitorTypeOther}`}</Info>
+              <Info label="ประเภทบุคคลภายนอก">{[...new Set(r.visitors.map(visitorTypeText).filter(Boolean))].join(' · ') || r.visitorTypeOther || r.visitorType.name}</Info>
             </dl>
           </Card>
 

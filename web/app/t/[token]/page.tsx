@@ -2,14 +2,14 @@
 
 /**
  * Door 2 — the self-service training page a visitor opens from the link the employee sent (no login).
- * The visitor types their own ID number (it must be one on that request), reads the rules, watches the clip
- * and takes the quiz on their own phone. The page never lists anyone's name or ID number.
+ * The visitor types their own 6-digit code, then gets the training of their own visitor type: rules, clip and quiz on
+ * their own phone. The page never lists anyone's name.
  */
 import { Check, ChevronLeft, ChevronRight, CircleAlert, KeyRound, PlayCircle, RotateCcw, ShieldCheck, Trophy } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Brand } from '@/components/Brand';
-import { type AttemptResult, QuizCard, ResultCard, RulesCard, type TakeData, TrainingVideo, validityLabel, type View } from '@/components/training';
+import { type AttemptResult, QuizCard, ResultCard, RulesCard, type TakeData, TrainingVideo, type View } from '@/components/training';
 import { Alert, Button, cx, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { fmtDate } from '@/lib/format';
@@ -20,11 +20,12 @@ interface LinkInfo {
   visitDateTo: string;
   open: boolean;
   closedReason: string | null;
-  set: TakeData | null;
 }
 
 interface Me {
   fullName: string;
+  /** training set of this person's visitor type (user, 16 ธ.ค. 2569: the type is per person) */
+  set: TakeData;
   pass: { score: number | null; total: number | null; expiresAt: string | null; method: string } | null;
 }
 
@@ -57,7 +58,7 @@ export default function LinkTrainingPage() {
     window.scrollTo({ top: 0 });
   }, [step, q]);
 
-  const t = info?.set ?? null;
+  const t = me?.set ?? null;
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError(null);
@@ -70,8 +71,8 @@ export default function LinkTrainingPage() {
     }
   };
 
-  const startQuiz = () => {
-    setAnswers(Array(t?.questions.length ?? 0).fill(null));
+  const startQuiz = (set: TakeData | null = t) => {
+    setAnswers(Array(set?.questions.length ?? 0).fill(null));
     setQ(0);
     setResult(null);
     setStartedAt(Date.now());
@@ -90,9 +91,9 @@ export default function LinkTrainingPage() {
       const v = await api<View>(`${base}/views`, { body: { idCardNo: id } });
       setView(v);
       setAck(false);
-      if (t?.rules.length) setStep('rules');
-      else if (t?.videoUrl) setStep('video');
-      else startQuiz();
+      if (r.set.rules.length) setStep('rules');
+      else if (r.set.videoUrl) setStep('video');
+      else startQuiz(r.set);
     });
 
   const markView = (patch: { rulesAck?: boolean; videoEnded?: boolean }) =>
@@ -142,7 +143,7 @@ export default function LinkTrainingPage() {
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/25"><ShieldCheck className="h-6 w-6" /></span>
             <div className="min-w-0 flex-1">
               <div className="text-xs text-blue-100">อบรมความปลอดภัยก่อนเข้าพื้นที่</div>
-              <div className="text-lg font-bold leading-snug">{t?.name ?? (info ? 'ลิงก์อบรม' : '…')}</div>
+              <div className="text-lg font-bold leading-snug">{t?.name ?? (info ? 'กรอกรหัสเพื่อเริ่มอบรม' : '…')}</div>
               {info && (
                 <div className="mt-0.5 text-xs text-blue-100">
                   {info.org} · เข้าพื้นที่ {fmtDate(info.visitDateFrom)}{info.visitDateTo !== info.visitDateFrom && ` – ${fmtDate(info.visitDateTo)}`}
@@ -175,7 +176,7 @@ export default function LinkTrainingPage() {
           <Closed text={loadError} />
         ) : !info ? (
           <Spinner />
-        ) : !info.open || !t ? (
+        ) : !info.open ? (
           <Closed text={info.closedReason ?? 'ลิงก์นี้ใช้ไม่ได้แล้ว'} />
         ) : step === 'id' ? (
           <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-6">
@@ -208,13 +209,11 @@ export default function LinkTrainingPage() {
               </Button>
             </form>
             <ul className="mt-5 space-y-1.5 text-xs text-slate-500">
-              {t.rules.length > 0 && <li>• อ่านกฎระเบียบ {t.rules.length} ข้อ</li>}
-              {t.videoUrl && <li>• ดูคลิปความปลอดภัยให้จบ</li>}
-              <li>• ทำแบบทดสอบ {t.questions.length} ข้อ ตอบถูก {t.passScore} ข้อขึ้นไปจึงผ่าน (ไม่ผ่านทำใหม่ได้)</li>
-              <li>• ผ่านแล้วใช้ได้ {validityLabel(t)}{t.validUntilVisitEnd ? '' : ' — มาครั้งหน้าไม่ต้องสอบซ้ำ'}</li>
+              <li>• ดูคลิปความปลอดภัยให้จบ (บางประเภทงานมีกฎระเบียบให้อ่านก่อน)</li>
+              <li>• ทำแบบทดสอบ — ไม่ผ่านทำใหม่ได้</li>
             </ul>
           </div>
-        ) : step === 'done' && me ? (
+        ) : !t ? null : step === 'done' && me ? (
           <Done name={me.fullName} expiresAt={me.pass?.expiresAt ?? null} already onNext={restart} />
         ) : step === 'rules' ? (
           <RulesCard rulesTitle={t.rulesTitle} rules={t.rules} hint="อ่านให้ครบทุกข้อ" />
@@ -265,7 +264,7 @@ export default function LinkTrainingPage() {
             ) : step === 'video' ? (
               <>
                 {t.rules.length ? <Button type="button" variant="ghost" onClick={() => setStep('rules')}><ChevronLeft className="h-4 w-4" /> กฎระเบียบ</Button> : <span />}
-                <Button type="button" disabled={!view?.videoEndedAt} onClick={startQuiz}>
+                <Button type="button" disabled={!view?.videoEndedAt} onClick={() => startQuiz()}>
                   ถัดไป: ทำแบบทดสอบ <ChevronRight className="h-4 w-4" />
                 </Button>
               </>
@@ -283,7 +282,7 @@ export default function LinkTrainingPage() {
                 <Button type="button" variant="ghost" onClick={() => setStep(t.videoUrl ? 'video' : t.rules.length ? 'rules' : 'quiz')}>
                   {t.videoUrl ? 'ดูคลิปอีกครั้ง' : t.rules.length ? 'อ่านกฎอีกครั้ง' : ''}
                 </Button>
-                <Button type="button" onClick={startQuiz}><RotateCcw className="h-4 w-4" /> ทำใหม่</Button>
+                <Button type="button" onClick={() => startQuiz()}><RotateCcw className="h-4 w-4" /> ทำใหม่</Button>
               </>
             )}
           </div>

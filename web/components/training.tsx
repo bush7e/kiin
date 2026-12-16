@@ -24,14 +24,14 @@ import {
   XCircle,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, useApi } from '@/lib/api';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import { normalizeIdCard, validIdCard } from '@/lib/idcard';
 
-/** Training key of a person: "P:<name>|<birth date>" (new) or an ID number (older requests). */
-const keyOf = (k: string) => (k.startsWith('P:') ? k : normalizeIdCard(k));
-const keyOk = (k: string) => (k.startsWith('P:') ? /\|\d{4}-\d{2}-\d{2}$/.test(k) : validIdCard(k));
+/** Training key of a person: "P:<name>|<birth date>", "N:<name>" (types without a birth date) or an ID number (older requests). */
+const keyOf = (k: string) => (/^[PN]:/.test(k) ? k : normalizeIdCard(k));
+const keyOk = (k: string) => (k.startsWith('P:') ? /\|\d{4}-\d{2}-\d{2}$/.test(k) : k.startsWith('N:') ? k.length > 2 : validIdCard(k));
 import { Alert, Button, Card, cx, Modal, Spinner } from './ui';
 import { BASE_PATH, withBase } from '@/lib/base-path';
 
@@ -204,7 +204,7 @@ export function TrainingVideo({ url, onEnded }: { url: string; onEnded: () => vo
 export function TrainingChip({ status, loading }: { status?: PersonStatus | null; loading?: boolean }) {
   const base = 'inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset';
   if (loading) return <span className={cx(base, 'bg-slate-50 text-slate-500 ring-slate-200')}><Loader2 className="h-3 w-3 animate-spin" /> ตรวจสอบ…</span>;
-  if (!status) return <span className={cx(base, 'bg-slate-50 text-slate-500 ring-slate-200')}>กรอกเลขบัตรก่อน</span>;
+  if (!status) return <span className={cx(base, 'bg-slate-50 text-slate-500 ring-slate-200')}>กรอกวันเกิดก่อน</span>;
   if (status.pass) {
     return (
       <span className={cx(base, 'bg-green-50 text-green-800 ring-green-200')}>
@@ -248,11 +248,14 @@ export function useTrainingStatus(setId: number | null, people: Trainee[]) {
 
 // ---------- the form section (door 1) ----------
 
-export function TrainingFormSection({ set, people, requestId, onAllPassed, onPrepareLink }: {
+/** One training set with the people who need it — a party with several visitor types gets one of these per set. */
+export function TrainingFormSection({ set, people, requestId, autoLink, onAllPassed, onPrepareLink }: {
   set: TrainingSetOption;
   people: Trainee[];
   requestId?: number;
-  onAllPassed: (ok: boolean) => void;
+  /** open the link dialog when the page was just saved for it (?link=1) — only one section of the page does */
+  autoLink?: boolean;
+  onAllPassed: (setId: number, ok: boolean) => void;
   /** Saves the form and returns the request id (null = the page is moving to the saved request). */
   onPrepareLink?: () => Promise<number | null>;
 }) {
@@ -267,7 +270,7 @@ export function TrainingFormSection({ set, people, requestId, onAllPassed, onPre
   const missingId = named.filter((p) => !keyOk(p.idCardNo));
   const passed = named.filter((p) => of(p)?.pass).length;
   const allPassed = named.length > 0 && passed === named.length;
-  useEffect(() => onAllPassed(allPassed), [allPassed, onAllPassed]);
+  useEffect(() => onAllPassed(set.id, allPassed), [set.id, allPassed, onAllPassed]);
   const pct = named.length ? Math.round((passed / named.length) * 100) : 0;
   const canStart = named.length > 0 && missingId.length === 0 && !allPassed;
 
@@ -297,13 +300,13 @@ export function TrainingFormSection({ set, people, requestId, onAllPassed, onPre
   // A new request was just saved for the link: its edit page opens with ?link=1 → show the dialog straight away.
   const autoOpened = useRef(false);
   useEffect(() => {
-    if (autoOpened.current || !requestId || !onPrepareLink || !canStart) return;
+    if (!autoLink || autoOpened.current || !requestId || !onPrepareLink) return;
     if (new URLSearchParams(window.location.search).get('link') !== '1') return;
     autoOpened.current = true;
     window.history.replaceState(null, '', window.location.pathname);
     setLinkFor(requestId);
     setLinkOut(true);
-  }, [requestId, onPrepareLink, canStart]);
+  }, [requestId, onPrepareLink, autoLink]);
 
   return (
     <div className="space-y-4">
@@ -366,7 +369,7 @@ export function TrainingFormSection({ set, people, requestId, onAllPassed, onPre
       ) : (
         <div className="space-y-1 text-xs text-slate-500">
           <p><b className="text-slate-600">ทำบนเครื่องนี้</b> (มีผู้เข้าพื้นที่อยู่ด้วย): อ่านกฎ → ดูคลิปพร้อมกันครั้งเดียว → แต่ละคนแตะชื่อตัวเองทำแบบทดสอบ</p>
-          {onPrepareLink && <p><b className="text-slate-600">หรือส่งลิงก์</b> ให้ผู้เข้าพื้นที่ทำเองบนมือถือ — แต่ละคนกรอกเลขบัตรของตัวเอง ผลจะขึ้นในรายชื่อด้านบนเอง</p>}
+          {onPrepareLink && <p><b className="text-slate-600">หรือส่งลิงก์</b> ให้ผู้เข้าพื้นที่ทำเองบนมือถือ — แต่ละคนกรอกรหัส 6 หลักของตัวเอง ผลจะขึ้นในรายชื่อด้านบนเอง</p>}
           <p>คนที่เคยผ่านชุดนี้และยังไม่หมดอายุไม่ต้องทำซ้ำ</p>
           <p className="font-medium text-brand-700">ส่งคำขอได้เลยแม้ยังอบรมไม่ครบ — ผู้เข้าพื้นที่ทำต่อผ่านลิงก์ได้จนถึงวันเข้าพื้นที่ และ จป. จะตรวจว่าทุกคนผ่านก่อนอนุมัติ</p>
         </div>
@@ -375,9 +378,6 @@ export function TrainingFormSection({ set, people, requestId, onAllPassed, onPre
       {linkFor && (
         <TrainingLinkDialog
           requestId={linkFor}
-          setName={set.name}
-          passed={passed}
-          total={named.length}
           onClose={() => {
             setLinkFor(null);
             void reload();
@@ -411,7 +411,7 @@ interface LinkInfo {
   baseUrl: string | null;
   lanUrl?: string | null;
   /** each visitor's own 6-digit code */
-  people?: { fullName: string; code: string | null }[];
+  people?: { fullName: string; code: string | null; setName: string }[];
 }
 
 /** Copy that also works on plain http (LAN address), where navigator.clipboard is not available. */
@@ -432,7 +432,17 @@ async function copyText(text: string) {
   }
 }
 
-export function TrainingLinkDialog({ requestId, setName, passed, total, onClose }: { requestId: number; setName: string; passed: number; total: number; onClose: () => void }) {
+/** One link for the whole party, whatever each person's set is: the page asks for the code and shows that person's own training. */
+export function TrainingLinkDialog({ requestId, onClose }: { requestId: number; onClose: () => void }) {
+  const standing = useApi<RequestTraining>(`/training/request/${requestId}`);
+  const need = (standing.data?.visitors ?? []).filter((v) => v.set?.isActive);
+  const total = need.length;
+  const passed = need.filter((v) => v.pass).length;
+  const reloadStanding = standing.reload;
+  useEffect(() => {
+    const t = setInterval(() => void reloadStanding(), 10_000);
+    return () => clearInterval(t);
+  }, [reloadStanding]);
   const [info, setInfo] = useState<LinkInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -458,10 +468,10 @@ export function TrainingLinkDialog({ requestId, setName, passed, total, onClose 
   // On localhost nobody else can open the link, so use this PC's office-network address instead (when known).
   const here = typeof window !== 'undefined' && /^(localhost|127.)/.test(window.location.hostname) ? (info?.lanUrl ? info.lanUrl + BASE_PATH : null) : null;
   const url = info?.token ? `${info.baseUrl ?? here ?? window.location.origin + BASE_PATH}/t/${info.token}` : '';
-  const message = `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด (${setName})\nเปิดลิงก์แล้วกรอกรหัส 6 หลักของคุณ ดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}`;
+  const message = `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด\nเปิดลิงก์แล้วกรอกรหัส 6 หลักของคุณ ดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}`;
   // One message per person: the link + that person's own code.
-  const personMessage = (p: { fullName: string; code: string | null }) =>
-    `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด (${setName})\nคุณ ${p.fullName}\nรหัสของคุณ: ${p.code}\nเปิดลิงก์ กรอกรหัสนี้ แล้วดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}`;
+  const personMessage = (p: { fullName: string; code: string | null; setName: string }) =>
+    `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด (${p.setName})\nคุณ ${p.fullName}\nรหัสของคุณ: ${p.code}\nเปิดลิงก์ กรอกรหัสนี้ แล้วดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}`;
   const lan = /^http:\/\/(localhost|127\.|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url);
 
   const copy = async (what: string, text?: string) => {
@@ -512,7 +522,7 @@ export function TrainingLinkDialog({ requestId, setName, passed, total, onClose 
               <ul className="divide-y divide-slate-100">
                 {info.people.map((p, i) => (
                   <li key={i} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                    <span className="min-w-0 flex-1 text-sm font-medium text-slate-800">{p.fullName}</span>
+                    <span className="min-w-0 flex-1 text-sm font-medium text-slate-800">{p.fullName}<span className="block text-xs font-normal text-slate-500">{p.setName}</span></span>
                     <span className="rounded-md bg-slate-50 px-2 py-0.5 font-mono text-base font-bold tracking-[0.2em] text-navy-800 ring-1 ring-slate-200">{p.code}</span>
                     <Button type="button" size="sm" variant={copied === `p${i}` ? 'success' : 'outline'} onClick={() => void copy(`p${i}`, personMessage(p))}>
                       {copied === `p${i}` ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied === `p${i}` ? 'คัดลอกแล้ว' : 'คัดลอก'}
@@ -959,14 +969,16 @@ export function TrainingRunner({ setId, people, requestId, onClose }: { setId: n
 type AnswerRow = { seq: number; text: string; choices: string[]; chosen: number; correct: number };
 
 interface RequestTraining {
-  set: { id: number; name: string; isActive: boolean } | null;
-  views: { id: number; by: string; viaLink?: boolean; createdAt: string; rulesAckAt: string | null; videoEndedAt: string | null }[];
+  /** every set used in the party (each person has the one of their visitor type); [] = no training at all */
+  sets: { id: number; name: string; isActive: boolean }[];
+  views: { id: number; setId: number; by: string; viaLink?: boolean; createdAt: string; rulesAckAt: string | null; videoEndedAt: string | null }[];
   canSeeAnswers: boolean;
   /** set for the host / admin: whether the self-service link can still be sent */
   link: { open: boolean } | null;
   visitors: {
     visitorId: number;
     fullName: string;
+    set: { id: number; name: string; isActive: boolean } | null;
     pass: (PassInfo & { note: string | null; by: string; thisRequest: boolean; requestNo: string | null }) | null;
     attempts: {
       id: number;
@@ -997,26 +1009,35 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
   const [linkOpen, setLinkOpen] = useState(false);
   /** visitor rows whose details (pass line + every sitting) are shown; all closed at first, the status chip stays visible */
   const [openRows, setOpenRows] = useState<number[]>([]);
-  const passed = data ? data.visitors.filter((v) => v.pass).length : 0;
-  const total = data?.visitors.length ?? 0;
+  // People whose visitor type has no training set do not count.
+  const need = (data?.visitors ?? []).filter((v) => v.set);
+  const passed = need.filter((v) => v.pass).length;
+  const total = need.length;
+  const hasSets = !!data?.sets.length;
   const allPassed = total > 0 && passed === total;
   // Visitors may still be training on their phones: keep the standing fresh while someone has not passed.
   useEffect(() => {
-    if (!data?.set || allPassed) return;
+    if (!hasSets || allPassed) return;
     const t = setInterval(() => void reload(), 15_000);
     return () => clearInterval(t);
-  }, [data?.set, allPassed, reload]);
+  }, [hasSets, allPassed, reload]);
 
   if (error) return <Alert>{error}</Alert>;
   if (!data) return null;
-  if (!data.set) {
+  if (!hasSets) {
     return variant === 'assess' ? (
       <Alert kind="warning">
-        <b>คำขอนี้ไม่ได้เลือกชุดอบรมความปลอดภัย</b> — ถ้างานนี้ต้องอบรม ให้ “ส่งกลับแก้ไข” เพื่อให้ผู้ขอเลือกชุดอบรมในส่วนที่ 5
+        <b>คำขอนี้ไม่ได้เลือกชุดอบรมความปลอดภัย</b> — ถ้างานนี้ต้องอบรม ให้ “ส่งกลับแก้ไข” เพื่อให้ผู้ขอเลือกประเภท / ชุดอบรมของแต่ละคนในส่วนที่ 3
       </Alert>
     ) : null;
   }
-  const view = [...data.views].reverse().find((v) => v.videoEndedAt || v.rulesAckAt);
+  // latest sitting (rules read / clip finished) of each set
+  const latest = data.sets.flatMap((s) => {
+    const view = [...data.views].reverse().find((v) => v.setId === s.id && (v.videoEndedAt || v.rulesAckAt));
+    return view ? [{ set: s, view }] : [];
+  });
+  const many = data.sets.length > 1;
+  const noSet = data.visitors.filter((v) => !v.set);
   const quizzes = (v: RequestTraining['visitors'][number]) => v.attempts.filter((a) => a.method === 'QUIZ');
   const showDetail = variant === 'assess' || data.canSeeAnswers;
   const allOpen = data.visitors.length > 0 && data.visitors.every((v) => openRows.includes(v.visitorId));
@@ -1033,8 +1054,8 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
         <div className="min-w-0 flex-1">
           <div className="text-base font-bold">{allPassed ? 'อบรมและสอบผ่านครบทุกคนแล้ว' : `ยังอบรม/สอบไม่ผ่าน ${total - passed} คน`}</div>
           <div className="text-sm">
-            แบบทดสอบ: <b>{data.set.name}</b>
-            {!allPassed && <span> · ยังไม่ผ่าน: {data.visitors.filter((v) => !v.pass).map((v) => v.fullName).join(', ')}</span>}
+            แบบทดสอบ: <b>{data.sets.map((s) => s.name).join(' + ')}</b>
+            {!allPassed && <span> · ยังไม่ผ่าน: {need.filter((v) => !v.pass).map((v) => v.fullName).join(', ')}</span>}
           </div>
         </div>
         {data.link?.open && !allPassed && (
@@ -1042,14 +1063,15 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
         )}
       </div>
       <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
-        {!data.set.isActive && <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">ชุดนี้ถูกปิดใช้แล้ว</span>}
-        {view && (
-          <>
+        {data.sets.filter((s) => !s.isActive).map((s) => <span key={s.id} className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">{many ? `ชุด "${s.name}" ถูกปิดใช้แล้ว` : 'ชุดนี้ถูกปิดใช้แล้ว'}</span>)}
+        {latest.map(({ set, view }) => (
+          <Fragment key={set.id}>
+            {many && <span className="font-semibold text-slate-600">{set.name}:</span>}
             {view.rulesAckAt && <span className="flex items-center gap-1 rounded-full bg-green-50 px-3 py-1 text-green-800 ring-1 ring-green-200"><Check className="h-3 w-3" /> อ่านกฎ {fmtDateTime(view.rulesAckAt)}</span>}
             {view.videoEndedAt && <span className="flex items-center gap-1 rounded-full bg-green-50 px-3 py-1 text-green-800 ring-1 ring-green-200"><Check className="h-3 w-3" /> ดูคลิปจบ {fmtDateTime(view.videoEndedAt)}</span>}
             {!view.viaLink && <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">บนเครื่องของ {view.by}</span>}
-          </>
-        )}
+          </Fragment>
+        ))}
         {!allPassed && <span className="flex items-center gap-1 text-slate-500"><Loader2 className="h-3 w-3 animate-spin" /> อัปเดตเองทุก 15 วินาที</span>}
         <button
           type="button"
@@ -1059,12 +1081,15 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
           <ChevronDown className={cx('h-3.5 w-3.5 transition-transform', allOpen && 'rotate-180')} /> {allOpen ? 'ปิดรายละเอียดทั้งหมด' : 'เปิดรายละเอียดทุกคน'}
         </button>
       </div>
+      {variant === 'assess' && noSet.length > 0 && (
+        <div className="mb-4"><Alert kind="warning"><b>ไม่มีชุดอบรม {noSet.length} คน</b> ({noSet.map((v) => v.fullName).join(', ')}) — ถ้างานนี้ต้องอบรม ให้ “ส่งกลับแก้ไข” เพื่อเลือกประเภท / ชุดอบรมของคนนั้นในส่วนที่ 3</Alert></div>
+      )}
       <ul className="space-y-2.5">
         {data.visitors.map((v) => {
           const isOpen = openRows.includes(v.visitorId);
           const n = quizzes(v).length;
           return (
-          <li key={v.visitorId} className={cx('rounded-2xl border', v.pass ? 'border-slate-200' : 'border-red-200 bg-red-50/40')}>
+          <li key={v.visitorId} className={cx('rounded-2xl border', v.pass || !v.set ? 'border-slate-200' : 'border-red-200 bg-red-50/40')}>
             <button
               type="button"
               aria-expanded={isOpen}
@@ -1073,7 +1098,7 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
             >
               <span className="flex min-w-0 items-center gap-2">
                 <ChevronDown className={cx('h-4 w-4 shrink-0 text-slate-400 transition-transform', isOpen && 'rotate-180')} />
-                <span className="font-semibold text-navy-800">{v.fullName}</span>
+                <span className="font-semibold text-navy-800">{v.fullName}{many && v.set && <span className="block text-xs font-normal text-slate-500">{v.set.name}</span>}</span>
                 {n > 0 && <span className="text-xs text-slate-500">· สอบ {n} ครั้ง</span>}
               </span>
               {v.pass ? (
@@ -1081,6 +1106,8 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
                   <CheckCircle2 className="h-3.5 w-3.5" /> {v.pass.method === 'MANUAL' ? 'ผ่าน (จป. บันทึก)' : `ผ่าน ${v.pass.score}/${v.pass.total}`}
                   {v.pass.expiresAt && <span className="font-normal">· ถึง {fmtDate(v.pass.expiresAt)}</span>}
                 </span>
+              ) : !v.set ? (
+                <span className="rounded-full bg-slate-50 px-2.5 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-200">ไม่มีชุดอบรม</span>
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-inset ring-red-200">
                   <XCircle className="h-3.5 w-3.5" /> {quizzes(v).length ? 'สอบแล้วยังไม่ผ่าน' : 'ยังไม่ได้อบรม/สอบ'}
@@ -1099,7 +1126,7 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
       </ul>
       {variant === 'assess' && <p className="mt-3 text-xs text-slate-500">ข้อมูลประกอบการประเมิน — จป. ยังเลือกผลประเมินเองเหมือนเดิม</p>}
       {linkOpen && (
-        <TrainingLinkDialog requestId={requestId} setName={data.set.name} passed={passed} total={total} onClose={() => { setLinkOpen(false); void reload(); }} />
+        <TrainingLinkDialog requestId={requestId} onClose={() => { setLinkOpen(false); void reload(); }} />
       )}
     </Card>
   );
@@ -1108,15 +1135,15 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
 /** Gate: one line per visitor (or the whole party) with their training standing. */
 export function TrainingGateInfo({ requestId, visitorId }: { requestId: number; visitorId?: number | null }) {
   const { data } = useApi<RequestTraining>(`/training/request/${requestId}`);
-  if (!data?.set) return null;
-  const rows = visitorId ? data.visitors.filter((v) => v.visitorId === visitorId) : data.visitors;
+  if (!data?.sets.length) return null;
+  const rows = data.visitors.filter((v) => v.set && (!visitorId || v.visitorId === visitorId));
   if (!rows.length) return null;
   const ok = rows.every((v) => v.pass);
   return (
     <div className={cx('mt-3 flex items-start gap-3 rounded-2xl px-4 py-3 text-sm ring-1', ok ? 'bg-green-50 text-green-900 ring-green-200' : 'bg-amber-50 text-amber-900 ring-amber-200')}>
       {ok ? <GraduationCap className="mt-0.5 h-5 w-5 shrink-0 text-green-700" /> : <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />}
       <div className="min-w-0">
-        <b>{ok ? 'อบรมความปลอดภัยแล้ว' : 'อบรมความปลอดภัยยังไม่ครบ'}</b> · {data.set.name}
+        <b>{ok ? 'อบรมความปลอดภัยแล้ว' : 'อบรมความปลอดภัยยังไม่ครบ'}</b> · {[...new Set(rows.map((v) => v.set!.name))].join(' + ')}
         {rows.length === 1 ? (
           rows[0].pass?.expiresAt && <div className="text-xs">ใช้ได้ถึง {fmtDate(rows[0].pass.expiresAt, 'long')}</div>
         ) : (

@@ -40,6 +40,7 @@ class MasterDto {
   @IsOptional() @IsString() @MaxLength(20) code?: string;
   @IsOptional() @IsBoolean() isActive?: boolean;
   @IsOptional() @IsBoolean() requiresOtherText?: boolean;
+  @IsOptional() @IsBoolean() requiresBirthDate?: boolean;
   @IsOptional() @IsInt() sortOrder?: number;
   @IsOptional() @IsIn(RISK_LEVELS) defaultRiskLevel?: RiskLevel;
 }
@@ -89,7 +90,7 @@ class UnitHeadDto {
 /** Which master tables the generic CRUD may touch, and the fields each accepts. */
 const MASTER = {
   departments: { model: 'department', fields: ['code', 'name', 'isActive'] },
-  'visitor-types': { model: 'visitorType', fields: ['name', 'isActive', 'requiresOtherText', 'sortOrder'] },
+  'visitor-types': { model: 'visitorType', fields: ['name', 'isActive', 'requiresOtherText', 'requiresBirthDate', 'sortOrder'] },
   areas: { model: 'area', fields: ['name', 'isActive', 'defaultRiskLevel'] },
   measures: { model: 'controlMeasure', fields: ['name', 'isActive'] },
   'risk-criteria': { model: 'riskCriterion', fields: ['name', 'isActive', 'sortOrder'] },

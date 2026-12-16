@@ -93,9 +93,9 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
   const draft = useApi<Draft | null>(hasRole('SAFETY') ? `/requests/${id}/assessment-draft` : null);
   const visitors = useApi<VisitorCheckRow[]>(hasRole('SAFETY') ? `/people/by-request/${id}` : null);
   // จป. may allow entry only when every visitor passed the safety training (the API enforces it too).
-  const training = useApi<{ set: { name: string } | null; visitors: { fullName: string; pass: unknown }[] }>(`/training/request/${id}`);
+  const training = useApi<{ sets: { name: string }[]; visitors: { fullName: string; set: { name: string } | null; pass: unknown }[] }>(`/training/request/${id}`);
   const reloadTraining = training.reload;
-  const notTrained = training.data ? (training.data.set ? training.data.visitors.filter((v) => !v.pass).map((v) => v.fullName) : null) : [];
+  const notTrained = training.data ? (training.data.sets.length ? training.data.visitors.filter((v) => v.set && !v.pass).map((v) => v.fullName) : null) : [];
   const trainBlock = !training.data ? null : notTrained === null ? 'คำขอนี้ไม่ได้เลือกชุดอบรมความปลอดภัย' : notTrained.length ? `ยังอบรม/สอบไม่ผ่าน ${notTrained.length} คน: ${notTrained.join(', ')}` : null;
   useEffect(() => {
     if (!trainBlock) return;
