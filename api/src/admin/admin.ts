@@ -61,6 +61,8 @@ class UserDto {
   @IsOptional() @IsString() @MinLength(8, { message: 'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร' }) password?: string;
   /** ฝ่ายที่คนนี้เป็นผู้จัดการ (ใช้เมื่อมีสิทธิ์ APPROVER); undefined = ไม่เปลี่ยน */
   @IsOptional() @IsArray() @IsInt({ each: true }) headOfDepartmentIds?: number[];
+  /** หน่วยงานที่คนนี้ติดตามคำขอได้ (ใช้เมื่อมีสิทธิ์ TRACKER); undefined = ไม่เปลี่ยน */
+  @IsOptional() @IsArray() @IsInt({ each: true }) trackedUnitIds?: number[];
 }
 
 class ImportEmployeeDto {
@@ -68,6 +70,7 @@ class ImportEmployeeDto {
   @IsArray() @IsIn(ROLE_CODES, { each: true }) roles: RoleCode[];
   @IsOptional() @IsIn(['ENTRANCE', 'FACTORY', null]) gate?: 'ENTRANCE' | 'FACTORY' | null;
   @IsOptional() @IsArray() @IsInt({ each: true }) headOfDepartmentIds?: number[];
+  @IsOptional() @IsArray() @IsInt({ each: true }) trackedUnitIds?: number[];
 }
 
 class RuleDto {
@@ -109,6 +112,7 @@ const userSelect = {
   phone: true,
   isActive: true,
   gate: true,
+  trackedUnitIds: true,
   lastLoginAt: true,
   roles: { select: { role: true } },
 } satisfies Prisma.UserSelect;
@@ -296,7 +300,7 @@ export class AdminController {
     const [users, heads] = await Promise.all([
       this.prisma.user.findMany({
         where: { employeeCode: { in: employees.map((e) => e.code) } },
-        select: { id: true, employeeCode: true, gate: true, roles: { select: { role: true } } },
+        select: { id: true, employeeCode: true, gate: true, trackedUnitIds: true, roles: { select: { role: true } } },
       }),
       this.headRules(),
     ]);
@@ -307,6 +311,7 @@ export class AdminController {
         userId: u?.id ?? null,
         roles: u?.roles.map((r) => r.role) ?? [],
         gate: u?.gate ?? null,
+        trackedUnitIds: u?.trackedUnitIds ?? [],
         headOfDepartmentIds: u ? heads.filter((h) => h.approverUserId === u.id).map((h) => h.departmentId!) : [],
       };
     });
@@ -322,7 +327,7 @@ export class AdminController {
       await tx.userRole.deleteMany({ where: { userId: u.id } });
       await tx.userRole.createMany({ data: dto.roles.map((role) => ({ userId: u.id, role })) });
       await this.applyHeadOf(tx, u.id, dto.roles, dto.headOfDepartmentIds);
-      return tx.user.update({ where: { id: u.id }, data: { isActive: true, ...this.gateField(dto) }, select: userSelect });
+      return tx.user.update({ where: { id: u.id }, data: { isActive: true, ...this.gateField(dto), ...(await this.trackerField(tx, dto)) }, select: userSelect });
     });
     await this.audit(user, 'user', row.id, 'IMPORT_HRM', null, row);
     return row;
@@ -335,7 +340,7 @@ export class AdminController {
     const passwordHash = await bcrypt.hash(dto.password, 10);
     const row = await this.prisma.$transaction(async (tx) => {
       const created = await tx.user.create({
-        data: { ...this.userFields(dto), ...this.gateField(dto), passwordHash, roles: { create: dto.roles.map((role) => ({ role })) } },
+        data: { ...this.userFields(dto), ...this.gateField(dto), ...(await this.trackerField(tx, dto)), passwordHash, roles: { create: dto.roles.map((role) => ({ role })) } },
         select: userSelect,
       });
       await this.applyHeadOf(tx, created.id, dto.roles, dto.headOfDepartmentIds);
@@ -362,6 +367,7 @@ export class AdminController {
           // Employee profile and password belong to CyberHRM; only roles and the active flag are edited here.
           ...(isHrm ? { isActive: dto.isActive ?? true } : this.userFields(dto)),
           ...this.gateField(dto),
+          ...(await this.trackerField(tx, dto)),
           ...(!isHrm && dto.password && { passwordHash: await bcrypt.hash(dto.password, 10) }),
           roles: { create: dto.roles.map((role) => ({ role })) },
         },
@@ -534,6 +540,16 @@ export class AdminController {
   private gateField(dto: { roles: RoleCode[]; gate?: 'ENTRANCE' | 'FACTORY' | null }) {
     if (!dto.roles.includes('SECURITY')) return { gate: null };
     return dto.gate === undefined ? {} : { gate: dto.gate };
+  }
+
+  /** Units a TRACKER follows; without the role they are emptied (the API reads only this list, see common/tracker.ts). */
+  private async trackerField(tx: Prisma.TransactionClient, dto: { roles: RoleCode[]; trackedUnitIds?: number[] }) {
+    if (!dto.roles.includes('TRACKER')) return { trackedUnitIds: [] };
+    if (dto.trackedUnitIds === undefined) return {};
+    const ids = [...new Set(dto.trackedUnitIds)];
+    if (!ids.length) throw new BadRequestException('เลือกหน่วยงานที่จะให้ติดตามอย่างน้อย 1 หน่วยงาน');
+    if ((await tx.department.count({ where: { id: { in: ids } } })) !== ids.length) throw new BadRequestException('ไม่พบหน่วยงานที่เลือก กรุณารีเฟรชหน้า');
+    return { trackedUnitIds: ids };
   }
 
   private userFields(dto: UserDto) {

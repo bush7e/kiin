@@ -49,6 +49,7 @@ export const ROLE_LABEL: Record<RoleCode, string> = {
   HR: 'ผู้จัดการฝ่ายบริหารทรัพยากรบุคคล',
   SECURITY: 'รปภ.',
   CLERK: 'ธุรการ',
+  TRACKER: 'ผู้ติดตามคำขอ',
   ADMIN: 'ผู้ดูแลระบบ',
 };
 

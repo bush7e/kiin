@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  AlertTriangle, BadgeCheck, Building2, Check, ChevronRight, FileText, Gauge, HardHat, ListChecks, MapPin, Megaphone,
+  AlertTriangle, BadgeCheck, Building2, Check, ChevronRight, Eye, FileText, Gauge, HardHat, ListChecks, MapPin, Megaphone,
   Network, Pencil, Plus, Search, Settings, Shield, Tag, Trash2, UserPlus, Users, X, Truck } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { GeofenceTab } from '@/components/geofence-admin';
@@ -297,6 +297,8 @@ interface UserRow {
   source: 'HRM' | 'LOCAL';
   /** ฝ่ายที่คนนี้เป็นผู้จัดการ (ผู้อนุมัติเข้าพื้นที่) */
   headOf: { id: number; name: string }[];
+  /** หน่วยงานที่ผู้ติดตามคำขอ (TRACKER) ดูคำขอได้ */
+  trackedUnitIds: number[];
 }
 
 type GateKind = 'ENTRANCE' | 'FACTORY';
@@ -334,6 +336,7 @@ const ROLE_META: Record<RoleCode, { short: string; desc: string; icon: typeof Us
   SAFETY: { short: 'จป.', desc: 'ประเมินความเสี่ยง อบรมความปลอดภัย', icon: HardHat, chip: 'bg-amber-50 text-amber-700 ring-amber-200' },
   SECURITY: { short: 'รปภ.', desc: 'สแกน QR บันทึกเข้า-ออกที่ป้อม', icon: Shield, chip: 'bg-slate-100 text-slate-700 ring-slate-300' },
   CLERK: { short: 'ธุรการ', desc: 'ดูรถเข้าพื้นที่รายวัน · รถอยู่โซนโรงงานเกิน 60 นาที (ไม่มีสิทธิ์อนุมัติ)', icon: Truck, chip: 'bg-teal-50 text-teal-700 ring-teal-200' },
+  TRACKER: { short: 'ผู้ติดตามคำขอ', desc: 'ดูคำขอและสถานะของหน่วยงานที่กำหนด (ดูอย่างเดียว)', icon: Eye, chip: 'bg-cyan-50 text-cyan-700 ring-cyan-200' },
   ADMIN: { short: 'ผู้ดูแลระบบ', desc: 'ตั้งค่าระบบและกำหนดสิทธิ์ทุกอย่าง', icon: Settings, chip: 'bg-rose-50 text-rose-700 ring-rose-200' },
 };
 const ALL_ROLES = Object.keys(ROLE_META) as RoleCode[];
@@ -348,6 +351,7 @@ function missingSetup(u: UserRow): string[] {
   const out: string[] = [];
   if (!u.isActive) return out;
   if (u.roles.some((r) => r.role === 'APPROVER') && !u.headOf.length) out.push('ยังไม่กำหนดว่าเป็นผู้จัดการฝ่ายไหน');
+  if (u.roles.some((r) => r.role === 'TRACKER') && !u.trackedUnitIds.length) out.push('ยังไม่เลือกหน่วยงานที่จะติดตาม');
   return out;
 }
 
@@ -367,6 +371,7 @@ function UsersTab() {
   // HR can view users, but only ADMIN may change accounts and roles (matches the API).
   const isAdmin = useAuth().user.roles.includes('ADMIN');
   const { data, reload } = useApi<UserRow[]>('/admin/users');
+  const units = useApi<Division[]>('/master/divisions');
   const [editing, setEditing] = useState<Editing | null>(null);
   const [importing, setImporting] = useState(false);
   const [q, setQ] = useState('');
@@ -404,7 +409,7 @@ function UsersTab() {
         {isAdmin && (
           <div className="ml-auto flex gap-2">
             <Button size="sm" onClick={() => setImporting(true)}><UserPlus className="h-4 w-4" /> เพิ่มพนักงานจาก HR</Button>
-            <Button size="sm" variant="outline" onClick={() => setEditing({ isActive: true, roleCodes: ['REQUESTER'], headOfIds: [], source: 'LOCAL' })}>
+            <Button size="sm" variant="outline" onClick={() => setEditing({ isActive: true, roleCodes: ['REQUESTER'], headOfIds: [], trackedUnitIds: [], source: 'LOCAL' })}>
               <Plus className="h-4 w-4" /> บัญชีภายใน
             </Button>
           </div>
@@ -464,6 +469,7 @@ function UsersTab() {
                   <div className="flex flex-wrap gap-1">{u.roles.map((r) => <RoleChip key={r.role} role={r.role} />)}</div>
                   {u.gate && <div className="mt-1 text-xs text-slate-600">ประจำ {GATE_NAME[u.gate]}</div>}
                   {u.headOf.length > 0 && <div className="mt-1 text-xs text-slate-600">ผู้จัดการของ: {u.headOf.map((d) => d.name).join(', ')}</div>}
+                  {u.trackedUnitIds.length > 0 && units.data && <div className="mt-1 text-xs text-slate-600">ติดตาม: {units.data.filter((d) => u.trackedUnitIds.includes(d.id)).map((d) => d.name).join(', ')}</div>}
                   {todo.map((t) => <div key={t} className="mt-1 flex items-center gap-1 text-xs font-medium text-amber-700"><AlertTriangle className="h-3 w-3" /> {t}</div>)}
                 </td>
                 <td className="whitespace-nowrap px-3 py-3 text-xs">{u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : <span className="text-slate-400">ยังไม่เคยเข้า</span>}</td>
@@ -497,6 +503,7 @@ function UserDialog({ initial, onClose, onSaved }: { initial: Editing; onClose: 
     e.preventDefault();
     if (!editing.roleCodes.length) return setError('เลือกสิทธิ์อย่างน้อย 1 อย่าง');
     if (editing.roleCodes.includes('APPROVER') && !editing.headOfIds.length) return setError('เลือกฝ่ายที่คนนี้เป็นผู้จัดการอย่างน้อย 1 ฝ่าย');
+    if (editing.roleCodes.includes('TRACKER') && !editing.trackedUnitIds?.length) return setError('เลือกหน่วยงานที่จะให้ติดตามอย่างน้อย 1 หน่วยงาน');
     const body = {
       employeeCode: editing.employeeCode ?? '',
       username: editing.username ?? '',
@@ -509,6 +516,7 @@ function UserDialog({ initial, onClose, onSaved }: { initial: Editing; onClose: 
       roles: editing.roleCodes,
       gate: editing.gate ?? null,
       headOfDepartmentIds: editing.headOfIds,
+      trackedUnitIds: editing.trackedUnitIds ?? [],
       ...(editing.password && { password: editing.password }),
     };
     try {
@@ -603,6 +611,9 @@ function UserDialog({ initial, onClose, onSaved }: { initial: Editing; onClose: 
           {editing.roleCodes.includes('SECURITY') && <div className="mt-3"><GatePicker value={editing.gate ?? null} onChange={(gate) => set({ gate })} /></div>}
           {editing.roleCodes.includes('APPROVER') && (
             <div className="mt-3"><HeadOfPicker divisions={divisions.data} selected={editing.headOfIds} userId={editing.id} onChange={(headOfIds) => set({ headOfIds })} /></div>
+          )}
+          {editing.roleCodes.includes('TRACKER') && (
+            <div className="mt-3"><TrackedUnitsPicker divisions={divisions.data} selected={editing.trackedUnitIds ?? []} roles={editing.roleCodes} onChange={(trackedUnitIds) => set({ trackedUnitIds })} /></div>
           )}
         </section>
 
@@ -1087,6 +1098,7 @@ interface HrmEmployee {
   roles: RoleCode[];
   gate: GateKind | null;
   headOfDepartmentIds: number[];
+  trackedUnitIds: number[];
 }
 
 function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
@@ -1094,6 +1106,7 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
   const [rows, setRows] = useState<HrmEmployee[] | null>(null);
   const [picked, setPicked] = useState<Record<string, RoleCode[]>>({});
   const [headOf, setHeadOf] = useState<Record<string, number[]>>({});
+  const [tracked, setTracked] = useState<Record<string, number[]>>({});
   const [gates, setGates] = useState<Record<string, GateKind | null>>({});
   const divisions = useApi<Division[]>(open ? '/master/divisions' : null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -1108,6 +1121,7 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
       setRows(found);
       setPicked(Object.fromEntries(found.map((x) => [x.code, x.roles.length ? x.roles : (['REQUESTER'] as RoleCode[])])));
       setHeadOf(Object.fromEntries(found.map((x) => [x.code, x.headOfDepartmentIds])));
+      setTracked(Object.fromEntries(found.map((x) => [x.code, x.trackedUnitIds])));
       setGates(Object.fromEntries(found.map((x) => [x.code, x.gate])));
     } catch (err) {
       setMessage({ kind: 'error', text: (err as Error).message });
@@ -1122,10 +1136,13 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
     if (roles.includes('APPROVER') && !(headOf[emp.code] ?? []).length) {
       return setMessage({ kind: 'error', text: `เลือกฝ่ายที่ ${emp.fullName} เป็นผู้จัดการอย่างน้อย 1 ฝ่าย` });
     }
+    if (roles.includes('TRACKER') && !(tracked[emp.code] ?? []).length) {
+      return setMessage({ kind: 'error', text: `เลือกหน่วยงานที่จะให้ ${emp.fullName} ติดตามอย่างน้อย 1 หน่วยงาน` });
+    }
     setBusy(emp.code);
     setMessage(null);
     try {
-      const u = await api<{ id: number }>('/admin/hrm/employees', { body: { code: emp.code, roles, gate: gates[emp.code] ?? null, headOfDepartmentIds: headOf[emp.code] ?? [] } });
+      const u = await api<{ id: number }>('/admin/hrm/employees', { body: { code: emp.code, roles, gate: gates[emp.code] ?? null, headOfDepartmentIds: headOf[emp.code] ?? [], trackedUnitIds: tracked[emp.code] ?? [] } });
       setRows((rs) => rs?.map((x) => (x.code === emp.code ? { ...x, userId: u.id, roles } : x)) ?? null);
       setMessage({ kind: 'success', text: `บันทึกสิทธิ์ของ ${emp.fullName} แล้ว` });
       onDone();
@@ -1191,6 +1208,11 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
                   <HeadOfPicker divisions={divisions.data} selected={headOf[emp.code] ?? []} userId={emp.userId ?? undefined} onChange={(ids) => setHeadOf((h) => ({ ...h, [emp.code]: ids }))} />
                 </div>
               )}
+              {picked[emp.code]?.includes('TRACKER') && (
+                <div className="mt-3">
+                  <TrackedUnitsPicker divisions={divisions.data} selected={tracked[emp.code] ?? []} roles={picked[emp.code]} onChange={(ids) => setTracked((t) => ({ ...t, [emp.code]: ids }))} />
+                </div>
+              )}
               <div className="mt-3 flex justify-end">
                 <Button size="sm" loading={busy === emp.code} disabled={!!busy} onClick={() => save(emp)}>
                   <Check className="h-4 w-4" /> {emp.userId ? 'บันทึกสิทธิ์' : 'เพิ่มเป็นผู้ใช้'}
@@ -1238,6 +1260,40 @@ function HeadOfPicker({ divisions, selected, userId, onChange }: {
         </div>
       )}
       <p className="mt-2 text-xs text-slate-600">แต่ละฝ่ายมีผู้จัดการได้หลายคน — คำขอที่เลือกฝ่ายนี้จะส่งถึงทุกคน และคนใดคนหนึ่งอนุมัติก็ผ่าน</p>
+    </div>
+  );
+}
+
+/** Units whose requests a ผู้ติดตามคำขอ may follow (read-only; user, 17 ธ.ค. 2569). */
+function TrackedUnitsPicker({ divisions, selected, roles, onChange }: {
+  divisions: Division[] | null;
+  selected: number[];
+  roles: RoleCode[];
+  onChange: (ids: number[]) => void;
+}) {
+  const seesAll = roles.filter((r) => ['SAFETY', 'APPROVER', 'HR', 'CLERK', 'ADMIN'].includes(r));
+  return (
+    <div className="rounded-2xl border border-cyan-200 bg-cyan-50/50 p-3">
+      <div className="mb-2 text-sm font-medium text-navy-800">ติดตามคำขอของหน่วยงาน <span className="text-red-500">*</span></div>
+      {!divisions ? (
+        <span className="text-sm text-slate-500">กำลังโหลดรายชื่อหน่วยงาน...</span>
+      ) : (
+        <div className="grid gap-1.5 sm:grid-cols-2">
+          {divisions.map((d) => {
+            const on = selected.includes(d.id);
+            return (
+              <label key={d.id} className={cx('flex cursor-pointer items-center gap-2 rounded-xl px-2 py-1.5 text-sm transition', on ? 'bg-white font-medium text-navy-800 ring-1 ring-cyan-300' : 'hover:bg-white/70')}>
+                <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked ? [...selected, d.id] : selected.filter((x) => x !== d.id))} />
+                {d.name}
+              </label>
+            );
+          })}
+        </div>
+      )}
+      <p className="mt-2 text-xs text-slate-600">เห็นคำขอที่ผู้ยื่นเลือกหน่วยงานเหล่านี้ พร้อมสถานะ — อนุมัติ แก้ไข หรือลบของคนอื่นไม่ได้ และไม่เห็นเลขบัตรประชาชนเต็ม</p>
+      {seesAll.length > 0 && (
+        <p className="mt-1 text-xs font-medium text-amber-700">คนนี้มีสิทธิ์ {seesAll.map((r) => ROLE_META[r].short).join(', ')} ด้วย ซึ่งเห็นคำขอของทุกหน่วยงานอยู่แล้ว</p>
+      )}
     </div>
   );
 }

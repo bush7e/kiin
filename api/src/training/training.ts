@@ -45,6 +45,7 @@ import { storedPath, UPLOAD_DIR } from '../common/files';
 import { dateOnly, parseDateOnly, todayBkk } from '../common/dates';
 import { cleanKey, nameOnlyKey, newTrainingCode, passKeys, personKey, personKeyOf } from '../common/person-key';
 import { PrismaService } from '../common/prisma.service';
+import { canTrack } from '../common/tracker';
 
 /** A clip / rules reading counts for quizzes taken within this long (one sitting with the visitors). */
 const VIEW_VALID_MS = 12 * 60 * 60 * 1000;
@@ -551,7 +552,7 @@ export class TrainingController {
       include: { visitors: { orderBy: { seq: 'asc' }, include: { trainingSet: true } }, trainingViews: { include: { user: { select: { fullName: true } } }, orderBy: { createdAt: 'asc' } } },
     });
     if (!req) throw new NotFoundException('ไม่พบคำขอ');
-    if (req.requesterId !== user.id && !hasRole(user, 'SAFETY', 'APPROVER', 'HR', 'SECURITY')) throw new ForbiddenException('คุณไม่มีสิทธิ์ดูคำขอนี้');
+    if (req.requesterId !== user.id && !hasRole(user, 'SAFETY', 'APPROVER', 'HR', 'SECURITY') && !(await canTrack(this.prisma, user, req))) throw new ForbiddenException('คุณไม่มีสิทธิ์ดูคำขอนี้');
     // Each person has the set of their own visitor type (user, 16 ธ.ค. 2569); [] = nobody on this request has one.
     const sets = [...new Map(req.visitors.flatMap((v) => (v.trainingSet ? [[v.trainingSet.id, v.trainingSet] as const] : []))).values()];
     if (!sets.length) return { sets: [], views: [], visitors: [], canSeeAnswers: false, link: null };

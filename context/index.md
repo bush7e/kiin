@@ -35,6 +35,7 @@
 | [features/idcard-copy-ocr.md](features/idcard-copy-ocr.md) | สำเนาบัตร + อ่านบัตร (Tesseract / Claude), พาสปอร์ต MRZ — ตอนนี้ปิดในฟอร์ม |
 | [features/gates.md](features/gates.md) | ป้อม 1 / ป้อม 2, ตรวจก่อนออก, อยู่เกินเวลา, geofence, สีบัตรตามโซน |
 | [features/cars-zones-clerk.md](features/cars-zones-clerk.md) | รถ = แถวในตาราง, บัตรต่อคัน, จับเวลา 60 นาทีป้อม 2, บทบาทธุรการ |
+| [features/tracker-role.md](features/tracker-role.md) | สิทธิ์ "ผู้ติดตามคำขอ": ดูคำขอเฉพาะหน่วยงานที่กำหนด ดูอย่างเดียว |
 | [features/late-visitors.md](features/late-visitors.md) | เพิ่มผู้เข้าพื้นที่หน้างาน (NEW) |
 | [features/safety-training.md](features/safety-training.md) | อบรมความปลอดภัย: ชุดอบรม, แบบทดสอบ, ลิงก์ให้ทำเอง, Cloudflare tunnel |
 | [features/people-search.md](features/people-search.md) | ค้นหาบุคคล, ประวัติอบรม/ใบรับรอง, Excel |

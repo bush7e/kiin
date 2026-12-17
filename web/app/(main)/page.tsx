@@ -79,7 +79,7 @@ export default function HomePage() {
     { href: '/tasks/approve', label: 'อนุมัติ (ผู้จัดการฝ่าย)', icon: BadgeCheck, color: 'bg-amber-50 text-amber-700', show: hasRole('APPROVER') },
     { href: '/gate', label: 'ตรวจเข้า-ออก', icon: ScanLine, color: 'bg-violet-50 text-violet-700', show: hasRole('SECURITY', 'HR') },
     { href: '/vehicles', label: 'รถเข้าพื้นที่วันนี้', icon: Truck, color: 'bg-teal-50 text-teal-700', show: hasRole('CLERK') },
-    { href: '/requests', label: 'ติดตามสถานะ', icon: Search, color: 'bg-purple-50 text-purple-700', show: hasRole('REQUESTER', 'SAFETY', 'APPROVER', 'HR') },
+    { href: '/requests', label: 'ติดตามสถานะ', icon: Search, color: 'bg-purple-50 text-purple-700', show: hasRole('REQUESTER', 'SAFETY', 'APPROVER', 'HR', 'TRACKER') },
     { href: '/reports', label: 'รายงาน', icon: BarChart3, color: 'bg-pink-50 text-pink-700', show: hasRole('HR', 'APPROVER') },
     { href: '/documents', label: 'แบบฟอร์มเอกสาร', icon: BookOpen, color: 'bg-sky-50 text-sky-700', show: true },
   ];
@@ -105,7 +105,7 @@ export default function HomePage() {
   // The steps this person takes part in (ADMIN is left out: it would light up every step).
   const mySteps = STEPS.filter((st) => user.roles.includes(st.role)).map((st) => st.role);
   const showToday = hasRole('SAFETY', 'HR', 'APPROVER', 'SECURITY');
-  // Same rule as the API (dashboard summary): reviewers see every request, everyone else only their own.
+  // Same rule as the API (dashboard summary): reviewers see every request, ผู้ติดตามคำขอ their units', everyone else only their own.
   const ownOnly = !hasRole('SAFETY', 'APPROVER', 'HR');
 
   if (guardOnly) return <Spinner />;
@@ -183,7 +183,7 @@ export default function HomePage() {
           <Spinner />
         ) : (
           <div className={cx('grid grid-cols-2 gap-3 sm:gap-4', waiting.length === 0 && 'lg:grid-cols-4')}>
-            <Stat icon={FileText} tone="blue" label={ownOnly ? 'คำขอของฉัน' : 'คำขอทั้งหมด'} value={s.total} unit="รายการ" bar={s.total ? 100 : 0}
+            <Stat icon={FileText} tone="blue" label={!ownOnly ? 'คำขอทั้งหมด' : hasRole('TRACKER') ? 'คำขอที่ติดตาม' : 'คำขอของฉัน'} value={s.total} unit="รายการ" bar={s.total ? 100 : 0}
               sub={`เดือนนี้ ${s.thisMonth} · เดือนก่อน ${s.lastMonth}`} />
             <Stat icon={CheckCircle2} tone="green" label="อนุมัติแล้ว" value={s.approved} total={s.total} sub="รวมที่กำลังเข้า-ออกและเสร็จสิ้น" />
             <Stat icon={Clock} tone="amber" label="อยู่ระหว่างดำเนินการ" value={s.pending} total={s.total} sub="รอผู้จัดการฝ่าย / HR / จป. / แก้ไข" />
@@ -244,7 +244,7 @@ export default function HomePage() {
         title="รายการคำขอล่าสุด"
         icon={<FileText className="h-5 w-5 text-brand-600" />}
         actions={
-          hasRole('REQUESTER', 'SAFETY', 'APPROVER', 'HR') && (
+          hasRole('REQUESTER', 'SAFETY', 'APPROVER', 'HR', 'TRACKER') && (
             <Link href="/requests" className="flex items-center text-sm font-medium text-brand-600 hover:underline">
               ดูทั้งหมด <ChevronRight className="h-4 w-4" />
             </Link>

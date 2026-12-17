@@ -17,6 +17,7 @@ enum RoleCode {
   SECURITY // รปภ.
   ADMIN // ผู้ดูแลระบบ
   CLERK // ธุรการ — ดูรถเข้าพื้นที่ / รถอยู่โซนโรงงานเกิน 60 นาที ไม่มีสิทธิ์อนุมัติใด ๆ
+  TRACKER // ผู้ติดตามคำขอ — ดูคำขอของหน่วยงานที่กำหนด (User.trackedUnitIds) อย่างเดียว
 }
 
 enum RiskLevel {
@@ -138,6 +139,8 @@ model User {
   lineUserId   String?
   /// ป้อมที่ รปภ. คนนี้ประจำ (ตั้งโดยผู้ดูแลระบบ); ว่าง = เลือกเองหน้างาน
   gate         GateKind?
+  /// หน่วยงาน (approvalDepartmentId) ที่ผู้ติดตามคำขอ (TRACKER) ดูคำขอได้; ว่างเมื่อไม่มีสิทธิ์นี้
+  trackedUnitIds Int[]     @default([])
   isActive     Boolean     @default(true)
   lastLoginAt  DateTime?
   createdAt    DateTime    @default(now())

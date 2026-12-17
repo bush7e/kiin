@@ -5,7 +5,7 @@ import type { RequestSummary } from '@/lib/types';
 import { SafetyChip } from './safety-state';
 import { Empty, StatusBadge, Table } from './ui';
 
-export function RequestTable({ items, offset = 0, empty = 'ยังไม่มีคำขอ', action, onDelete, canDelete, showTraining }: {
+export function RequestTable({ items, offset = 0, empty = 'ยังไม่มีคำขอ', action, onDelete, canDelete, showTraining, showUnit }: {
   items: RequestSummary[];
   offset?: number;
   empty?: string;
@@ -16,6 +16,8 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
   canDelete?: (r: RequestSummary) => boolean;
   /** show the safety test set and how many passed (จป. queue) */
   showTraining?: boolean;
+  /** show the approving unit under the requester (ผู้ติดตามคำขอ follow several) */
+  showUnit?: boolean;
 }) {
   if (!items.length) return <Empty>{empty}</Empty>;
   const href = (r: RequestSummary) => (action ? action.href(r) : `/requests/${r.id}`);
@@ -36,6 +38,7 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
                 <span>{fmtVisitDate(r)}</span>
                 <span>{r.applicantName}</span>
               </div>
+              {showUnit && r.approvalDepartment && <div className="mt-1 text-xs font-medium text-cyan-700">{r.approvalDepartment.name}</div>}
               {action && <div className="mt-2 text-right text-xs font-medium text-brand-700">{action.label} →</div>}
             </Link>
             {onDelete && (canDelete?.(r) ?? true) && (
@@ -53,7 +56,10 @@ export function RequestTable({ items, offset = 0, empty = 'ยังไม่ม
           <td className="px-3 py-2.5 text-slate-500">{offset + i + 1}</td>
           <td className="whitespace-nowrap px-3 py-2.5 font-medium text-brand-700">{r.requestNo}</td>
           <td className="whitespace-nowrap px-3 py-2.5">{fmtVisitDate(r)}</td>
-          <td className="whitespace-nowrap px-3 py-2.5">{r.applicantName}</td>
+          <td className="whitespace-nowrap px-3 py-2.5">
+            {r.applicantName}
+            {showUnit && r.approvalDepartment && <div className="text-xs font-medium text-cyan-700">{r.approvalDepartment.name}</div>}
+          </td>
           <td className="px-3 py-2.5">{r.applicantOrg}</td>
           {showTraining ? (
             <td className="px-3 py-2.5"><TrainingCell t={r.training} /></td>

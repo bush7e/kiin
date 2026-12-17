@@ -48,7 +48,7 @@ interface MenuItem {
 const MENU: MenuItem[] = [
   { href: '/', label: 'หน้าหลัก', icon: Home },
   { href: '/requests/new', label: 'ขออนุญาตเข้าพื้นที่', icon: FilePlus2, roles: ['REQUESTER'] },
-  { href: '/requests', label: 'รายการคำขอ', icon: ListChecks, roles: ['REQUESTER', 'SAFETY', 'APPROVER', 'HR', 'CLERK'], badge: 'returned' },
+  { href: '/requests', label: 'รายการคำขอ', icon: ListChecks, roles: ['REQUESTER', 'SAFETY', 'APPROVER', 'HR', 'CLERK', 'TRACKER'], badge: 'returned' },
   { href: '/tasks/assess', label: 'ประเมินความเสี่ยง', icon: ShieldCheck, roles: ['SAFETY'], badge: 'assess' },
   { href: '/tasks/hr', label: 'อนุมัติ (HR)', icon: ClipboardCheck, roles: ['HR'], badge: 'hr' },
   { href: '/tasks/approve', label: 'อนุมัติ (ผู้จัดการฝ่าย)', icon: BadgeCheck, roles: ['APPROVER'], badge: 'approve' },

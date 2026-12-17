@@ -40,7 +40,9 @@ function monthOptions() {
 
 export default function RequestsPage() {
   const { hasRole, user, refreshTasks } = useAuth();
-  const canSeeAll = hasRole('SAFETY', 'APPROVER', 'HR');
+  // ผู้ติดตามคำขอ: "all" = the requests of the units chosen for them (the API limits it)
+  const tracking = hasRole('TRACKER') && !hasRole('SAFETY', 'APPROVER', 'HR', 'CLERK');
+  const canSeeAll = tracking || hasRole('SAFETY', 'APPROVER', 'HR');
   const [scope, setScope] = useState<'mine' | 'all'>(canSeeAll ? 'all' : 'mine');
   const [status, setStatus] = useState('');
   const [month, setMonth] = useState('');
@@ -75,7 +77,7 @@ export default function RequestsPage() {
         >
           {canSeeAll && hasRole('REQUESTER') && (
             <select className="input w-auto" value={scope} onChange={(e) => { setScope(e.target.value as 'mine' | 'all'); setPage(1); }}>
-              <option value="all">คำขอทั้งหมด</option>
+              <option value="all">{tracking ? 'คำขอของหน่วยงานที่ติดตาม' : 'คำขอทั้งหมด'}</option>
               <option value="mine">คำขอของฉัน</option>
             </select>
           )}
@@ -118,6 +120,7 @@ export default function RequestsPage() {
               offset={(data.page - 1) * data.pageSize}
               empty={month ? `ไม่พบคำขอในเดือน${monthLabel(month)}` : 'ไม่พบคำขอ'}
               showTraining={!!user?.roles.some((x) => x === 'SAFETY' || x === 'ADMIN')}
+              showUnit={tracking}
               canDelete={(r) => canDeleteRequest(user, r)}
               onDelete={(r) => { setNotice(null); setToDelete(r); }}
             />

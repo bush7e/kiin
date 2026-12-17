@@ -1,4 +1,4 @@
-export type RoleCode = 'REQUESTER' | 'SAFETY' | 'APPROVER' | 'HR' | 'SECURITY' | 'CLERK' | 'ADMIN';
+export type RoleCode = 'REQUESTER' | 'SAFETY' | 'APPROVER' | 'HR' | 'SECURITY' | 'CLERK' | 'TRACKER' | 'ADMIN';
 export type RiskLevel = 'LOW' | 'MEDIUM' | 'HIGH';
 export type RequestStatus =
   | 'DRAFT'
@@ -141,6 +141,7 @@ export interface RequestSummary {
   submittedAt: string | null;
   requester: { id: number; fullName: string };
   department: { id: number; name: string } | null;
+  approvalDepartment?: { id: number; name: string } | null;
   visitorType: Named;
   /** /requests list: safety test set + how many of the visitors hold a valid pass (null = no set chosen) */
   training?: { setName: string; passed: number; total: number } | null;

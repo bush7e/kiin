@@ -140,6 +140,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
         title: `คำขอ ${req.requestNo} จป. อนุญาตเข้าโซนโรงงานแล้ว`,
         message: `จป. ${result === 'CONDITIONAL' ? `อนุญาตแบบมีเงื่อนไข: ${data.conditions}` : 'อนุญาต'} (ความเสี่ยง${RISK_TH[riskLevel]}) — คนที่อบรมผ่านแล้วใช้ QR ใบเดิมเข้าป้อม 2 ได้`,
       });
+      await this.track(req, 'APPROVED', 'จป. อนุญาตเข้าโซนโรงงานแล้ว', 'คนที่อบรมผ่านแล้วเข้าป้อม 2 ได้');
     } else if (result === 'REJECT') {
       await this.notify.toUsers([req.requesterId], {
         requestId: id,
@@ -147,6 +148,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
         title: `คำขอ ${req.requestNo} จป. ไม่อนุญาตให้เข้าโซนโรงงาน`,
         message: `${reason} — QR ยังใช้ที่ป้อม 1 (โซนออฟฟิศ) ได้ แต่ผ่านป้อม 2 ไม่ได้`,
       });
+      await this.track(req, 'REJECTED', 'จป. ไม่อนุญาตให้เข้าโซนโรงงาน', `${reason} — เข้าได้เฉพาะป้อม 1`);
     } else {
       await this.notifyReturned(req, 'จป.', `${reason} — QR เดิมใช้ไม่ได้แล้ว จะได้ใบใหม่เมื่อ HR อนุมัติอีกครั้ง`);
     }
@@ -210,10 +212,12 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     const area = req.approvalDepartmentId
       ? (await this.prisma.department.findUnique({ where: { id: req.approvalDepartmentId }, select: { name: true } }))?.name
       : null;
+    // Units are named ฝ่าย… or ส่วน…; only a bare name gets "ฝ่าย" put in front
+    const unit = area ? (/^(ฝ่าย|ส่วน)/.test(area) ? area : `ฝ่าย${area}`) : '';
     const msg = {
       requestId: req.id,
       type: 'NEED_APPROVE',
-      title: `คำขอ ${req.requestNo} รอผู้จัดการ${area ? `ฝ่าย${area.replace(/^ฝ่าย/, '')}` : 'ฝ่าย'}อนุมัติ`,
+      title: `คำขอ ${req.requestNo} รอผู้จัดการ${unit || 'ฝ่าย'}อนุมัติ`,
       message: `${req.applicantOrg} — ${req.visitorCount} คน`,
     };
     if (approverIds.length) await this.notify.toUsers(approverIds, msg);
@@ -221,7 +225,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     const heads = approverIds.length
       ? await this.prisma.user.findMany({ where: { id: { in: approverIds } }, select: { fullName: true }, orderBy: { id: 'asc' } })
       : [];
-    return `รอ${heads.length ? ` ${heads.map((h) => h.fullName).join(' หรือ ')}` : 'ผู้จัดการ'}${area ? ` (ฝ่าย${area.replace(/^ฝ่าย/, '')})` : ''} อนุมัติ`;
+    return `รอ${heads.length ? ` ${heads.map((h) => h.fullName).join(' หรือ ')}` : 'ผู้จัดการ'}${unit && ` (${unit})`} อนุมัติ`;
   }
 
   /** ขั้นที่ 2: ผู้จัดการฝ่ายที่รับผิดชอบพื้นที่ อนุมัติ → ส่งต่อผู้จัดการฝ่าย HR */
@@ -255,6 +259,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
         message: `${req.applicantOrg} — ${req.visitorCount} คน · ผู้จัดการฝ่ายอนุมัติแล้ว`,
       });
       await this.notifyProgress(req, `คำขอ ${req.requestNo} ผู้จัดการฝ่ายอนุมัติแล้ว`, 'รอผู้จัดการฝ่าย HR อนุมัติ');
+      await this.track(req, 'PROGRESS', 'ผู้จัดการฝ่ายอนุมัติแล้ว', 'รอผู้จัดการฝ่าย HR อนุมัติ');
     } else if (dto.decision === 'REJECT') {
       await this.notifyRejected(req, 'ผู้จัดการฝ่าย', dto.comment);
     } else {
@@ -287,7 +292,8 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     return people.some((v) => v.factoryAccess ?? req.factoryAccess) ? 'WAIT' : null;
   }
 
-  private notifyPasses(req: Request, safety: SafetyState | null, lead: string) {
+  private async notifyPasses(req: Request, safety: SafetyState | null, lead: string) {
+    await this.track(req, 'APPROVED', 'อนุมัติครบแล้ว', `${lead} — เข้าป้อม 1 ได้เลย${safety ? ' · ป้อม 2 รอ จป. อนุญาต' : ''}`);
     return this.notify.toUsers([req.requesterId], {
       requestId: req.id,
       type: 'APPROVED',
@@ -373,6 +379,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
             comment: done ? 'ปิดคำขออัตโนมัติหลังสิ้นสุดวันเข้าพื้นที่' : 'ไม่มีผู้เข้าพื้นที่ภายในวันที่อนุญาต',
           }),
         );
+        await this.track(req, 'PROGRESS', done ? 'เสร็จสิ้นแล้ว' : 'หมดอายุ', done ? 'ระบบปิดคำขอหลังสิ้นสุดวันที่อนุญาต' : 'ไม่มีผู้เข้าพื้นที่ภายในวันที่ได้รับอนุญาต');
         await this.notifyProgress(
           req,
           done ? `คำขอ ${req.requestNo} เสร็จสิ้นแล้ว` : `คำขอ ${req.requestNo} หมดอายุ`,
@@ -435,7 +442,13 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     return this.notify.toUsers([req.requesterId], { requestId: req.id, type: 'PROGRESS', title, message });
   }
 
-  private notifyRejected(req: Request, by: string, comment?: string) {
+  /** The same step, told to the ผู้ติดตามคำขอ of the request's unit. */
+  track(req: Request, type: string, what: string, message: string) {
+    return this.notify.toTrackers(req, { type, title: `คำขอ ${req.requestNo} ${what}`, message: `${req.applicantOrg} — ${message}` });
+  }
+
+  private async notifyRejected(req: Request, by: string, comment?: string) {
+    await this.track(req, 'REJECTED', `ไม่ได้รับอนุมัติ (โดย${by})`, comment ?? '');
     return this.notify.toUsers([req.requesterId], {
       requestId: req.id,
       type: 'REJECTED',
@@ -444,7 +457,8 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private notifyReturned(req: Request, by: string, comment?: string) {
+  private async notifyReturned(req: Request, by: string, comment?: string) {
+    await this.track(req, 'RETURNED', `ถูกส่งกลับให้ผู้ยื่นแก้ไข (โดย${by})`, comment ?? '');
     return this.notify.toUsers([req.requesterId], {
       requestId: req.id,
       type: 'RETURNED',

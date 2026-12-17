@@ -6,6 +6,7 @@ import { AuthUser, CurrentUser, hasRole, Roles } from '../common/auth';
 import { dateOnly, parseDateOnly, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
 import { SAFETY_QUEUE } from '../common/settings';
+import { trackedRequests, trackedUnitIds } from '../common/tracker';
 import { typeLabels } from '../common/visitor-type';
 import { requestListInclude } from '../requests/requests.service';
 
@@ -34,10 +35,15 @@ export const STATUS_TH: Record<RequestStatus, string> = {
 export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Whose requests the home page is about: reviewers all, ผู้ติดตามคำขอ their units, everyone else their own. */
+  private async scope(user: AuthUser): Promise<Prisma.RequestWhereInput> {
+    if (hasRole(user, 'SAFETY', 'APPROVER', 'HR')) return { status: { not: 'DRAFT' } };
+    const units = await trackedUnitIds(this.prisma, user);
+    return units.length ? trackedRequests(units) : { requesterId: user.id };
+  }
+
   async summary(user: AuthUser) {
-    const scope: Prisma.RequestWhereInput = hasRole(user, 'SAFETY', 'APPROVER', 'HR')
-      ? { status: { not: 'DRAFT' } }
-      : { requesterId: user.id, status: { not: 'DRAFT' } };
+    const scope: Prisma.RequestWhereInput = { ...(await this.scope(user)), status: { not: 'DRAFT' } };
 
     const byStatus = await this.prisma.request.groupBy({ by: ['status'], where: scope, _count: true });
     const count = (statuses: RequestStatus[]) =>
@@ -100,9 +106,7 @@ export class DashboardService {
   }
 
   async recent(user: AuthUser) {
-    const where: Prisma.RequestWhereInput = hasRole(user, 'SAFETY', 'APPROVER', 'HR')
-      ? { status: { not: 'DRAFT' } }
-      : { requesterId: user.id };
+    const where = await this.scope(user);
     return this.prisma.request.findMany({ where, include: requestListInclude, orderBy: { createdAt: 'desc' }, take: 5 });
   }
 

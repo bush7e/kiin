@@ -17,6 +17,7 @@ import { readIdCard } from '../common/idcard-ocr';
 import { ageFrom, newTrainingCode, passKeys, personKey, nameKey } from '../common/person-key';
 import { type ResolvedType, typeResolver } from '../common/visitor-type';
 import { behaviorFor, behaviorText } from '../people/behavior';
+import { canTrack, trackedRequests, trackedUnitIds } from '../common/tracker';
 import { pastOverstays, plateKeyOf, orgKeyOf } from '../gate/factory-timer';
 
 const EDITABLE: RequestStatus[] = ['DRAFT', 'RETURNED'];
@@ -63,6 +64,7 @@ export const requestListInclude = {
   requester: { select: { id: true, fullName: true } },
   department: { select: { id: true, name: true } },
   visitorType: { select: { id: true, name: true } },
+  approvalDepartment: { select: { id: true, name: true } },
 } satisfies Prisma.RequestInclude;
 
 /** List page only: + training set and ID numbers to count passes (dropped again in withTraining — never sent). */
@@ -87,14 +89,20 @@ export class RequestsService {
   }
 
   async list(user: AuthUser, q: ListQuery) {
-    const mineOnly = q.scope === 'mine' || !this.canViewAll(user);
+    const viewAll = this.canViewAll(user);
+    // ผู้ติดตามคำขอ: only the units chosen for them
+    const units = viewAll || q.scope === 'mine' ? [] : await trackedUnitIds(this.prisma, user);
+    const mineOnly = q.scope === 'mine' || (!viewAll && !units.length);
     const where: Prisma.RequestWhereInput = {
       ...(mineOnly && { requesterId: user.id }),
       ...(q.status && { status: { in: q.status.split(',') as RequestStatus[] } }),
       ...(q.safety === 'wait' && SAFETY_QUEUE),
       ...(q.safety === 'done' && { assessments: { some: { isDraft: false } }, NOT: SAFETY_QUEUE }),
       ...(!mineOnly && !q.status && !q.safety && { status: { not: 'DRAFT' } }),
-      ...(q.approver === 'me' && !user.roles.includes('ADMIN') && { AND: [{ OR: [{ approverIds: { has: user.id } }, { approverIds: { isEmpty: true } }, { approverId: user.id }] }] }),
+      AND: [
+        ...(units.length ? [trackedRequests(units)] : []),
+        ...(q.approver === 'me' && !user.roles.includes('ADMIN') ? [{ OR: [{ approverIds: { has: user.id } }, { approverIds: { isEmpty: true } }, { approverId: user.id }] }] : []),
+      ],
       ...((q.from || q.to) && {
         visitDateFrom: {
           ...(q.from && { gte: parseDateOnly(q.from) }),
@@ -148,7 +156,8 @@ export class RequestsService {
   async get(user: AuthUser, id: number) {
     const req = await this.prisma.request.findUnique({ where: { id }, include: requestDetailInclude });
     if (!req) throw new NotFoundException('ไม่พบคำขอ');
-    if (req.requesterId !== user.id && !this.canViewAll(user)) {
+    const tracking = req.requesterId !== user.id && !this.canViewAll(user);
+    if (tracking && !(await canTrack(this.prisma, user, req))) {
       throw new ForbiddenException('คุณไม่มีสิทธิ์ดูคำขอนี้');
     }
     // Who may still approve it, and whether the viewer is one of them (empty list = any approver).
@@ -176,6 +185,8 @@ export class RequestsService {
       ...(!fullId && { idCardNo: maskIdCard(v.idCardNo), idCardCopyId: null }),
       ...(!seeBirth && { birthDate: null }),
       trainingCode: showCode ? v.trainingCode : null,
+      // A tracker follows the status only: no QR that opens a gate
+      ...(tracking && { qrToken: null }),
     }));
     // อยู่เกินเวลา: exits at ป้อม 1 that were late, plus anyone still inside past the allowed time.
     const lateExits = await this.prisma.gateLog.findMany({
@@ -206,7 +217,7 @@ export class RequestsService {
     const behavior = hasRole(user, 'HR', 'SAFETY', 'APPROVER', 'SECURITY')
       ? (await behaviorFor(this.prisma, req.visitors)).map((h, i) => ({ visitorId: req.visitors[i].id, fullName: req.visitors[i].fullName, ...h })).filter((h) => h.count > 0)
       : [];
-    return { ...req, groupToken, visitors, pendingApprovers, canApprove, overtime, gateLogs, factoryRepeat, behavior };
+    return { ...req, ...(tracking && { vehicles: req.vehicles.map((c) => ({ ...c, passToken: null })) }), groupToken: tracking ? null : groupToken, visitors, pendingApprovers, canApprove, overtime, gateLogs, factoryRepeat, behavior };
   }
 
   async create(user: AuthUser, dto: RequestDto) {
@@ -291,6 +302,7 @@ export class RequestsService {
       title: `${resubmit ? 'ส่งคำขออีกครั้ง' : 'ส่งคำขอ'} ${req.requestNo} แล้ว`,
       message: waiting,
     });
+    await this.workflow.track(req, 'PROGRESS', resubmit ? 'ส่งเข้ามาอีกครั้ง' : 'ส่งเข้ามาใหม่', `${req.visitorCount} คน · ${waiting}`);
     await this.warnRepeatOverstay(id);
     await this.warnBehavior(id);
   }
@@ -382,6 +394,8 @@ export class RequestsService {
         message: reason,
       });
     }
+    // A draft was never shown to them
+    if (req.status !== 'DRAFT') await this.workflow.track(req, 'CANCELLED', 'ถูกยกเลิก', reason);
   }
 
   async addAttachment(user: AuthUser, id: number, file: Express.Multer.File, meta: AttachmentMetaDto) {

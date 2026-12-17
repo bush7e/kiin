@@ -30,6 +30,19 @@ export class NotificationsService {
     });
     await this.toUsers(users.map((u) => u.id), input);
   }
+
+  /**
+   * ผู้ติดตามคำขอ of the request's unit (user, 17 ธ.ค. 2569): a new request and every status change the requester is told about.
+   * The requester is left out — they get their own message. Gate scans are not announced.
+   */
+  async toTrackers(req: { id: number; requesterId: number; approvalDepartmentId: number | null }, input: Omit<NotifyInput, 'requestId'>) {
+    if (!req.approvalDepartmentId) return;
+    const users = await this.prisma.user.findMany({
+      where: { isActive: true, id: { not: req.requesterId }, trackedUnitIds: { has: req.approvalDepartmentId } },
+      select: { id: true },
+    });
+    await this.toUsers(users.map((u) => u.id), { ...input, requestId: req.id });
+  }
 }
 
 @Controller('notifications')
