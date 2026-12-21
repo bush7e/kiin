@@ -163,6 +163,7 @@ model User {
   news              News[]
   trainingViews     TrainingView[]
   trainingAttempts  TrainingAttempt[]
+  visitorInvites    VisitorInvite[]
 
   @@map("users")
 }
@@ -323,11 +324,53 @@ model Request {
   notifications    Notification[]
   trainingViews    TrainingView[]
   trainingAttempts TrainingAttempt[]
+  invites          VisitorInvite[]
 
   @@index([status, visitDateFrom])
   @@index([requesterId, createdAt])
   @@index([approverId, status])
   @@map("requests")
+}
+
+/// OPEN ส่งลิงก์แล้ว รอกรอก, SUBMITTED กรอกแล้ว รอพนักงานรับ, RETURNED ส่งกลับให้แก้, USED รับแล้ว (เป็นคำขอแล้ว), DECLINED ไม่รับ, CANCELLED พนักงานยกเลิกลิงก์
+enum InviteStatus {
+  OPEN
+  SUBMITTED
+  RETURNED
+  USED
+  DECLINED
+  CANCELLED
+}
+
+/// ลิงก์ให้บุคคลภายนอกกรอกข้อมูลของคณะเอง (/i/<token>) แล้วพนักงานกดรับมากรอกต่อเป็นคำขอ (user, 21 ธ.ค. 2569)
+model VisitorInvite {
+  id               Int          @id @default(autoincrement())
+  token            String       @unique
+  hostId           Int
+  host             User         @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  /// ชื่อที่พนักงานตั้งไว้จำ เช่น "ทีมซ่อมหม้อไอน้ำ"
+  label            String
+  // ประเภทที่พนักงานเลือกให้ทั้งคณะ — บอกว่าต้องกรอกวันเกิดไหม
+  visitorTypeId    Int
+  visitorTypeOther String?
+  trainingSetId    Int?
+  /// สีบัตรที่พนักงานเลือกให้ทั้งคณะ: true = เหลือง (ต้องอบรม), false = เขียว (ไม่ต้องอบรม), null = ลิงก์เก่า
+  factoryAccess    Boolean?
+  status           InviteStatus @default(OPEN)
+  /// วันสุดท้ายที่กรอกได้
+  expiresOn        DateTime     @db.Date
+  /// สิ่งที่คณะกรอก (ข้อมูลส่วนบุคคล) — ล้างทิ้งเมื่อรับเป็นคำขอ / ไม่รับ / ยกเลิก / ค้างนาน
+  data             Json?
+  /// ข้อความจากพนักงานตอนส่งกลับแก้ไข / ไม่รับ
+  message          String?
+  submittedAt      DateTime?
+  requestId        Int?
+  request          Request?     @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@index([hostId, status])
+  @@map("visitor_invites")
 }
 
 model RequestVisitor {

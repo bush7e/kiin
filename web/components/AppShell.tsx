@@ -13,7 +13,7 @@ import {
   GraduationCap,
   Home,
   IdCard,
-  ListChecks,
+  Link2, ListChecks,
   LogOut,
   Menu,
   ScanLine,
@@ -50,6 +50,7 @@ const MENU: MenuItem[] = [
   // รายงาน right under หน้าหลัก (user, 18 ธ.ค. 2569)
   { href: '/reports', label: 'รายงาน', icon: BarChart3, roles: ['HR'] },
   { href: '/requests/new', label: 'ขออนุญาตเข้าพื้นที่', icon: FilePlus2, roles: ['REQUESTER'] },
+  { href: '/invites', label: 'ลิงก์ให้ผู้มาเยือนกรอก', icon: Link2, roles: ['REQUESTER'], badge: 'invites' },
   { href: '/requests', label: 'รายการคำขอ', icon: ListChecks, roles: ['REQUESTER', 'SAFETY', 'APPROVER', 'HR', 'CLERK', 'TRACKER'], badge: 'returned' },
   { href: '/tasks/assess', label: 'ประเมินความเสี่ยง', icon: ShieldCheck, roles: ['SAFETY'], badge: 'assess' },
   { href: '/tasks/hr', label: 'อนุมัติ (HR)', icon: ClipboardCheck, roles: ['HR'], badge: 'hr' },
@@ -247,6 +248,7 @@ function Header({ onMenu }: { onMenu: () => void }) {
 interface Notification {
   id: number;
   requestId: number | null;
+  type: string;
   title: string;
   message: string;
   isRead: boolean;
@@ -332,6 +334,7 @@ function Notifications() {
     if (!n.isRead) await api(`/notifications/${n.id}/read`, { method: 'POST' }).catch(() => undefined);
     void load();
     if (n.requestId) router.push(`/requests/${n.requestId}`);
+    else if (n.type === 'INVITE') router.push('/invites');
   }
 
   return (

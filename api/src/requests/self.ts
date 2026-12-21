@@ -1,9 +1,11 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Injectable, NotFoundException, Param, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Injectable, NotFoundException, Param, Post, Req } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateNested } from 'class-validator';
 import * as bcrypt from 'bcryptjs';
+import type { Request as ExpressRequest } from 'express';
 import { randomBytes } from 'node:crypto';
 import { Public } from '../common/auth';
+import { clientIp } from '../common/client-ip';
 import { dateOnly, parseDateOnly, timeBkk, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
 import { NotificationsService } from '../notifications/notifications';
@@ -23,6 +25,28 @@ const SYSTEM_USERNAME = 'self-service';
 const PER_PHONE_PER_DAY = 5;
 const PER_DAY = 300;
 
+/** ค้นหาบัตรของฉัน: failed searches allowed per name and per address (a whole gate may share one address) before a pause. */
+const FIND_WINDOW_MS = 15 * 60 * 1000;
+const FIND_MAX_PER_NAME = 5;
+const FIND_MAX_PER_IP = 20;
+/** Failed searches, kept in memory (a restart clears them). */
+const misses = new Map<string, number[]>();
+function recentMisses(key: string) {
+  const list = (misses.get(key) ?? []).filter((t) => Date.now() - t < FIND_WINDOW_MS);
+  if (list.length) misses.set(key, list);
+  else misses.delete(key);
+  return list;
+}
+
+const cleanName = (n: string) => n.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+/** The name without its title, so "เดโม ใจดี" finds "นายเดโม ใจดี". */
+const bareName = (n: string) => cleanName(n).replace(/^(นางสาว|นาง|นาย|mrs\.?|mr\.?|ms\.?)\s*/, '');
+function sameName(stored: string, typed: string) {
+  const s = cleanName(stored), t = cleanName(typed);
+  // endsWith: titles typed by hand ("ดร. เดโม ใจดี")
+  return s === t || bareName(s) === t || bareName(s) === bareName(t) || s.endsWith(` ${t}`);
+}
+
 class CompanionDto {
   @IsString() @MinLength(3) @MaxLength(150) fullName: string;
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'วันเกิดไม่ถูกต้อง' }) birthDate: string;
@@ -40,6 +64,11 @@ class SelfSubmitDto {
   @IsString() @MinLength(2, { message: 'กรุณาระบุสิ่งที่มาส่ง / มารับ' }) @MaxLength(500) purpose: string;
   /** คนที่มาในรถด้วย (เด็กรถ) */
   @IsOptional() @IsArray() @ArrayMaxSize(5) @ValidateNested({ each: true }) @Type(() => CompanionDto) companions?: CompanionDto[];
+}
+
+class FindDto {
+  @IsString() @MinLength(3, { message: 'กรุณากรอกชื่อและนามสกุล' }) @MaxLength(150) fullName: string;
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'วันเกิดไม่ถูกต้อง' }) birthDate: string;
 }
 
 @Injectable()
@@ -143,6 +172,33 @@ export class SelfService {
     return { token: req.selfToken!, existing: false };
   }
 
+  /**
+   * ค้นหาบัตรของฉัน (user, 21 ธ.ค. 2569: ลืมบันทึกบัตร / เปลี่ยนเครื่อง) — cards still good for this exact name + birth date.
+   * The token opens the card without a login, so a name alone is never enough, and failed searches are limited.
+   */
+  async find(dto: FindDto, ip: string) {
+    const name = bareName(dto.fullName);
+    const birth = parseDateOnly(dto.birthDate);
+    if (!name.includes(' ')) throw new BadRequestException('กรุณากรอกทั้งชื่อและนามสกุล');
+    if (isNaN(birth.getTime())) throw new BadRequestException('วันเกิดไม่ถูกต้อง');
+    const nameKey = `n:${name}`, ipKey = `ip:${ip}`;
+    if (recentMisses(nameKey).length >= FIND_MAX_PER_NAME || recentMisses(ipKey).length >= FIND_MAX_PER_IP)
+      throw new BadRequestException('ค้นหาไม่พบหลายครั้งเกินไป กรุณาลองใหม่ในอีก 15 นาที หรือยื่นใหม่ / ติดต่อ รปภ. ป้อม 1');
+    const rows = await this.prisma.requestVisitor.findMany({
+      where: { birthDate: birth, request: { selfSubmitted: true, selfToken: { not: null }, status: { in: ['APPROVED', 'IN_PROGRESS'] }, visitDateTo: { gte: parseDateOnly(todayBkk()) } } },
+      select: { fullName: true, request: { select: { id: true, selfToken: true, requestNo: true, visitDateTo: true, trainingSet: { select: { name: true } }, vehicles: { orderBy: { seq: 'asc' }, take: 1, select: { plate: true } } } } },
+      orderBy: { requestId: 'desc' },
+    });
+    const cards = rows.filter((v) => sameName(v.fullName, dto.fullName)).map((v) => v.request);
+    if (!cards.length) {
+      if (misses.size > 5000) for (const k of [...misses.keys()]) recentMisses(k);
+      for (const k of [nameKey, ipKey]) misses.set(k, [...recentMisses(k), Date.now()]);
+      return { cards: [] };
+    }
+    await this.prisma.auditLog.createMany({ data: cards.map((r) => ({ entity: 'request', entityId: String(r.id), action: 'SELF_FIND', ipAddress: ip })) }).catch(() => undefined);
+    return { cards: cards.map((r) => ({ token: r.selfToken!, requestNo: r.requestNo, job: r.trainingSet?.name ?? null, plate: r.vehicles[0]?.plate ?? null, dateTo: dateOnly(r.visitDateTo) })) };
+  }
+
   /** What the person sees on /self/<token>: the QR, the request number and whether ป้อม 2 is open yet. No ID numbers. */
   async status(token: string) {
     const r = await this.prisma.request.findUnique({
@@ -197,6 +253,12 @@ export class SelfController {
   @HttpCode(200)
   submit(@Body() dto: SelfSubmitDto) {
     return this.self.submit(dto);
+  }
+
+  @Post('find')
+  @HttpCode(200)
+  find(@Body() dto: FindDto, @Req() r: ExpressRequest) {
+    return this.self.find(dto, clientIp(r));
   }
 
   @Get('requests/:token')

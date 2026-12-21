@@ -12,14 +12,19 @@ import { Brand } from '@/components/Brand';
 import { type AttemptResult, QuizCard, ResultCard, RulesCard, type TakeData, TrainingVideo, type View } from '@/components/training';
 import { Alert, Button, cx, Spinner, HeroDecor } from '@/components/ui';
 import { api } from '@/lib/api';
+import { withBase } from '@/lib/base-path';
 import { fmtDate } from '@/lib/format';
+import { LAST_SELF_KEY } from '@/lib/self';
 
 interface LinkInfo {
   org: string;
-  visitDateFrom: string;
-  visitDateTo: string;
+  /** null = opened from a visitor link that is not a request yet */
+  visitDateFrom: string | null;
+  visitDateTo: string | null;
   open: boolean;
   closedReason: string | null;
+  /** ยื่นเองที่ป้อม: nobody brings them in, so no text may point to a พนักงานผู้พาเข้า */
+  self?: boolean;
 }
 
 interface Me {
@@ -59,6 +64,19 @@ export default function LinkTrainingPage() {
     if (c && /^\d{6}$/.test(c)) setIdInput(c);
   }, []);
 
+  // &from=i — opened from the party's own list (/i/<token>, same token): offer the way back to it
+  const [toList, setToList] = useState(false);
+  useEffect(() => setToList(new URLSearchParams(window.location.search).get('from') === 'i'), []);
+  // &from=self — opened from the driver's own card page, which remembers its token on this phone
+  const [cardToken, setCardToken] = useState<string | null>(null);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('from') !== 'self') return;
+    try { setCardToken(localStorage.getItem(LAST_SELF_KEY)); } catch {}
+  }, []);
+  const self = !!info?.self;
+  const back = toList ? { href: withBase(`/i/${encodeURIComponent(token)}`), label: 'กลับไปหน้ารายชื่อ' }
+    : self && cardToken ? { href: withBase(`/self/${encodeURIComponent(cardToken)}`), label: 'กลับไปหน้าบัตรของฉัน' } : null;
+
   // Every step change starts at the top of the page (phones).
   useEffect(() => {
     window.scrollTo({ top: 0 });
@@ -89,7 +107,7 @@ export default function LinkTrainingPage() {
     run(async () => {
       // Since 12 ธ.ค. 2569 each visitor gets a 6-digit code from the host instead of typing their ID number.
       const id = idInput.replace(/\D/g, '');
-      if (!/^\d{6}$/.test(id)) throw new Error('กรอกรหัส 6 หลักที่ได้รับจากพนักงานผู้พาเข้า');
+      if (!/^\d{6}$/.test(id)) throw new Error(self ? 'กรอกรหัส 6 หลักที่อยู่ในหน้าบัตรของคุณ' : 'กรอกรหัส 6 หลักที่ได้รับจากพนักงานผู้พาเข้า');
       const r = await api<Me>(`${base}/identify`, { body: { idCardNo: id } });
       setIdCardNo(id);
       setMe(r);
@@ -152,7 +170,7 @@ export default function LinkTrainingPage() {
               <div className="text-lg font-bold leading-snug">{t?.name ?? (info ? 'กรอกรหัสเพื่อเริ่มอบรม' : '…')}</div>
               {info && (
                 <div className="mt-0.5 text-xs text-blue-100">
-                  {info.org} · เข้าพื้นที่ {fmtDate(info.visitDateFrom)}{info.visitDateTo !== info.visitDateFrom && ` – ${fmtDate(info.visitDateTo)}`}
+                  {info.org}{info.visitDateFrom && <> · เข้าพื้นที่ {fmtDate(info.visitDateFrom)}</>}{info.visitDateTo !== info.visitDateFrom && ` – ${fmtDate(info.visitDateTo)}`}
                 </div>
               )}
             </div>
@@ -183,14 +201,14 @@ export default function LinkTrainingPage() {
         ) : !info ? (
           <Spinner />
         ) : !info.open ? (
-          <Closed text={info.closedReason ?? 'ลิงก์นี้ใช้ไม่ได้แล้ว'} />
+          <Closed text={info.closedReason ?? 'ลิงก์นี้ใช้ไม่ได้แล้ว'} self={self} />
         ) : step === 'id' ? (
           <div className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-6">
             <div className="flex items-start gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700"><KeyRound className="h-5 w-5" /></span>
               <div>
                 <h1 className="font-bold text-navy-800">กรอกรหัสของคุณ</h1>
-                <p className="text-sm text-slate-500">รหัส 6 หลักที่พนักงานผู้พาเข้าส่งให้คุณ (แต่ละคนมีรหัสของตัวเอง)</p>
+                <p className="text-sm text-slate-500">{self ? 'รหัส 6 หลักที่อยู่ในหน้าบัตร' : 'รหัส 6 หลักที่พนักงานผู้พาเข้าส่งให้คุณ'} (แต่ละคนมีรหัสของตัวเอง)</p>
               </div>
             </div>
             <form
@@ -220,7 +238,7 @@ export default function LinkTrainingPage() {
             </ul>
           </div>
         ) : !t ? null : step === 'done' && me ? (
-          <Done name={me.fullName} expiresAt={me.pass?.expiresAt ?? null} already onNext={restart} />
+          <Done name={me.fullName} expiresAt={me.pass?.expiresAt ?? null} already onNext={restart} back={back} self={self} />
         ) : step === 'rules' ? (
           <RulesCard rulesTitle={t.rulesTitle} rules={t.rules} hint="อ่านให้ครบทุกข้อ" />
         ) : step === 'video' ? (
@@ -237,7 +255,7 @@ export default function LinkTrainingPage() {
           <QuizCard name={me.fullName} questions={t.questions} q={q} setQ={setQ} answers={answers} setAnswers={setAnswers} />
         ) : step === 'result' && result && me ? (
           result.passed ? (
-            <Done name={me.fullName} expiresAt={result.expiresAt} score={`${result.score}/${result.total}`} onNext={restart} />
+            <Done name={me.fullName} expiresAt={result.expiresAt} score={`${result.score}/${result.total}`} onNext={restart} back={back} self={self} />
           ) : (
             <ResultCard result={result} name={me.fullName} retryHint="ดูคลิปหรืออ่านกฎอีกครั้งได้ แล้วกด “ทำใหม่”" />
           )
@@ -298,18 +316,18 @@ export default function LinkTrainingPage() {
   );
 }
 
-function Closed({ text }: { text: string }) {
+function Closed({ text, self }: { text: string; self?: boolean }) {
   return (
     <div className="rounded-3xl bg-white p-6 text-center shadow-sm ring-1 ring-slate-200">
       <CircleAlert className="mx-auto h-10 w-10 text-amber-500" />
       <div className="mt-3 font-bold text-navy-800">ลิงก์อบรมนี้ใช้ไม่ได้</div>
       <p className="mt-1 text-sm text-slate-600">{text}</p>
-      <p className="mt-3 text-xs text-slate-500">ติดต่อพนักงานผู้พาเข้าเพื่อขอลิงก์ใหม่ หรือติดต่อ จป. ที่หน้างาน</p>
+      <p className="mt-3 text-xs text-slate-500">{self ? 'ติดต่อ รปภ. ป้อม 1 หรือ จป. ที่หน้างาน' : 'ติดต่อพนักงานผู้พาเข้าเพื่อขอลิงก์ใหม่ หรือติดต่อ จป. ที่หน้างาน'}</p>
     </div>
   );
 }
 
-function Done({ name, expiresAt, score, already, onNext }: { name: string; expiresAt: string | null; score?: string; already?: boolean; onNext: () => void }) {
+function Done({ name, expiresAt, score, already, onNext, back, self }: { back: { href: string; label: string } | null; self: boolean; name: string; expiresAt: string | null; score?: string; already?: boolean; onNext: () => void }) {
   return (
     <div className="mx-auto max-w-xl space-y-4 text-center">
       <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-leaf-600 to-emerald-500 p-6 text-white shadow-xl sm:p-8">
@@ -323,10 +341,14 @@ function Done({ name, expiresAt, score, already, onNext }: { name: string; expir
         </div>
         {already && <div className="relative mt-2 text-sm text-white/90">คุณผ่านการอบรมชุดนี้แล้ว ไม่ต้องทำซ้ำ</div>}
       </div>
-      <p className="text-sm text-slate-600">เรียบร้อยแล้ว — พนักงานผู้พาเข้าจะเห็นผลในระบบทันที ปิดหน้านี้ได้เลย</p>
-      <button type="button" onClick={onNext} className="text-sm font-medium text-brand-700 underline underline-offset-4">
-        มีคนอื่นต้องอบรมด้วยเครื่องนี้? เริ่มสำหรับคนถัดไป
-      </button>
+      <p className="text-sm text-slate-600">{self ? 'เรียบร้อยแล้ว — เข้าโซนโรงงาน (ป้อม 2) ได้เมื่อ จป. อนุญาตและทุกคนในรถอบรมผ่าน ดูสถานะได้ในหน้าบัตร' : 'เรียบร้อยแล้ว — พนักงานผู้พาเข้าจะเห็นผลในระบบทันที ปิดหน้านี้ได้เลย'}</p>
+      {back ? (
+        <a href={back.href} className="inline-flex items-center justify-center rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">{back.label}</a>
+      ) : (
+        <button type="button" onClick={onNext} className="text-sm font-medium text-brand-700 underline underline-offset-4">
+          มีคนอื่นต้องอบรมด้วยเครื่องนี้? เริ่มสำหรับคนถัดไป
+        </button>
+      )}
     </div>
   );
 }

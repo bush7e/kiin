@@ -15,6 +15,8 @@ export interface Tasks {
   gateIssues: number;
   /** ID cards recorded at ป้อม 1 that HR has not copied yet */
   idCards: number;
+  /** parties that filled in their link and wait for this employee */
+  invites: number;
 }
 
 interface AuthState {
@@ -30,7 +32,7 @@ const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children, fallback }: { children: ReactNode; fallback: ReactNode }) {
   const [user, setUser] = useState<Me | null>(null);
-  const [tasks, setTasks] = useState<Tasks>({ assess: 0, approve: 0, hr: 0, returned: 0, gateIssues: 0, idCards: 0 });
+  const [tasks, setTasks] = useState<Tasks>({ assess: 0, approve: 0, hr: 0, returned: 0, gateIssues: 0, idCards: 0, invites: 0 });
 
   const refreshTasks = useCallback(() => {
     api<Tasks>('/dashboard/tasks').then(setTasks).catch(() => undefined);

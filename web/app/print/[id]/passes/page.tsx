@@ -4,7 +4,7 @@ import { CalendarDays, Car, Download, IdCard, Info, MapPin, ScanLine, Send, Shar
 import { Brand } from '@/components/Brand';
 import { use } from 'react';
 import { PassActions, PassCard, PassRow } from '@/components/pass-card';
-import { passOrder } from '@/lib/pass-order';
+import { buildPasses } from '@/lib/passes';
 import { zoneCard } from '@/components/zone-card';
 import { Alert, cx, Spinner } from '@/components/ui';
 import { useApi } from '@/lib/api';
@@ -20,23 +20,8 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
   const visitors = r.visitors.filter((v) => v.qrToken);
   if (!visitors.length || !r.groupToken) return <div className="p-6"><Alert kind="warning">คำขอนี้ยังไม่ได้ออกบัตรผ่าน</Alert></div>;
   const zoneOf = (z: boolean | null | undefined) => z ?? r.factoryAccess ?? false;
-  // บัตรผ่าน 1 ใบต่อรถ 1 คัน (user, 14 ธ.ค. 2569) — the QR opens that car's riders at the gate; people without a car keep their own pass.
   const cars = (r.vehicles ?? []).filter((c) => c.passToken);
-  const unsorted = [
-    ...cars.map((c, i) => {
-      const people = visitors.filter((v) => v.vehicleId === c.id);
-      return { id: `pass-car-${c.id}`, token: c.passToken!, zone: zoneOf(c.factoryAccess), plate: c.plate, people, note: `รถคันที่ ${i + 1} จาก ${cars.length} · คนในรถ ${people.length} คน`, file: c.plate };
-    }),
-    // every person; passOrder below keeps only those who get their own pass
-    ...visitors.map((v) => ({ id: `pass-person-${v.id}`, token: v.qrToken!, zone: zoneOf(v.factoryAccess), plate: null, people: [v], note: 'ไม่ได้นำรถเข้ามา · บัตรรายคน', file: v.fullName })),
-  ];
-  // passes in the same order the gate uses for "2569/0029-2" (lib/pass-order.ts), numbered 1..n (user, 18 ธ.ค. 2569)
-  const order = passOrder(cars, visitors).map((p) => `pass-${p.kind}-${p.id}`);
-  const passes = order.map((id) => unsorted.find((p) => p.id === id)!).filter(Boolean).map((p, i, all) => ({
-    ...p,
-    checkNo: all.length > 1 ? `${r.requestNo}-${i + 1}` : r.requestNo,
-    passLabel: all.length > 1 ? `ใบที่ ${i + 1} จาก ${all.length}` : undefined,
-  }));
+  const passes = buildPasses(r);
   // 2+ passes: on wide screens 2 cards side by side + the help column, so 2 passes fit without scrolling (user, 18 ธ.ค. 2569)
   // 3+ passes: 2 per row on lg, 3 per row on xl (user, 18 ธ.ค. 2569 — example with 6 passes)
   const many = passes.length > 2;

@@ -9,21 +9,26 @@ import { Button, cx } from './ui';
  * `if (!(await askConfirm('ลบเอกสาร?'))) return;` — first line (or everything up to the first "?") = heading, the rest = details.
  * One <ConfirmHost /> sits in the root layout; a second question waits for the first.
  */
-interface Ask { text: string; kind: 'ask' | 'danger' | 'info'; ok: string; done: (yes: boolean) => void }
+interface Ask { text: string; kind: 'ask' | 'danger' | 'info'; ok: string; cancel?: string; done: (yes: boolean) => void }
 const queue: Ask[] = [];
 let refresh: (() => void) | null = null;
 
-function push(text: string, kind: Ask['kind'], ok: string) {
+function push(text: string, kind: Ask['kind'], ok: string, cancel?: string) {
   return new Promise<boolean>((resolve) => {
-    queue.push({ text, kind, ok, done: resolve });
+    queue.push({ text, kind, ok, cancel, done: resolve });
     refresh?.();
   });
 }
 /** Red when something is deleted or switched off (`danger`, guessed from the first word). */
-export function askConfirm(text: string, { danger = /^(ลบ|ปิด|เอา|ข้าม)/.test(text), ok = 'ยืนยัน' }: { danger?: boolean; ok?: string } = {}) {
-  return push(text, danger ? 'danger' : 'ask', /^ลบ/.test(text) ? 'ลบ' : ok);
+export function askConfirm(text: string, { danger = /^(ลบ|ปิด|เอา|ข้าม)/.test(text), ok = 'ยืนยัน', cancel }: { danger?: boolean; ok?: string; cancel?: string } = {}) {
+  return push(text, danger ? 'danger' : 'ask', /^ลบ/.test(text) ? 'ลบ' : ok, cancel);
 }
 export const showMessage = (text: string) => push(text, 'info', 'ตกลง');
+/** Shown each time a request (or a visitor's list) has been sent (user, 21 ธ.ค. 2569). */
+export const BRING_ID = 'รบกวนนำบัตรประชาชน / ใบขับขี่ เพื่อบันทึกข้อมูลก่อนเข้าพื้นที่บริษัทฯ';
+/** Same reminder in the visitor's own words: on every pass and in the texts sent to them (user, 21 ธ.ค. 2569: คนที่จะเข้ามาต้องไม่ลืมบัตร). */
+export const DONT_FORGET_ID = 'อย่าลืมนำบัตรประชาชน / ใบขับขี่ มาด้วย';
+export const showBringId = (sent = 'ส่งคำขอเรียบร้อยแล้ว') => showMessage(`${BRING_ID}\n${sent}`);
 
 function parts(text: string) {
   const line = text.indexOf('\n');
@@ -83,7 +88,7 @@ export function ConfirmHost() {
         <h3 className="mt-5 whitespace-pre-line break-words text-lg font-bold text-navy-800">{title}</h3>
         {body && <p className="mt-2 max-h-[45vh] overflow-y-auto whitespace-pre-line break-words text-sm leading-relaxed text-slate-600">{body}</p>}
         <div className="mt-6 flex gap-2.5">
-          {cur.kind !== 'info' && <Button type="button" variant="outline" className="flex-1 !py-2.5" data-focus={danger || undefined} onClick={() => answer(false)}>ยกเลิก</Button>}
+          {cur.kind !== 'info' && <Button type="button" variant="outline" className="flex-1 !py-2.5" data-focus={danger || undefined} onClick={() => answer(false)}>{cur.cancel ?? 'ยกเลิก'}</Button>}
           <Button type="button" variant={danger ? 'danger' : 'primary'} className="flex-1 !py-2.5" data-focus={!danger || undefined} onClick={() => answer(true)}>{cur.ok}</Button>
         </div>
       </div>

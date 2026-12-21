@@ -96,7 +96,7 @@ export class DashboardService {
 
   /** Counts for the sidebar badges: what is waiting on this user. */
   async tasks(user: AuthUser) {
-    const [assess, approve, hr, returned, gateIssues, idCards] = await Promise.all([
+    const [assess, approve, hr, returned, gateIssues, idCards, invites] = await Promise.all([
       hasRole(user, 'SAFETY') ? this.prisma.request.count({ where: SAFETY_QUEUE }) : 0,
       hasRole(user, 'APPROVER')
         ? this.prisma.request.count({
@@ -112,8 +112,10 @@ export class DashboardService {
       hasRole(user, 'HR') ? this.prisma.gateIssue.count({ where: { releasedAt: null } }) : 0,
       // ID cards recorded at ป้อม 1 that HR has not copied yet (หน้า ข้อมูลบัตรผู้เข้าพื้นที่)
       hasRole(user, 'HR') ? this.prisma.requestVisitor.count({ where: { idCardNo: { not: null }, hrRecordedAt: null, request: { status: { not: 'DRAFT' } } } }) : 0,
+      // parties that filled in their link and wait for this employee to take it (หน้า ลิงก์ให้ผู้มาเยือนกรอก)
+      this.prisma.visitorInvite.count({ where: { hostId: user.id, status: 'SUBMITTED' } }),
     ]);
-    return { assess, approve, hr, returned, gateIssues, idCards };
+    return { assess, approve, hr, returned, gateIssues, idCards, invites };
   }
 
   async recent(user: AuthUser) {

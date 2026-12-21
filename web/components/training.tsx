@@ -1,6 +1,6 @@
 'use client';
 
-import { askConfirm } from '@/components/confirm';
+import { DONT_FORGET_ID, askConfirm } from '@/components/confirm';
 import {
   BookOpenCheck,
   Check,
@@ -678,10 +678,10 @@ export function TrainingLinkDialog({ requestId, onClose }: { requestId: number; 
   // On localhost nobody else can open the link, so use this PC's office-network address instead (when known).
   const here = typeof window !== 'undefined' && /^(localhost|127.)/.test(window.location.hostname) ? (info?.lanUrl ? info.lanUrl + BASE_PATH : null) : null;
   const url = info?.token ? `${info.baseUrl ?? here ?? window.location.origin + BASE_PATH}/t/${info.token}` : '';
-  const message = `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด\nเปิดลิงก์แล้วกรอกรหัส 6 หลักของคุณ ดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}`;
+  const message = `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด\nเปิดลิงก์แล้วกรอกรหัส 6 หลักของคุณ ดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}\nวันที่เข้าพื้นที่ ${DONT_FORGET_ID}`;
   // One message per person: the link + that person's own code.
   const personMessage = (p: { fullName: string; code: string | null; setName: string }) =>
-    `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด (${p.setName})\nคุณ ${p.fullName}\nรหัสของคุณ: ${p.code}\nเปิดลิงก์ กรอกรหัสนี้ แล้วดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}`;
+    `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด (${p.setName})\nคุณ ${p.fullName}\nรหัสของคุณ: ${p.code}\nเปิดลิงก์ กรอกรหัสนี้ แล้วดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}\nวันที่เข้าพื้นที่ ${DONT_FORGET_ID}`;
   const lan = /^http:\/\/(localhost|127\.|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url);
 
   const copy = async (what: string, text?: string) => {

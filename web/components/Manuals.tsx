@@ -1,6 +1,6 @@
 'use client';
 
-import { BadgeCheck, BookOpen, ClipboardCheck, FilePlus2, ScanLine, Settings, ShieldCheck, Smartphone, Truck, X, type LucideIcon } from 'lucide-react';
+import { BadgeCheck, BookOpen, ClipboardCheck, Download, Eye, FilePlus2, ScanLine, Settings, ShieldCheck, Smartphone, Truck, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { withBase } from '@/lib/base-path';
@@ -13,10 +13,13 @@ const MANUALS: { file: string; label: string; desc: string; icon: LucideIcon; co
   { file: 'hr', label: 'HR', desc: 'อนุมัติ ข้อมูลบัตร ปัญหาขาออก', icon: ClipboardCheck, color: 'bg-green-700', role: 'HR' },
   { file: 'safety', label: 'จป.', desc: 'ประเมินความเสี่ยง', icon: ShieldCheck, color: 'bg-amber-700', role: 'SAFETY' },
   { file: 'security', label: 'รปภ.', desc: 'ตรวจเข้า-ออก ป้อม 1 และป้อม 2', icon: ScanLine, color: 'bg-slate-700', role: 'SECURITY' },
+  { file: 'security-android', label: 'ติดตั้งแอป รปภ.', desc: 'มือถือ Android ทำครั้งเดียว', icon: Download, color: 'bg-indigo-600', role: 'SECURITY' },
+  { file: 'driver', label: 'คนขับรถยื่นเอง', desc: 'ใช้แนะนำคนขับที่ป้อม 1', icon: Truck, color: 'bg-fuchsia-600', role: 'SECURITY' },
   { file: 'clerk', label: 'ธุรการ', desc: 'ติดตามรถและเวลา 60 นาที', icon: Truck, color: 'bg-teal-600', role: 'CLERK' },
+  { file: 'tracker', label: 'ผู้ติดตามคำขอ', desc: 'ดูความคืบหน้าของหน่วยงาน', icon: Eye, color: 'bg-violet-700', role: 'TRACKER' },
   { file: 'admin', label: 'ผู้ดูแลระบบ', desc: 'เพิ่มคน ให้สิทธิ์ ตั้งค่า', icon: Settings, color: 'bg-rose-700', role: 'ADMIN' },
-  { file: 'requester', label: 'ผู้ขออนุญาต', desc: 'ยื่นคำขอ ส่งลิงก์อบรม ส่งบัตร QR', icon: FilePlus2, color: 'bg-sky-600', role: 'REQUESTER' },
-  { file: 'visitor', label: 'บุคคลภายนอก', desc: 'ส่งให้ผู้เข้าพื้นที่ ใช้ทำอบรมบนมือถือ', icon: Smartphone, color: 'bg-emerald-700', role: 'REQUESTER' },
+  { file: 'requester', label: 'ผู้ขออนุญาต', desc: 'ยื่นคำขอ ส่งลิงก์ ส่งบัตร QR', icon: FilePlus2, color: 'bg-sky-600', role: 'REQUESTER' },
+  { file: 'visitor', label: 'บุคคลภายนอก', desc: 'ส่งให้ผู้มาเยือน กรอกลิงก์ ทำอบรม', icon: Smartphone, color: 'bg-emerald-700', role: 'REQUESTER' },
 ];
 
 /** "คู่มือ" button in the top bar: the manuals of this person's own roles (ADMIN sees all of them). */

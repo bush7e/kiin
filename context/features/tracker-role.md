@@ -14,4 +14,4 @@ every request (managers: own unit only since the same day, see [workflow.md](../
 - With จป. / HR / ธุรการ / admin as well, the person still sees everything (the settings picker warns). With ผู้จัดการฝ่าย: their own unit in full + the followed units read-only.
 - **Bell notifications (user, 17 ธ.ค. 2569):** new / re-sent request, manager / HR / จป. result, returned, cancelled, expired or closed by the system — `NotificationsService.toTrackers`, called through `WorkflowService.track`.
   A new status change needs its own `track` call. Not sent: drafts, gate scans, deletion, requests of another unit; the requester gets only their own message.
-- No manual of its own yet.
+- Manual: `tracker.pdf` (21 ธ.ค. 2569).

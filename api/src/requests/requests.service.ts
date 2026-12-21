@@ -7,7 +7,7 @@ import { originalName, storedPath } from '../common/files';
 import { PrismaService } from '../common/prisma.service';
 import { SAFETY_QUEUE, safetyStepOn } from '../common/settings';
 import { NotificationsService } from '../notifications/notifications';
-import { officeOnly, TrainingService } from '../training/training';
+import { officeOnly, inviteVisitors, TrainingService } from '../training/training';
 import { WorkflowService } from './workflow.service';
 import { entranceInLog, overMinutes, stayDeadline } from '../gate/overtime';
 import { AddVisitorDto, AttachmentMetaDto, ListQuery, RequestDto } from './dto';
@@ -234,10 +234,18 @@ export class RequestsService {
           areas: { create: dto.areaIds.map((areaId) => ({ areaId })) },
         },
       });
-      await this.saveCarsAndVisitors(tx, req.id, dto, types, []);
+      // The party's link stays their training link, with the same 6-digit codes (user, 21 ธ.ค. 2569).
+      const invite = dto.inviteId ? await tx.visitorInvite.findFirst({ where: { id: dto.inviteId, hostId: user.id, status: 'SUBMITTED' } }) : null;
+      if (invite) await tx.request.update({ where: { id: req.id }, data: { trainingLinkToken: invite.token, trainingLinkAt: new Date() } });
+      await this.saveCarsAndVisitors(tx, req.id, dto, types, invite ? inviteVisitors(invite) : []);
       await tx.requestAction.create({
-        data: { requestId: req.id, step: 'REQUESTER', action: 'CREATE', toStatus: 'DRAFT', actorId: user.id },
+        data: { requestId: req.id, step: 'REQUESTER', action: 'CREATE', toStatus: 'DRAFT', actorId: user.id, ...(dto.inviteId && { comment: 'ผู้มาเยือนกรอกข้อมูลเองผ่านลิงก์ พนักงานรับข้อมูลแล้ว' }) },
       });
+      // The party's link is done: one link makes one request, and what they typed now lives on the request only.
+      if (dto.inviteId) {
+        const used = await tx.visitorInvite.updateMany({ where: { id: dto.inviteId, hostId: user.id, status: 'SUBMITTED' }, data: { status: 'USED', requestId: req.id, data: Prisma.DbNull, message: null } });
+        if (!used.count) throw new BadRequestException('ข้อมูลจากลิงก์นี้ถูกรับไปแล้ว หรือสถานะเปลี่ยนไปแล้ว');
+      }
       return req;
     });
   }

@@ -107,6 +107,9 @@ export class RequestDto {
   @ValidateNested({ each: true })
   @Type(() => VehicleDto)
   vehicles?: VehicleDto[];
+
+  /** ข้อมูลที่ผู้มาเยือนกรอกผ่านลิงก์ — ใช้ตอนสร้างคำขอเท่านั้น (user, 21 ธ.ค. 2569) */
+  @IsOptional() @IsInt() inviteId?: number;
 }
 
 export class SubmitDto {

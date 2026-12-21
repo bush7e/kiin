@@ -2,15 +2,16 @@
 
 import { DateInput } from '@/components/date-input';
 import { TimeInput } from '@/components/time-input';
-import { askConfirm } from '@/components/confirm';
+import { askConfirm, showBringId } from '@/components/confirm';
 import { Building2, CalendarClock, Car, Check, ClipboardList, FileText, GraduationCap, KeyRound, Paperclip, Plus, Save, Send, ShieldAlert, Trash2, UploadCloud, UserCheck, Users } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ageOf, nameKey, nameOnlyKey, personKeyOf } from '@/lib/person-key';
 import { BirthDateInput } from './BirthDateInput';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtIdCard, normalizeIdCard, validIdCard } from '@/lib/idcard';
+import type { Invite } from '@/lib/invite';
 import { fileSize, RISK_LABEL, todayIso } from '@/lib/format';
 import type { Division, Master, RequestDetail } from '@/lib/types';
 import { Alert, Button, cx, Field, Spinner } from './ui';
@@ -157,6 +158,21 @@ function initialCars(existing?: RequestDetail): { vehicles: Vehicle[]; visitors:
   return { vehicles, visitors };
 }
 
+/** ข้อมูลที่ผู้มาเยือนกรอกผ่านลิงก์ (user, 21 ธ.ค. 2569): same shape as a draft; the zone is the card colour chosen with the link, still changeable here. */
+function inviteCars(invite: Invite): { vehicles: Vehicle[]; visitors: VisitorRow[] } {
+  const vehicles: Vehicle[] = [];
+  const visitors = (invite.data?.people ?? []).map((p) => {
+    let vehicle = NO_CAR;
+    if (p.plate) {
+      let car = vehicles.find((c) => plateKey(c.plate) === plateKey(p.plate));
+      if (!car) vehicles.push((car = { id: `v${vehicles.length + 1}`, plate: p.plate, zone: invite.factoryAccess }));
+      vehicle = car.id;
+    }
+    return { ...emptyVisitor(vehicle, savedType(invite)), fullName: p.fullName, title: p.title, titleOther: p.titleOther, name: p.name, position: p.position, birthDate: p.birthDate ?? '', zone: vehicle === NO_CAR ? invite.factoryAccess : null };
+  });
+  return { vehicles, visitors };
+}
+
 /** Highlight for a field the card reader just filled — until the employee edits it. */
 const autoCls = 'border-brand-300 bg-brand-50 ring-1 ring-brand-200';
 
@@ -232,7 +248,7 @@ function StepBar({ parts }: { parts: { id: string; no: number; label: string; st
   );
 }
 
-export function RequestForm({ existing }: { existing?: RequestDetail }) {
+export function RequestForm({ existing, invite }: { existing?: RequestDetail; /** new request from what the party typed on their link */ invite?: Invite }) {
   const router = useRouter();
   const { user, refreshTasks } = useAuth();
   const master = useApi<Master>('/master');
@@ -244,14 +260,16 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<'draft' | 'submit' | null>(null);
   const [hostConfirmed, setHostConfirmed] = useState(false);
-  const [init] = useState(() => initialCars(existing));
+  const [init] = useState(() => (invite ? inviteCars(invite) : initialCars(existing)));
+  // A new request that was saved but not sent (e.g. the submit was refused): the next try updates it instead of making another.
+  const savedId = useRef<number | null>(existing?.id ?? null);
   const [vehicles, setVehicles] = useState<Vehicle[]>(init.vehicles);
 
   const [f, setF] = useState(() => ({
     applicantName: existing?.applicantName ?? '',
-    applicantOrg: existing?.applicantOrg ?? '',
-    applicantAddress: existing?.applicantAddress ?? '',
-    applicantPhone: existing?.applicantPhone ?? '',
+    applicantOrg: existing?.applicantOrg ?? invite?.data?.org ?? '',
+    applicantAddress: existing?.applicantAddress ?? invite?.data?.address ?? '',
+    applicantPhone: existing?.applicantPhone ?? invite?.data?.phone ?? '',
     visitDateFrom: existing?.visitDateFrom.slice(0, 10) ?? todayIso(),
     visitDateTo: existing?.visitDateTo.slice(0, 10) ?? todayIso(),
     timeFrom: existing?.timeFrom ?? '08:30',
@@ -412,6 +430,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
       if (mode === 'submit') await api(`/requests/${saved.id}/submit`, { body: { hostConfirmed: true } });
       refreshTasks();
       router.push(`/requests/${saved.id}`);
+      if (mode === 'submit') void showBringId('ส่งคำขอเรียบร้อยแล้ว กรุณาแจ้งผู้เข้าพื้นที่ทุกคนด้วย');
     } catch (err) {
       setError((err as Error).message);
       setSaving(null);
@@ -427,16 +446,19 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
     const body = { ...f, ...typeBody(head), applicantName: headName, areaOther: areaOtherOn ? f.areaOther.trim() : '', hasAttachment: attachments.length + pending.length > 0, areaIds, visitors: rows.map((v) => ({ ...typeBody(v), fullName: v.fullName, position: v.position.trim(), idCardNo: v.idCardNo.trim() ? normalizeIdCard(v.idCardNo) : '', birthDate: v.birthDate || null, age: !v.birthDate && /^\d{1,3}$/.test((v.age ?? '').trim()) && Number(v.age) <= 120 ? Number(v.age) : null, idCardCopyId: v.copyId, vehiclePlate: plateOf(v), factoryAccess: v.vehicle === NO_CAR ? (v.zone ?? null) : null })),
       // zone + pass per car (user, 14 ธ.ค. 2569); the request-level zone is worked out by the server
       vehicles: vehicles.filter((c) => c.plate.trim() && rows.some((v) => v.vehicle === c.id)).map((c) => ({ plate: c.plate.trim(), factoryAccess: c.zone })) };
-    const saved = existing
-      ? await api<{ id: number }>(`/requests/${existing.id}`, { method: 'PUT', body })
-      : await api<{ id: number }>('/requests', { body });
+    const saved = savedId.current
+      ? await api<{ id: number }>(`/requests/${savedId.current}`, { method: 'PUT', body })
+      : await api<{ id: number }>('/requests', { body: invite ? { ...body, inviteId: invite.id } : body });
+    savedId.current = saved.id;
     for (const p of pending) {
       const fd = new FormData();
       fd.append('file', p.file);
       if (p.docSubject) fd.append('docSubject', p.docSubject);
       if (p.docNo) fd.append('docNo', p.docNo);
       if (p.docDate) fd.append('docDate', p.docDate);
-      await api(`/requests/${saved.id}/attachments`, { body: fd });
+      const att = await api<RequestDetail['attachments'][number]>(`/requests/${saved.id}/attachments`, { body: fd });
+      setPending((ps) => ps.filter((x) => x !== p));
+      setAttachments((as) => [...as, att]);
     }
     return saved;
   }
@@ -452,18 +474,13 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
       router.replace(`/requests/${saved.id}/edit?link=1`);
       return null;
     }
-    if (pending.length) {
-      const fresh = await api<RequestDetail>(`/requests/${saved.id}`);
-      setAttachments(fresh.attachments);
-      setPending([]);
-    }
     return saved.id;
   }
 
   async function removeExisting(id: number) {
-    if (!existing || !(await askConfirm('ลบไฟล์แนบนี้?'))) return;
+    if (!savedId.current || !(await askConfirm('ลบไฟล์แนบนี้?'))) return;
     try {
-      await api(`/requests/${existing.id}/attachments/${id}`, { method: 'DELETE' });
+      await api(`/requests/${savedId.current}/attachments/${id}`, { method: 'DELETE' });
       setAttachments((a) => a.filter((x) => x.id !== id));
     } catch (err) {
       setError((err as Error).message);
@@ -487,6 +504,8 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
           บุคคลภายนอกเข้าพื้นที่ได้เฉพาะเมื่อมีพนักงานของบริษัทเป็นผู้พาเข้า ผู้ยื่นคำขอนี้จะถูกบันทึกเป็นผู้พาเข้าและผู้ติดต่อของ รปภ.
         </p>
       </div>
+
+      {invite && <Alert kind="success"><b>เติมข้อมูลจากลิงก์ “{invite.label}” ให้แล้ว</b> — ตรวจรายชื่อ แล้วกรอกต่อ: วัน-เวลา {invite.factoryAccess == null && 'โซน '}วัตถุประสงค์ และสถานที่{invite.factoryAccess != null && <> · เลือก <ZoneCardChip factoryAccess={invite.factoryAccess} /> ไว้ให้ทุกคน เปลี่ยนเป็นรายคันหรือรายคนได้</>}</Alert>}
 
       <StepBar parts={parts} />
 

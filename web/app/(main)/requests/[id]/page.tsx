@@ -1,6 +1,6 @@
 'use client';
 
-import { askConfirm, showMessage } from '@/components/confirm';
+import { askConfirm, showBringId, showMessage } from '@/components/confirm';
 import {
   ArrowLeft,
   Ban,
@@ -448,6 +448,7 @@ function SubmitButton({ id, returned, onDone }: { id: number; returned: boolean;
         try {
           await api(`/requests/${id}/submit`, { body: { hostConfirmed: true } });
           onDone();
+          void showBringId('ส่งคำขอเรียบร้อยแล้ว กรุณาแจ้งผู้เข้าพื้นที่ทุกคนด้วย');
         } catch (e) {
           void showMessage((e as Error).message);
         } finally {

@@ -5,11 +5,12 @@
  * Used by the host's pass page (/print/[id]/passes) and the visitor's own page after ยื่นเองที่ป้อม (/self/[token]),
  * so both look the same (user, 18 ธ.ค. 2569).
  */
-import { Camera, CameraOff, Car, CheckCircle2, Download, Hash, Share2 } from 'lucide-react';
+import { Camera, CameraOff, Car, CheckCircle2, Download, Hash, IdCard, Share2 } from 'lucide-react';
 import { toPng } from 'html-to-image';
 import { QRCodeSVG } from 'qrcode.react';
 import { useState, type ReactNode } from 'react';
 import { Brand } from '@/components/Brand';
+import { DONT_FORGET_ID } from '@/components/confirm';
 import { zoneCard } from '@/components/zone-card';
 import { Button, cx } from '@/components/ui';
 import { RISK_LABEL } from '@/lib/format';
@@ -29,25 +30,30 @@ export function PassRow({ label, children }: { label: string; children: ReactNod
   );
 }
 
+async function renderPass(cardId: string) {
+  const node = document.getElementById(cardId);
+  if (!node) throw new Error('ไม่พบบัตร');
+  return toPng(node, { pixelRatio: 3, backgroundColor: '#ffffff', cacheBust: true });
+}
+
+/** Downloads the pass card as a PNG. */
+export async function savePass(cardId: string, fileName: string) {
+  const a = document.createElement('a');
+  a.href = await renderPass(cardId);
+  a.download = `${fileName}.png`;
+  a.click();
+}
+
 /** Renders the pass card to a PNG so it can be saved or sent (LINE, email…). */
 export function PassActions({ cardId, fileName }: { cardId: string; fileName: string }) {
   const [busy, setBusy] = useState<'save' | 'share' | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
-  async function render() {
-    const node = document.getElementById(cardId);
-    if (!node) throw new Error('ไม่พบบัตร');
-    return toPng(node, { pixelRatio: 3, backgroundColor: '#ffffff', cacheBust: true });
-  }
-
   async function save() {
     setBusy('save');
     setNote(null);
     try {
-      const a = document.createElement('a');
-      a.href = await render();
-      a.download = `${fileName}.png`;
-      a.click();
+      await savePass(cardId, fileName);
     } catch {
       setNote('บันทึกรูปไม่สำเร็จ ลองแคปหน้าจอแทน');
     } finally {
@@ -59,7 +65,7 @@ export function PassActions({ cardId, fileName }: { cardId: string; fileName: st
     setBusy('share');
     setNote(null);
     try {
-      const blob = await (await fetch(await render())).blob();
+      const blob = await (await fetch(await renderPass(cardId))).blob();
       const file = new File([blob], `${fileName}.png`, { type: 'image/png' });
       if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: 'บัตรผ่านเข้าพื้นที่' });
       else setNote('อุปกรณ์นี้ยังแชร์ตรงไม่ได้ กด "บันทึกรูป" แล้วส่งไฟล์เอง');
@@ -164,6 +170,11 @@ export function PassCard({ cardId, requestNo, checkNo, passLabel, org, note, tok
             )}
           </div>
         </div>
+
+        {/* the pass picture is often all the visitor gets, so the reminder is on it (user, 21 ธ.ค. 2569) */}
+        <p className="mt-2.5 flex items-center justify-center gap-1.5 rounded-xl bg-navy-900 px-3 py-2 text-center text-[13px] font-bold leading-tight text-white">
+          <IdCard className="h-4.5 w-4.5 shrink-0" /> {DONT_FORGET_ID}
+        </p>
 
         {/* QR between four scan corners in the zone colour, like the gate's scan button */}
         <div className="my-3 flex justify-center">

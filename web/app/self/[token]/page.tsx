@@ -4,16 +4,19 @@
  * QR + progress of a request the visitor made themselves (ยื่นเองที่ป้อม, user 18 ธ.ค. 2569). No login: the token in the URL is the key.
  * Shows the QR for ป้อม 1, whether ป้อม 2 is open (จป. + training) and each person's training code with a link to the quiz.
  */
-import { Check, CheckCircle2, Clock, Copy, GraduationCap, PlayCircle, RefreshCw, Share2, ShieldAlert, ShieldCheck, Truck, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, GraduationCap, PlayCircle, RefreshCw, ShieldAlert, ShieldCheck, Truck, XCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Brand } from '@/components/Brand';
-import { PassActions, PassCard, PassRow } from '@/components/pass-card';
-import { copyText } from '@/components/training';
+import { ManualLink } from '@/components/manual-link';
+import { askConfirm, BRING_ID, showMessage } from '@/components/confirm';
+import { PassActions, PassCard, PassRow, savePass } from '@/components/pass-card';
+import { TrainingLinkButtons as LinkButtons } from '@/components/training-link-buttons';
 import { Alert, Button, cx, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { withBase } from '@/lib/base-path';
+import { cardNoteKey, LAST_SELF_KEY } from '@/lib/self';
 import { fmtDate, fmtWindow } from '@/lib/format';
 
 interface SelfStatus {
@@ -34,7 +37,6 @@ interface SelfStatus {
   people: { fullName: string; trainingCode: string | null; gateStatus: 'NOT_ARRIVED' | 'INSIDE' | 'LEFT'; inFactory: boolean; trained: boolean; trainedUntil: string | null }[];
 }
 
-const LAST_SELF_KEY = 'svp_self_last';
 
 export default function SelfStatusPage() {
   const { token } = useParams<{ token: string }>();
@@ -60,16 +62,36 @@ export default function SelfStatusPage() {
   const closed = data && !['APPROVED', 'IN_PROGRESS'].includes(data.status);
   const allTrained = !!data?.people.every((p) => p.trained);
   const monthCard = !!data && data.dateTo > data.date;
+  const fileName = data ? `บัตรผ่าน-${data.requestNo.replace('/', '-')}` : '';
+
+  // "อย่าลืมกดบันทึกบัตร" + how long the card lasts (user, 21 ธ.ค. 2569): once after sending, once more when the training moves the date.
+  const noted = useRef<string | null>(null);
+  useEffect(() => {
+    if (!data?.groupToken || closed || noted.current === data.dateTo) return;
+    noted.current = data.dateTo;
+    try {
+      if (localStorage.getItem(cardNoteKey(token)) === data.dateTo) return;
+      localStorage.setItem(cardNoteKey(token), data.dateTo);
+    } catch {}
+    const more = monthCard
+      ? 'บันทึกใหม่ครั้งนี้ รูปบัตรจะเป็นวันหมดอายุล่าสุด'
+      : `${data.safetyState === 'REJECT' ? '' : `ถ้าอบรมผ่าน จะใช้ได้ ${data.validDays ?? 30} วัน\n`}\n${BRING_ID}`;
+    void askConfirm(`อย่าลืมกดบันทึกบัตร\nบัตรมีอายุใช้งานได้ถึง ${fmtDate(data.dateTo, 'long')}\n${more}`, { ok: 'บันทึกบัตร', cancel: 'ไว้ทีหลัง', danger: false })
+      .then((yes) => (yes ? savePass('self-pass', fileName) : undefined))
+      .catch(() => showMessage('บันทึกบัตรไม่สำเร็จ\nลองแคปหน้าจอแทน'));
+  }, [data, closed, monthCard, token, fileName]);
+
   const factoryOpen = data && data.safetyState !== 'WAIT' && data.safetyState !== 'REJECT' && allTrained;
 
   return (
     <main className="min-h-screen bg-slate-50 pb-10">
       <header className="bg-gradient-to-br from-navy-900 via-navy-800 to-brand-700 px-4 pb-6 pt-4 text-white">
         <div className="mx-auto max-w-xl">
-          <div className="grid grid-cols-[auto_1fr] items-center gap-x-3.5 gap-y-2 sm:gap-x-5 sm:gap-y-0">
+          <div className="grid grid-cols-[auto_1fr] items-center gap-x-3.5 gap-y-2 sm:grid-cols-[auto_1fr_auto] sm:gap-x-5 sm:gap-y-0">
             <span className="sm:row-span-2"><Brand onDark className="h-14 sm:h-16" /></span>
             <h1 className="flex items-center gap-2 text-2xl font-extrabold leading-snug sm:self-end"><Truck className="h-7 w-7 shrink-0 max-sm:hidden" /> คำขอเข้าพื้นที่ของคุณ</h1>
             <p className="col-span-2 text-sm text-blue-100 sm:col-span-1 sm:self-start">เก็บหน้านี้ไว้ (หรือแคปหน้าจอ QR) — หน้านี้อัปเดตเองทุก 20 วินาที</p>
+            <ManualLink file="driver" className="col-span-2 justify-self-start sm:col-span-1 sm:col-start-3 sm:row-span-2 sm:row-start-1" />
           </div>
         </div>
       </header>
@@ -91,10 +113,10 @@ export default function SelfStatusPage() {
                     <PassRow label="มาส่ง / รับ">{data.purpose}</PassRow>
                     <PassRow label="ผู้พาเข้า"><span className="font-normal text-slate-600">ยื่นเองที่ป้อม (ไม่มีพนักงานพาเข้า)</span></PassRow>
                   </>} />
-                <PassActions cardId="self-pass" fileName={`บัตรผ่าน-${data.requestNo.replace('/', '-')}`} />
+                <PassActions cardId="self-pass" fileName={fileName} />
                 <div className={cx('w-full rounded-2xl px-4 py-3 text-center text-sm ring-1', monthCard ? 'bg-green-50 text-green-900 ring-green-200' : 'bg-brand-50 text-brand-900 ring-brand-100')}>
                   {monthCard
-                    ? <><b className="block text-base">ใช้บัตรนี้ได้ถึง {fmtDate(data.dateTo, 'long')}</b>เก็บบัตรไว้ยื่นให้ รปภ. สแกนทุกครั้ง</>
+                    ? <><b className="block text-base">ใช้บัตรนี้ได้ถึง {fmtDate(data.dateTo, 'long')}</b>อย่าลืมกด “บันทึกรูป” เก็บไว้ให้ รปภ. สแกนทุกครั้ง</>
                     : data.safetyState === 'REJECT' ? <>บัตรนี้ใช้ได้เฉพาะวันนี้</>
                     : <><b className="block text-base">ตอนนี้บัตรใช้ได้เฉพาะวันนี้</b>อบรมผ่านแล้ว ใช้ได้ {data.validDays ?? 30} วัน ไม่ต้องยื่นใหม่</>}
                 </div>
@@ -136,7 +158,7 @@ export default function SelfStatusPage() {
               <ul className="mt-3 space-y-2">
                 {data.people.map((p, i) => (
                   <li key={i} className="flex flex-wrap items-center gap-3 rounded-2xl bg-slate-50 px-3 py-2.5 ring-1 ring-slate-200">
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-44 flex-1">
                       <div className="font-semibold text-navy-800">{p.fullName}</div>
                       <div className="text-xs text-slate-500">
                         {p.gateStatus === 'INSIDE' ? (p.inFactory ? 'อยู่ในโซนโรงงาน' : 'อยู่ในพื้นที่ (ผ่านป้อม 1 แล้ว)') : p.gateStatus === 'LEFT' ? 'ออกแล้ว' : 'ยังไม่ผ่านป้อม 1'}
@@ -148,7 +170,7 @@ export default function SelfStatusPage() {
                     ) : data.trainingLink && p.trainingCode && !closed ? (
                       <span className={cx('gap-2', data.people.length > 1 ? 'grid w-full grid-cols-2 sm:flex sm:w-auto' : 'flex')}>
                       {data.people.length > 1 && <LinkButtons name={p.fullName} code={p.trainingCode} path={`/t/${data.trainingLink}?code=${p.trainingCode}`} />}
-                      <a href={withBase(`/t/${data.trainingLink}?code=${p.trainingCode}`)} className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+                      <a href={withBase(`/t/${data.trainingLink}?code=${p.trainingCode}&from=self`)} className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700">
                         <PlayCircle className="h-4 w-4" /> เริ่มอบรม
                       </a>
                       </span>
@@ -166,29 +188,5 @@ export default function SelfStatusPage() {
         )}
       </div>
     </main>
-  );
-}
-
-/** Send one person their own training link (user 18 ธ.ค. 2569: more than one person in the car, each does it on their own phone).
- *  "ส่งลิงก์" opens the phone's share sheet (LINE, Messenger…) — only where the browser can share (https on a phone);
- *  "คัดลอกลิงก์" copies the link (it carries the person's code). */
-function LinkButtons({ name, code, path }: { name: string; code: string; path: string }) {
-  const [canShare, setCanShare] = useState(false);
-  const [copied, setCopied] = useState(false);
-  useEffect(() => setCanShare(typeof navigator.share === 'function'), []);
-  const url = () => window.location.origin + withBase(path);
-  const share = async () => {
-    const text = `อบรมความปลอดภัย บริษัท น้ำตาลสุรินทร์ จำกัด\nสำหรับ ${name} · รหัสอบรม ${code}\nเปิดลิงก์แล้วดูคลิปและทำแบบทดสอบ:`;
-    try { await navigator.share({ title: 'อบรมความปลอดภัย', text, url: url() }); } catch { /* cancelled */ }
-  };
-  const copy = async () => { if (await copyText(url())) { setCopied(true); setTimeout(() => setCopied(false), 2000); } };
-  const btn = 'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-brand-200 bg-white px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50';
-  return (
-    <>
-      {canShare && <button type="button" onClick={() => void share()} className={btn}><Share2 className="h-4 w-4" /> ส่งลิงก์</button>}
-      <button type="button" onClick={() => void copy()} className={cx(btn, !canShare && 'col-span-2', copied && 'border-green-300 bg-green-50 text-green-700')}>
-        {copied ? <><Check className="h-4 w-4" /> คัดลอกแล้ว</> : <><Copy className="h-4 w-4" /> คัดลอกลิงก์</>}
-      </button>
-    </>
   );
 }

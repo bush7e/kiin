@@ -33,7 +33,11 @@ import { behaviorFor } from './behavior';
 
 /** Requests that actually allowed the person in (drafts, rejected and cancelled ones do not count as a visit). */
 const VISIT_STATUSES: RequestStatus[] = ['APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'];
+/** "ใกล้หมดอายุ" starts this many days before the end; short-lived records (≤ 60 days, e.g. the drivers' 30-day training) only in the last week. */
 const EXPIRING_DAYS = 30;
+const EXPIRING_DAYS_SHORT = 7;
+const SHORT_LIFE_DAYS = 60;
+const DAY_MS = 86_400_000;
 
 /**
  * Every key that identifies the person on one visitor row: the ID number (filled by the guard at ป้อม 1) and
@@ -67,18 +71,19 @@ class RecordDto {
   @Transform(emptyToUndefined) @IsOptional() @IsString() @MaxLength(1000) note?: string;
 }
 
-function recordState(expiresAt: Date | null, today: string): RecordState {
+function recordState({ issuedAt, expiresAt }: { issuedAt: Date | null; expiresAt: Date | null }, today: string): RecordState {
   if (!expiresAt) return 'NO_EXPIRY';
   const exp = dateOnly(expiresAt);
   if (exp < today) return 'EXPIRED';
-  const days = Math.round((parseDateOnly(exp).getTime() - parseDateOnly(today).getTime()) / 86_400_000);
-  return days <= EXPIRING_DAYS ? 'EXPIRING' : 'VALID';
+  const daysFrom = (d: string) => Math.round((parseDateOnly(exp).getTime() - parseDateOnly(d).getTime()) / DAY_MS);
+  const warn = issuedAt && daysFrom(dateOnly(issuedAt)) <= SHORT_LIFE_DAYS ? EXPIRING_DAYS_SHORT : EXPIRING_DAYS;
+  return daysFrom(today) <= warn ? 'EXPIRING' : 'VALID';
 }
 
 /** Overall standing of one kind of record: any record still in date counts; only expiring ones → "expiring". */
-function standing(records: { expiresAt: Date | null }[], today: string): Standing {
+function standing(records: { issuedAt: Date | null; expiresAt: Date | null }[], today: string): Standing {
   if (!records.length) return 'NONE';
-  const states = records.map((r) => recordState(r.expiresAt, today)).filter((s) => s !== 'EXPIRED');
+  const states = records.map((r) => recordState(r, today)).filter((s) => s !== 'EXPIRED');
   if (!states.length) return 'EXPIRED';
   return states.every((s) => s === 'EXPIRING') ? 'EXPIRING' : 'VALID';
 }
@@ -128,7 +133,7 @@ const FILTER_LABEL = {
 
 function present(r: PersonRecord, today: string) {
   const { filePath, createdBy, ...rest } = r;
-  return { ...rest, hasFile: !!filePath, state: recordState(r.expiresAt, today) };
+  return { ...rest, hasFile: !!filePath, state: recordState(r, today) };
 }
 
 /** จป. (SAFETY) records training/certificates; HR can look people up; ADMIN does both. */
@@ -312,10 +317,10 @@ export class PeopleController {
     const everyone = await this.collect(f.q, undefined, hr);
     const people = !active && window ? everyone.slice(window.skip, window.skip + window.take) : everyone;
     const [records, notes] = await Promise.all([
-      this.prisma.personRecord.findMany({ select: { idCardNo: true, kind: true, expiresAt: true } }),
+      this.prisma.personRecord.findMany({ select: { idCardNo: true, kind: true, issuedAt: true, expiresAt: true } }),
       this.prisma.personBehavior.findMany({ select: { personKey: true } }),
     ]);
-    const byKey = new Map<string, { kind: PersonRecordKind; expiresAt: Date | null }[]>();
+    const byKey = new Map<string, { kind: PersonRecordKind; issuedAt: Date | null; expiresAt: Date | null }[]>();
     for (const r of records) byKey.set(r.idCardNo, [...(byKey.get(r.idCardNo) ?? []), r]);
     const noteCount = new Map<string, number>();
     for (const n of notes) noteCount.set(n.personKey, (noteCount.get(n.personKey) ?? 0) + 1);

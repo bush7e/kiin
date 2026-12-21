@@ -13,4 +13,14 @@ User asked for picture manuals ("ขอแบบดูแล้วรู้"), o
 - On phones under 430px the short title in the top bar is hidden, to make room for the button.
 - **รปภ. Android install guide (user, 17 ธ.ค. 2569):** 3 pages (install, home-screen shortcut + location / camera permission, troubleshooting), `คู่มือ-6-รปภ-ติดตั้งแอป-Android.pdf` + 3 PNGs in `handover/คู่มือการใช้งาน/`. Source `android-shots.cjs` (real screens from the dev servers, `g1` at ป้อม 2) → `android.cjs`. Chrome / Android screens are drawings marked "ภาพจำลอง". Not in `web/public/manuals/` yet.
 
-**Outdated since 16 ธ.ค. 2569** (QR at HR's approval, จป. + training only for ป้อม 2; part 4 label): requester, HR, จป. and รปภ. manuals still show the old order — retake when the user asks.
+## ทำใหม่ทั้งชุด 21 ธ.ค. 2569 (user: ทำเล่มที่ยังไม่มี และแก้ของเดิมให้เป็นปัจจุบัน)
+
+- 11 files in `web/public/manuals/`; every screen retaken in the current look and order (QR at HR's approval, จป. + training only for ป้อม 2).
+- New: `driver` (คนขับรถยื่นเอง) and `security-android` — shown to SECURITY; `tracker` — shown to TRACKER (had no "คู่มือ" button before). ADMIN sees all.
+- New pages: ผู้ขออนุญาต 4 (visitor link), บุคคลภายนอก 1 (filling the link), จป. 2 (training), ผู้ดูแลระบบ 2 (self-submit QR sign).
+- The visitor link, card search and "save your card" pages describe features that were not on the live site yet that day: publish the manuals together with that release.
+- Source now: `pages.js` (all texts) + `gen.cjs` → `build.cjs` (combined + one PDF per role, replaces `split.cjs`), `put.cjs` copies them into place. Trial data: `reset.sh` (runs seed, more, cards, seed2, seed3). Build the web copy with `MSYS_NO_PATHCONV=1 BASE_PATH=/enter`, copy `node_modules` with robocopy /MT, run at most 2 screenshot jobs at once, and give the trial API its own `UPLOAD_DIR` (its hourly sweep deletes unknown card photos).
+- If the menu "ลิงก์ให้ผู้มาเยือนกรอก" is renamed: retake `r1`, `v1` and most pages with a sidebar of the requester, HR and admin.
+- Drivers open their manual from `/self` and `/self/<token>` with `ManualLink` (user, same day: the page had no way to it); page 3 of that manual shows the computer layout (`sfpc.cjs` takes the pictures from the running dev site).
+- Checked against the code the same day (user: "เช็คคู่มือ ทุกอันที"): `quotes.cjs` lists every quoted button/menu name that is not in the source (only 4 Android system words are left). `final-dev.cjs` takes pictures from the running dev web with the trial API behind it, so no web copy has to be built.
+- Old set: `handover/old/คู่มือเดิม-ก่อน-21-ธค-2569/`.
