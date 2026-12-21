@@ -49,7 +49,7 @@ export function typeInfo(types: Types, sets: TrainingSetOption[], v: Choice) {
   };
 }
 
-export function VisitorTypeFields({ types, sets, value, onChange }: { types: Types; sets: TrainingSetOption[]; value: Choice; onChange: (v: TypeValue) => void }) {
+export function VisitorTypeFields({ types, sets, value, office = false, onChange }: { /** office zone only (บัตรเขียว): no training (user, 19 ธ.ค. 2569) */ office?: boolean; types: Types; sets: TrainingSetOption[]; value: Choice; onChange: (v: TypeValue) => void }) {
   const info = typeInfo(types, sets, value);
   const others = otherSetsOf(types, sets);
   const plain = types.filter((t) => !t.requiresOtherText);
@@ -77,7 +77,7 @@ export function VisitorTypeFields({ types, sets, value, onChange }: { types: Typ
         <input className="input" placeholder="โปรดระบุว่าเข้ามาทำอะไร" aria-label="ระบุประเภทอื่นๆ" value={value.visitorTypeOther} maxLength={200}
           onChange={(e) => onChange({ ...value, visitorTypeOther: e.target.value, otherCustom: true })} />
       )}
-      {info.pickSet && (
+      {info.pickSet && !office && (
         <select className="input" aria-label="ชุดอบรมความปลอดภัย" value={value.trainingSetId || ''} onChange={(e) => onChange({ ...value, trainingSetId: Number(e.target.value) })}>
           <option value="">ไม่มีชุดอบรมสำหรับงานนี้</option>
           {sets.map((s) => <option key={s.id} value={s.id}>ชุดอบรม: {s.name}</option>)}
@@ -86,7 +86,7 @@ export function VisitorTypeFields({ types, sets, value, onChange }: { types: Typ
       {info.type && (
         <p className="flex items-start gap-1.5 text-xs text-slate-500">
           <GraduationCap className="h-4 w-4 shrink-0 text-brand-600" />
-          {info.set
+          {office ? <span>เข้าเฉพาะโซนออฟฟิศ — ไม่ต้องอบรม</span> : info.set
             ? <span>ชุดอบรม <b className="text-slate-700">{info.set.name}</b> · แบบทดสอบ {info.set.questionCount} ข้อ · ผลใช้ได้ {validityLabel(info.set)}</span>
             : info.pickSet ? <span>ไม่ต้องอบรม — จป. จะเห็นตอนประเมิน และส่งกลับได้ถ้างานนี้ต้องอบรม</span> : <span>ชุดอบรมของประเภทนี้ปิดอยู่ ไม่ต้องอบรม</span>}
         </p>

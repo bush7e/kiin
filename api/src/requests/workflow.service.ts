@@ -14,6 +14,7 @@ import { parseDateOnly, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
 import { NotificationsService } from '../notifications/notifications';
 import { safetyStepOn } from '../common/settings';
+import { TrainingService } from '../training/training';
 import { ApproveDto, AssessDto, HrReviewDto } from './dto';
 import { activeRiskCriteria, overallRisk } from './risk';
 
@@ -38,6 +39,7 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notify: NotificationsService,
+    private readonly training: TrainingService,
   ) {}
 
   onModuleInit() {
@@ -114,6 +116,8 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
       await tx.$queryRaw`SELECT id FROM requests WHERE id = ${id} FOR UPDATE`;
       const cur = await tx.request.findUniqueOrThrow({ where: { id }, include: { _count: { select: { gateLogs: true } } } });
       if (!assessable(cur)) throw new BadRequestException('มีผู้อื่นดำเนินการคำขอนี้ไปแล้ว กรุณารีเฟรชหน้า');
+      // ยื่นเองที่ป้อม: nobody to send it back to
+      if (result === 'RETURN' && cur.selfSubmitted) throw new BadRequestException('คำขอที่ยื่นเองที่ป้อมส่งกลับแก้ไขไม่ได้ — เลือก "ไม่อนุญาต" ถ้าไม่ให้เข้าโซนโรงงาน');
       if (result === 'RETURN' && (cur.status !== 'APPROVED' || cur._count.gateLogs)) {
         throw new BadRequestException('มีผู้เข้าพื้นที่ผ่านป้อมแล้ว ส่งกลับให้แก้ไขไม่ได้ — เลือก "ไม่อนุญาต" เพื่อไม่ให้เข้าโซนโรงงาน (ประเมินใหม่ภายหลังได้)');
       }
@@ -132,6 +136,8 @@ export class WorkflowService implements OnModuleInit, OnModuleDestroy {
         data: result === 'RETURN' ? { safetyState: null, approvedAt: null, groupToken: null } : { safetyState: allowed ? 'PASS' : 'REJECT' },
       });
     });
+
+    if (req.selfSubmitted) await this.training.syncSelfCards({ requestId: id });
 
     if (allowed) {
       await this.notify.toUsers([req.requesterId], {

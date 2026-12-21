@@ -48,7 +48,7 @@ export function FactoryCarsPanel({ refreshKey, onOpen, hideWhenEmpty = true }: {
   const isOver = (c: FactoryCar) => now - new Date(c.factoryInAt).getTime() >= (c.minutes + c.leftMin) * 60_000;
   const over = data.filter(isOver).length;
   return (
-    <section className={cx('rounded-3xl border p-4 shadow-sm', over ? 'border-red-300 bg-red-50/60' : 'border-violet-200 bg-violet-50/50')}>
+    <section className={cx('rounded-3xl border p-4 shadow-sm', over ? 'border-slate-200 bg-white' : 'border-brand-100 bg-brand-50/60')}>
       <h2 className="flex flex-wrap items-center gap-2 font-bold text-navy-800">
         <Timer className={cx('h-5 w-5', over ? 'text-red-600' : 'text-violet-600')} /> รถในโซนโรงงาน (ป้อม 2) {data.length} คัน
         <span className="text-xs font-medium text-slate-500">ต้องออกภายใน 60 นาทีหลังบันทึกเข้า</span>
@@ -59,7 +59,7 @@ export function FactoryCarsPanel({ refreshKey, onOpen, hideWhenEmpty = true }: {
       ) : (
         <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {data.map((c) => (
-            <li key={c.id} className={cx('rounded-2xl bg-white ring-1 transition', isOver(c) ? 'ring-2 ring-red-400' : 'ring-slate-200', onOpen && 'hover:shadow-md')}>
+            <li key={c.id} className={cx('rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 transition', onOpen && 'hover:shadow-md')}>
               <button
                 type="button"
                 onClick={onOpen ? () => onOpen(c.request.id) : undefined}

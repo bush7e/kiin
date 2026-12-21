@@ -91,7 +91,7 @@ export default function TrainingAdminPage() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader icon={GraduationCap}
         title="ชุดอบรมความปลอดภัย"
         subtitle="กฎระเบียบ คลิป และแบบทดสอบที่ผู้เข้าพื้นที่ต้องผ่านก่อนส่งคำขอ — แยกตามประเภทงาน ผลผ่านผูกกับตัวคน ใช้ได้ทุกคำขอจนหมดอายุ"
         actions={<Button onClick={() => setEditSet('new')}><Plus className="h-4 w-4" /> เพิ่มชุดอบรม</Button>}
@@ -224,8 +224,8 @@ function SetDialog({ set, quizzes, onClose, onSaved }: { set: TSet | null; quizz
   return (
     <Modal open wide title={set ? `แก้ไขชุดอบรม: ${set.name}` : 'เพิ่มชุดอบรม'} onClose={onClose}>
       <form onSubmit={save} className="space-y-4">
-        <label className={cx('flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-3 text-sm', f.isActive ? 'border-leaf-500 bg-green-50' : 'border-slate-200')}>
-          <input type="checkbox" className="h-5 w-5 accent-green-600" checked={f.isActive} onChange={(e) => up('isActive', e.target.checked)} />
+        <label className={cx('flex cursor-pointer items-center gap-3 rounded-2xl border p-3 text-sm transition', f.isActive ? 'border-brand-400 bg-brand-50' : 'border-slate-200')}>
+          <input type="checkbox" className="h-5 w-5" checked={f.isActive} onChange={(e) => up('isActive', e.target.checked)} />
           <span><b>เปิดใช้ชุดอบรมนี้</b><span className="block text-xs text-slate-500">เปิด = ให้เลือกในแบบคำขอ และผู้เข้าพื้นที่ต้องผ่านก่อนส่ง · ปิด = คำขอที่เลือกชุดนี้ไว้ส่งได้โดยไม่ต้องอบรม</span></span>
         </label>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -352,8 +352,8 @@ function QuizDialog({ quiz, onClose, onSaved }: { quiz: Quiz | null; onClose: ()
         </ol>
         <Button type="button" variant="outline" onClick={() => setQs((all) => [...all, { text: '', choices: ['', '', '', ''], correctIndex: 0 }])}><Plus className="h-4 w-4" /> เพิ่มคำถาม</Button>
 
-        <label className={cx('flex cursor-pointer items-start gap-3 rounded-2xl border-2 p-3 text-sm', confirmed ? 'border-leaf-500 bg-green-50' : 'border-amber-300 bg-amber-50')}>
-          <input type="checkbox" className="mt-0.5 h-5 w-5 accent-green-600" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+        <label className={cx('flex cursor-pointer items-start gap-3 rounded-2xl border p-3 text-sm transition', confirmed ? 'border-brand-400 bg-brand-50' : 'border-slate-200 bg-white hover:border-brand-300')}>
+          <input type="checkbox" className="mt-0.5 h-5 w-5" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
           <span><b>จป. ตรวจแล้ว เฉลยทุกข้อถูกต้อง</b><span className="block text-xs text-slate-600">ถ้ายังไม่ติ๊ก ระบบยังใช้งานได้ แต่จะขึ้นป้าย “เฉลยร่าง รอยืนยัน”</span></span>
         </label>
         {error && <Alert>{error}</Alert>}

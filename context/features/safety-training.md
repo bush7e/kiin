@@ -64,3 +64,7 @@ Plan and the customer's 5 Google Forms: see memory `safety-training-plan.md`. On
   (5 ธ.ค. 2569): every question, choice and clip is in; the 41 contractor rules are all there (wording lightly tidied, same meaning).
   The VISITOR set is switched on (it was off in the seed). พัสดุ clip: youtube uAQsn181oDo.
 - Delete before go-live: the mockups in `web/public/mockups/` (training.html and the 3 home-page samples home.html, home-classic.html, home-news.html).
+
+**บัตรเขียว = ไม่ต้องอบรม (user, 19 ธ.ค. 2569).** Training is checked at ป้อม 2 only, so a person whose zone is office-only (`factoryAccess ?? request.factoryAccess` is `false`) is left out everywhere:
+the form (the type hint says "เข้าเฉพาะโซนออฟฟิศ — ไม่ต้องอบรม", no part 6 when nobody needs it), the pass count in the lists, `GET /training/request/:id` (`officeOnly: true`, `set: null`), the self-service link and the training code.
+A zone not chosen yet still counts as needing it. `trainingSetId` stays stored on the visitor, so changing the zone to โซนโรงงาน brings the training back. Adding someone on site still requires a type with an active set (unchanged).

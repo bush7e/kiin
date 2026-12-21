@@ -1,10 +1,12 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Query, Res } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { Roles } from '../common/auth';
+import type { Response } from 'express';
+import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { parseDateOnly, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
 import { typeLabels } from '../common/visitor-type';
 import { FACTORY_LIMIT_MIN, minutesSince, orgKeyOf, pastOverstays, plateKeyOf } from '../gate/factory-timer';
+import { buildVehiclesXlsx, EXPORT_MAX_DAYS } from './vehicles-export';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const dayRange = (day: string) => {
@@ -104,9 +106,27 @@ export class VehiclesController {
     };
   }
 
+  /** Excel of a date range: cars, the people in them, overstays (user, 19 ธ.ค. 2569). Has names and phone numbers, so every download is audited. */
+  @Get('export')
+  async exportXlsx(@CurrentUser() user: AuthUser, @Query('from') from: string | undefined, @Query('to') to: string | undefined, @Res() res: Response) {
+    const valid = (s?: string): s is string => !!s && DATE.test(s) && !Number.isNaN(parseDateOnly(s).getTime());
+    if (!valid(from) || !valid(to)) throw new BadRequestException('เลือกวันที่เริ่มและวันที่สิ้นสุด');
+    const days = (parseDateOnly(to).getTime() - parseDateOnly(from).getTime()) / 86_400_000 + 1;
+    if (days < 1) throw new BadRequestException('วันที่สิ้นสุดต้องไม่ก่อนวันที่เริ่ม');
+    if (days > EXPORT_MAX_DAYS) throw new BadRequestException('เลือกได้ไม่เกิน 1 ปีต่อไฟล์');
+    const { file, ...count } = await buildVehiclesXlsx(this.prisma, from, to);
+    await this.prisma.auditLog.create({ data: { userId: user.id, entity: 'Vehicle', entityId: 'export', action: 'EXPORT', newData: { from, to, ...count } } });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="vehicles-${from}${from === to ? '' : `-to-${to}`}.xlsx"`);
+    res.send(file);
+  }
+
   /** Every overstay on record, newest first, with how often that plate / company has done it. */
   @Get('overstays')
-  async overstays(@Query('q') q?: string, @Query('from') from?: string, @Query('to') to?: string) {
+  async overstays(@Query('q') q?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('page') pageQ?: string) {
+    // 50 a page (user, 18 ธ.ค. 2569)
+    const page = Math.max(1, Math.floor(Number(pageQ)) || 1);
+    const pageSize = 50;
     const term = q?.trim();
     const where: Prisma.FactoryOverstayWhereInput = {
       ...(term && {
@@ -120,12 +140,15 @@ export class VehiclesController {
         ? { enteredAt: { ...(from && DATE.test(from) && { gte: dayRange(from).gte }), ...(to && DATE.test(to) && { lt: dayRange(to).lt }) } }
         : {}),
     };
-    const rows = await this.prisma.factoryOverstay.findMany({ where, orderBy: { enteredAt: 'desc' }, take: 300, include: { vehicle: { select: { factoryInAt: true } } } });
+    const [rows, total] = await Promise.all([
+      this.prisma.factoryOverstay.findMany({ where, orderBy: { enteredAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize, include: { vehicle: { select: { factoryInAt: true } } } }),
+      this.prisma.factoryOverstay.count({ where }),
+    ]);
     const all = await this.prisma.factoryOverstay.groupBy({ by: ['plateKey'], _count: true });
     const allOrg = await this.prisma.factoryOverstay.groupBy({ by: ['orgKey'], _count: true });
     const nPlate = new Map(all.map((x) => [x.plateKey, x._count]));
     const nOrg = new Map(allOrg.map((x) => [x.orgKey, x._count]));
-    return rows.map((r) => ({
+    const items = rows.map((r) => ({
       id: r.id, requestId: r.requestId, requestNo: r.requestNo, plate: r.plate, applicantOrg: r.applicantOrg,
       enteredAt: r.enteredAt, exitedAt: r.exitedAt,
       // still in the factory zone on this same stay → count up live; otherwise the minutes recorded
@@ -134,5 +157,6 @@ export class VehiclesController {
       plateCount: nPlate.get(r.plateKey) ?? 1,
       orgCount: nOrg.get(r.orgKey) ?? 1,
     }));
+    return { items, total, page, pageSize };
   }
 }

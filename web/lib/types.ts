@@ -57,12 +57,17 @@ export interface Division extends Named {
   approvers: { id: number; fullName: string; position?: string | null }[];
 }
 
+/** Built by api/src/common/plates.ts */
+export interface CameWith { plates: string[]; changed: boolean; requested: string | null; label: string }
+
 export interface Visitor {
   id: number;
   seq: number;
   fullName: string;
   position: string | null;
   vehiclePlate: string | null;
+  /** the car the guard saw at ป้อม 1 entry (user, 18 ธ.ค. 2569); `changed` = not the one on the request */
+  cameWith?: CameWith;
   qrToken?: string | null;
   /** เลขบัตรประชาชน / พาสปอร์ต (ผู้ที่ไม่เกี่ยวข้องเห็นแบบปิดบางส่วน) */
   idCardNo?: string | null;
@@ -145,6 +150,11 @@ export interface RequestSummary {
   visitorType: Named;
   /** /requests list: safety test set + how many of the visitors hold a valid pass (null = no set chosen) */
   training?: { setName: string; passed: number; total: number } | null;
+  /** ยื่นเองที่ป้อม (no host employee, no manager / HR) */
+  selfSubmitted?: boolean;
+  /** /requests list: names and car plates (จป. queue, self-submitted box) */
+  people?: string[];
+  vehicles?: { plate: string }[];
 }
 
 export interface Person {
@@ -159,6 +169,8 @@ export interface RequestDetail extends RequestSummary {
   gateLogs?: {
     id: number; direction: 'IN' | 'OUT'; loggedAt: string; gate: 'ENTRANCE' | 'FACTORY' | null; gateName: string | null; method: 'QR' | 'MANUAL';
     note: string | null; exitChecked: boolean; geoChecked: boolean; geoDistanceM: number | null; geoAccuracyM: number | null;
+    /** ป้อม 1 entry: car the guard saw ('' = no car, null = not asked) */
+    vehiclePlateChecked?: string | null;
     visitor: { fullName: string }; guard: { fullName: string };
   }[];
   /** ผลตรวจขาออกที่ รปภ. พบปัญหา (releasedAt = ปล่อยออกแล้ว) */

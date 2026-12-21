@@ -1,5 +1,6 @@
 'use client';
 
+import { Pencil } from 'lucide-react';
 import { use } from 'react';
 import { RequestForm } from '@/components/RequestForm';
 import { Alert, PageHeader, Spinner } from '@/components/ui';
@@ -14,7 +15,7 @@ export default function EditRequestPage({ params }: { params: Promise<{ id: stri
   if (!['DRAFT', 'RETURNED'].includes(data.status)) return <Alert kind="warning">คำขออยู่ระหว่างพิจารณา แก้ไขไม่ได้</Alert>;
   return (
     <>
-      <PageHeader title={`แก้ไขคำขอ ${data.requestNo}`} subtitle="แก้ไขแล้วกดส่งคำขออีกครั้ง" />
+      <PageHeader icon={Pencil} title={`แก้ไขคำขอ ${data.requestNo}`} subtitle="แก้ไขแล้วกดส่งคำขออีกครั้ง" />
       <RequestForm existing={data} />
     </>
   );

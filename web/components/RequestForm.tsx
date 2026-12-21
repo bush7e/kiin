@@ -1,5 +1,8 @@
 'use client';
 
+import { DateInput } from '@/components/date-input';
+import { TimeInput } from '@/components/time-input';
+import { askConfirm } from '@/components/confirm';
 import { Building2, CalendarClock, Car, Check, ClipboardList, FileText, GraduationCap, KeyRound, Paperclip, Plus, Save, Send, ShieldAlert, Trash2, UploadCloud, UserCheck, Users } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
@@ -14,6 +17,7 @@ import { Alert, Button, cx, Field, Spinner } from './ui';
 import { TrainingFormSection, type TrainingSetOption } from './training';
 import { NO_TYPE, typeInfo, type TypeValue, VisitorTypeFields } from './visitor-type';
 import { ZoneCardChip, ZonePicker } from './zone-card';
+import { composeName, missingSurname, NameInputs, OTHER_TITLE, TITLES } from './name-input';
 import { IdCardCopyField, type IdCardRead } from './idcard-copy';
 
 interface VisitorRow extends TypeValue {
@@ -66,18 +70,6 @@ interface PendingFile {
 
 const MAX_FILE = 10 * 1024 * 1024;
 
-/**
- * คำนำหน้าชื่อ (user, 12 ธ.ค. 2569): เลือกจากรายการ เพื่อให้ชื่อเขียนเหมือนกันทุกครั้ง — ระบบจำคนที่เคยมา/เคยอบรมด้วยชื่อเต็ม + วันเกิด.
- * ไทยต่อชื่อไม่เว้นวรรค (นายสมชาย), อังกฤษเว้นวรรค (Mr. John).
- */
-export const TITLES = ['นาย', 'นาง', 'นางสาว', 'Mr.', 'Mrs.', 'Ms.'] as const;
-export const OTHER_TITLE = 'อื่นๆ';
-export function composeName(title: string, titleOther: string, name: string) {
-  const t = (title === OTHER_TITLE ? titleOther : title).trim();
-  const n = name.trim();
-  if (!t || !n) return n;
-  return /[A-Za-z.]$/.test(t) && /^[A-Za-z]/.test(n) ? `${t} ${n}` : `${t}${n}`;
-}
 /** Split a saved full name back into a known title + the rest (longest title first: นางสาว before นาง). */
 function splitTitle(fullName: string): Pick<VisitorRow, 'title' | 'titleOther' | 'name'> {
   const s = fullName.trim();
@@ -166,7 +158,7 @@ function initialCars(existing?: RequestDetail): { vehicles: Vehicle[]; visitors:
 }
 
 /** Highlight for a field the card reader just filled — until the employee edits it. */
-const autoCls = 'border-amber-300 bg-amber-50 ring-1 ring-amber-200';
+const autoCls = 'border-brand-300 bg-brand-50 ring-1 ring-brand-200';
 
 /** Completion of one part of the form: shown in its header and in the step bar. */
 type PartState = 'done' | 'todo' | 'optional';
@@ -346,8 +338,10 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   // Type + training set per person (user, 16 ธ.ค. 2569). Only switched-on sets need training.
   const infos = visitors.map((v) => typeInfo(types, sets, v));
   // Training is keyed by name + birth date, or the name alone for the types that do not ask for it.
+  // Office zone only (บัตรเขียว) = no training: it is checked at ป้อม 2 (user, 19 ธ.ค. 2569). Zone not chosen yet = still shown.
+  const officeOnly = (v: VisitorRow) => (v.vehicle === NO_CAR ? v.zone : vehicles.find((c) => c.id === v.vehicle)?.zone) === false;
   const trainees = visitors.map((v, i) => ({
-    set: infos[i].set,
+    set: officeOnly(v) ? null : infos[i].set,
     fullName: v.fullName,
     idCardNo: v.birthDate && v.fullName.trim() ? personKeyOf(v.fullName, v.birthDate) : infos[i].type && !infos[i].needsBirth ? nameOnlyKey(v.fullName) : v.idCardNo,
   }));
@@ -357,10 +351,10 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   // Completion of each part (step bar + section headers). Mirrors the submit checks below.
   const used = (c: Vehicle) => visitors.some((v) => v.vehicle === c.id);
   const state: Record<'general' | 'cars' | 'people' | 'purpose' | 'training', PartState> = {
-    general: f.visitDateFrom && f.visitDateTo && f.timeFrom && f.timeTo && headName && head?.title && (head.title !== OTHER_TITLE || head.titleOther.trim())
+    general: f.visitDateFrom && f.visitDateTo && f.timeFrom && f.timeTo && headName && head?.title && !missingSurname(head.title, head.name) && (head.title !== OTHER_TITLE || head.titleOther.trim())
       && f.applicantOrg.trim() && f.applicantAddress.trim() && f.applicantPhone.trim() ? 'done' : 'todo',
     cars: vehicles.every((c) => !used(c) || (c.plate.trim() && c.zone != null)) && visitors.every((v) => v.vehicle) ? 'done' : 'todo',
-    people: visitors.length > 0 && visitors.every((v, i) => v.fullName.trim() && v.title && (v.title !== OTHER_TITLE || v.titleOther.trim()) && v.position.trim() && infos[i].done && (v.birthDate || !infos[i].needsBirth) && v.vehicle && (v.vehicle !== NO_CAR || v.zone != null)) ? 'done' : 'todo',
+    people: visitors.length > 0 && visitors.every((v, i) => v.fullName.trim() && v.title && !missingSurname(v.title, v.name) && (v.title !== OTHER_TITLE || v.titleOther.trim()) && v.position.trim() && infos[i].done && (v.birthDate || !infos[i].needsBirth) && v.vehicle && (v.vehicle !== NO_CAR || v.zone != null)) ? 'done' : 'todo',
     purpose: f.approvalDepartmentId && f.purpose.trim() && (areaIds.length || areaOtherOn) && (!areaOtherOn || f.areaOther.trim()) && (!f.photoRequested || f.photoReason.trim()) ? 'done' : 'todo',
     training: activeSets.every((s) => passedSets[s.id]) ? 'done' : 'optional',
   };
@@ -388,6 +382,8 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
       if (!headName) return setError('กรุณากรอกชื่อผู้ขออนุญาต (หัวหน้าคณะ) ในส่วนที่ 1');
       const noTitle = rows.findIndex((v) => !v.title || (v.title === OTHER_TITLE && !v.titleOther.trim()));
       if (noTitle >= 0) return setError(`กรุณาเลือกคำนำหน้าชื่อของผู้เข้าพื้นที่คนที่ ${noTitle + 1}`);
+      const noSurname = rows.findIndex((v) => missingSurname(v.title, v.name));
+      if (noSurname >= 0) return setError(`กรุณากรอกทั้งชื่อและนามสกุลของผู้เข้าพื้นที่คนที่ ${noSurname + 1}`);
       const noType = rows.findIndex((v) => !typeInfo(types, sets, v).done);
       if (noType >= 0) return setError(`กรุณาเลือกประเภทบุคคลภายนอกของผู้เข้าพื้นที่คนที่ ${noType + 1} (ส่วนที่ 3)`);
       const noBirth = rows.findIndex((v) => !v.birthDate && typeInfo(types, sets, v).needsBirth);
@@ -465,7 +461,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
   }
 
   async function removeExisting(id: number) {
-    if (!existing || !confirm('ลบไฟล์แนบนี้?')) return;
+    if (!existing || !(await askConfirm('ลบไฟล์แนบนี้?'))) return;
     try {
       await api(`/requests/${existing.id}/attachments/${id}`, { method: 'DELETE' });
       setAttachments((a) => a.filter((x) => x.id !== id));
@@ -498,25 +494,26 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
         <Group icon={<CalendarClock className="h-4 w-4" />} title="วัน-เวลาที่เข้าพื้นที่" note={days > 1 ? `(รวม ${days} วัน)` : undefined}>
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
             <Field label="วันที่เข้าพื้นที่" required>
-              <input type="date" className="input bg-white" value={f.visitDateFrom} min={existing ? undefined : todayIso()}
+              <DateInput className="input bg-white" value={f.visitDateFrom} min={existing ? undefined : todayIso()}
                 onChange={(e) => setF((p) => ({ ...p, visitDateFrom: e.target.value, visitDateTo: p.visitDateTo < e.target.value ? e.target.value : p.visitDateTo }))} required />
             </Field>
             <Field label="ถึงวันที่" required>
-              <input type="date" className="input bg-white" value={f.visitDateTo} min={f.visitDateFrom} onChange={(e) => set('visitDateTo', e.target.value)} required />
+              <DateInput className="input bg-white" value={f.visitDateTo} min={f.visitDateFrom} onChange={(e) => set('visitDateTo', e.target.value)} required />
             </Field>
             <Field label="เวลาเริ่ม" required>
-              <input type="time" className="input bg-white" value={f.timeFrom} onChange={(e) => set('timeFrom', e.target.value)} required />
+              <TimeInput className="input bg-white" value={f.timeFrom} onChange={(e) => set('timeFrom', e.target.value)} required />
             </Field>
             <Field label="เวลาสิ้นสุด" required>
-              <input type="time" className="input bg-white" value={f.timeTo} onChange={(e) => set('timeTo', e.target.value)} required />
+              <TimeInput className="input bg-white" value={f.timeTo} onChange={(e) => set('timeTo', e.target.value)} required />
             </Field>
           </div>
         </Group>
 
         <Group icon={<Building2 className="h-4 w-4" />} title="ผู้ขออนุญาต (หัวหน้าคณะบุคคลภายนอก)">
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <Field label="คำนำหน้า / ชื่อ - สกุล ของหัวหน้าคณะ" required className="col-span-2">
-              <div className="flex gap-2">
+          {/* row 1: name + phone, row 2: company + address, all boxes one height (user, 19 ธ.ค. 2569) */}
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4 [&_.input]:h-12 lg:[&_.input]:h-11">
+            <Field label="คำนำหน้า / ชื่อ / นามสกุล ของหัวหน้าคณะ" required className="col-span-2 md:col-span-3">
+              <div className="flex flex-wrap gap-2">
                 <select className="input w-28 shrink-0 bg-white" aria-label="คำนำหน้าผู้ขออนุญาต" value={head?.title ?? ''} onChange={(e) => setNamePart(0, { title: e.target.value })}>
                   <option value="">คำนำหน้า</option>
                   {TITLES.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -525,20 +522,20 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
                 {head?.title === OTHER_TITLE && (
                   <input className="input w-24 shrink-0 bg-white" placeholder="เช่น ดร." aria-label="คำนำหน้าอื่นๆ ผู้ขออนุญาต" value={head.titleOther} onChange={(e) => setNamePart(0, { titleOther: e.target.value })} />
                 )}
-                <input className="input min-w-0 flex-1 bg-white" placeholder="ชื่อ  นามสกุล" aria-label="ชื่อผู้ขออนุญาต" value={head?.name ?? ''} onChange={(e) => setNamePart(0, { name: e.target.value })} />
+                <NameInputs className="bg-white" who="ผู้ขออนุญาต" value={head?.name ?? ''} onChange={(name) => setNamePart(0, { name })} />
               </div>
-              <p className="mt-1 text-xs text-slate-500">หัวหน้าคณะเป็น<b>คนที่ 1</b> ในรายชื่อผู้เข้าพื้นที่ (ส่วนที่ 3) ให้อัตโนมัติ — เลือกประเภท กรอกตำแหน่ง และรถของเขาที่นั่น</p>
-            </Field>
-            <Field label="ชื่อหน่วยงาน / บริษัท" required className="col-span-2">
-              <input className="input bg-white" value={f.applicantOrg} onChange={(e) => set('applicantOrg', e.target.value)} required />
-            </Field>
-            <Field label="ที่อยู่" required className="col-span-2 md:col-span-3">
-              <input className="input bg-white" value={f.applicantAddress} onChange={(e) => set('applicantAddress', e.target.value)} required />
             </Field>
             <Field label="เบอร์ติดต่อ" required className="col-span-2 md:col-span-1">
               <input className="input bg-white" inputMode="tel" value={f.applicantPhone} onChange={(e) => set('applicantPhone', e.target.value)} required />
             </Field>
+            <Field label="ชื่อหน่วยงาน / บริษัท" required className="col-span-2">
+              <input className="input bg-white" value={f.applicantOrg} onChange={(e) => set('applicantOrg', e.target.value)} required />
+            </Field>
+            <Field label="ที่อยู่" required className="col-span-2">
+              <input className="input bg-white" value={f.applicantAddress} onChange={(e) => set('applicantAddress', e.target.value)} required />
+            </Field>
           </div>
+          <p className="mt-3 text-xs text-slate-500">หัวหน้าคณะเป็น<b>คนที่ 1</b> ในรายชื่อผู้เข้าพื้นที่ (ส่วนที่ 3) ให้อัตโนมัติ — เลือกประเภท กรอกตำแหน่ง และรถของเขาที่นั่น</p>
         </Group>
       </Section>
 
@@ -564,10 +561,11 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
               const dup = c.plate.trim() ? vehicles.findIndex((o) => plateKey(o.plate) === plateKey(c.plate)) : -1;
               const ok = !!c.plate.trim() && c.zone != null;
               return (
-                <li key={c.id} className={cx('overflow-hidden rounded-2xl border bg-white', ok ? 'border-slate-200' : 'border-amber-300')}>
+                <li key={c.id} className={"overflow-hidden rounded-2xl border border-slate-200 bg-white"}>
                   <div className={cx('flex items-center gap-2 px-3 py-2 text-sm font-semibold', c.zone === true ? 'bg-amber-50 text-amber-900' : c.zone === false ? 'bg-green-50 text-green-900' : 'bg-slate-50 text-slate-700')}>
                     <Car className="h-4 w-4" /> รถคันที่ {ci + 1}
                     {c.plate.trim() && <span className="rounded-md bg-navy-800 px-2 py-0.5 text-xs font-bold text-white">{c.plate.trim()}</span>}
+                    {!ok && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">ยังไม่ครบ</span>}
                     <span className="flex-1" />
                     <button type="button" onClick={() => removeVehicle(c.id)} className="rounded-full p-1.5 text-red-500 hover:bg-red-50" aria-label="ลบรถคันนี้"><Trash2 className="h-4 w-4" /></button>
                   </div>
@@ -615,15 +613,16 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
                     </button>
                   )}
                 </div>
-                <div className="grid gap-4 p-3 sm:p-4 md:grid-cols-2">
+                {/* same proportions as the ผู้ขออนุญาต box: name 3/4 + position 1/4, then halves; one box height (user, 19 ธ.ค. 2569) */}
+                <div className="grid gap-4 p-3 sm:p-4 md:grid-cols-4 [&_.input]:h-12 lg:[&_.input]:h-11">
                   {/* ID card copy upload removed at the user's request (12 ธ.ค. 2569) — the employee types the details. Copies on older requests stay viewable. */}
-                  <Field label="คำนำหน้า / ชื่อ - สกุล" required hint={i > 0 && v.title && v.name.trim() ? `ชื่อเต็ม: ${v.fullName}` : undefined}>
+                  <Field label="คำนำหน้า / ชื่อ / นามสกุล" required className="md:col-span-3" hint={i > 0 && v.title && v.name.trim() ? `ชื่อเต็ม: ${v.fullName}` : undefined}>
                     {i === 0 ? (
-                      <div className="flex min-h-[2.75rem] items-center rounded-xl border border-slate-200 bg-slate-100 px-3 text-sm font-semibold text-slate-800">
+                      <div className="flex min-h-12 items-center rounded-xl border border-slate-200 bg-slate-100 px-3 text-sm font-semibold lg:min-h-11 text-slate-800">
                         {v.fullName.trim() || <span className="font-normal text-slate-400">กรอกที่ "ผู้ขออนุญาต" ในส่วนที่ 1</span>}
                       </div>
                     ) : (
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <select className="input w-28 shrink-0" aria-label="คำนำหน้า" value={v.title} onChange={(e) => setNamePart(i, { title: e.target.value })}>
                           <option value="">คำนำหน้า</option>
                           {TITLES.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -632,13 +631,13 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
                         {v.title === OTHER_TITLE && (
                           <input className="input w-24 shrink-0" placeholder="เช่น ดร." aria-label="คำนำหน้าอื่นๆ" value={v.titleOther} onChange={(e) => setNamePart(i, { titleOther: e.target.value })} />
                         )}
-                        <input className={cx('input min-w-0 flex-1', v.auto?.includes('fullName') && autoCls)} placeholder="ชื่อ  นามสกุล" aria-label="ชื่อ - สกุล" value={v.name} onChange={(e) => setNamePart(i, { name: e.target.value })} />
+                        <NameInputs className={cx(v.auto?.includes('fullName') && autoCls)} value={v.name} onChange={(name) => setNamePart(i, { name })} />
                       </div>
                     )}
                   </Field>
                   <Field label="ตำแหน่ง" required><input className="input" value={v.position} onChange={(e) => setVisitor(i, 'position', e.target.value)} /></Field>
-                  <VisitorTypeFields types={types} sets={sets} value={v} onChange={(t) => setType(i, t)} />
-                  <Field label="นั่งรถคัน" required>
+                  <div className="min-w-0 md:col-span-2"><VisitorTypeFields types={types} sets={sets} value={v} office={zone === false} onChange={(t) => setType(i, t)} /></div>
+                  <Field label="นั่งรถคัน" required className="md:col-span-2">
                     <select className="input" value={v.vehicle} onChange={(e) => setVisitor(i, 'vehicle', e.target.value)}>
                       <option value="">— เลือกรถ —</option>
                       {vehicles.map((c, ci) => <option key={c.id} value={c.id}>{`คันที่ ${ci + 1}${c.plate.trim() ? ' · ' + c.plate.trim() : ' (ยังไม่ใส่ทะเบียน)'}`}</option>)}
@@ -655,7 +654,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
                   {/* No ID number / age on the form (user, 12 ธ.ค. 2569) — the guard records the ID at ป้อม 1. Birth date only for contractors and
                       deliveries (user, 16 ธ.ค. 2569); a date already saved on an older request of the other types stays visible. */}
                   {(infos[i].needsBirth || v.birthDate) && (
-                    <Field label="วันเดือนปีเกิด" required={infos[i].needsBirth} hint={v.birthDate ? `อายุ ${ageOf(v.birthDate)} ปี` : 'ปี พ.ศ.'}>
+                    <Field label="วันเดือนปีเกิด" required={infos[i].needsBirth} className="md:col-span-2" hint={v.birthDate ? `อายุ ${ageOf(v.birthDate)} ปี` : 'ปี พ.ศ.'}>
                       <BirthDateInput value={v.birthDate} onChange={(d) => setVisitor(i, 'birthDate', d)} />
                     </Field>
                   )}
@@ -666,7 +665,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
                     <span><b>คนนี้มีประวัติพฤติกรรมที่ HR บันทึกไว้ {historyOf(v)} ครั้ง</b> — ส่งคำขอได้ตามปกติ แต่ HR และผู้อนุมัติจะได้รับแจ้ง และอาจสอบถามเพิ่มเติม (สอบถามรายละเอียดได้ที่ HR)</span>
                   </div>
                 )}
-                {v.code && (
+                {v.code && zone !== false && (
                   <div className="mx-3 mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800 ring-1 ring-brand-100 sm:mx-4">
                     <KeyRound className="h-4 w-4 shrink-0" />
                     รหัสอบรมของคนนี้ <span className="rounded-md bg-white px-2 py-0.5 font-mono text-base font-bold tracking-[0.2em] ring-1 ring-brand-200">{v.code}</span>
@@ -781,7 +780,7 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
                 <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_160px_160px]">
                   <input className="input" placeholder="ระบุเรื่อง (ไม่บังคับ)" value={p.docSubject} onChange={(e) => setPending((ps) => ps.map((x, j) => (j === i ? { ...x, docSubject: e.target.value } : x)))} />
                   <input className="input" placeholder="เลขที่เอกสาร" value={p.docNo} onChange={(e) => setPending((ps) => ps.map((x, j) => (j === i ? { ...x, docNo: e.target.value } : x)))} />
-                  <input type="date" className="input" title="ลงวันที่" value={p.docDate} onChange={(e) => setPending((ps) => ps.map((x, j) => (j === i ? { ...x, docDate: e.target.value } : x)))} />
+                  <DateInput className="input" title="ลงวันที่" value={p.docDate} onChange={(e) => setPending((ps) => ps.map((x, j) => (j === i ? { ...x, docDate: e.target.value } : x)))} />
                 </div>
               </li>
             ))}
@@ -798,8 +797,8 @@ export function RequestForm({ existing }: { existing?: RequestDetail }) {
         </Section>
       )}
 
-      <label className={cx('flex cursor-pointer items-start gap-3 rounded-3xl border-2 bg-white p-4 text-sm shadow-sm', hostConfirmed ? 'border-leaf-500' : 'border-amber-300')}>
-        <input type="checkbox" className="mt-0.5 h-5 w-5 accent-green-600" checked={hostConfirmed} onChange={(e) => setHostConfirmed(e.target.checked)} />
+      <label className={cx('flex cursor-pointer items-start gap-3 rounded-3xl border p-4 text-sm shadow-sm transition', hostConfirmed ? 'border-green-500 bg-green-50' : 'border-slate-200 bg-white hover:border-brand-300')}>
+        <input type="checkbox" className="mt-0.5 h-5 w-5 accent-green-600!" checked={hostConfirmed} onChange={(e) => setHostConfirmed(e.target.checked)} />
         <span>
           <b>ข้าพเจ้า {user.fullName} เป็นผู้พาบุคคลภายนอกตามรายชื่อข้างต้นเข้าพื้นที่</b> รับรองว่าข้อมูลเป็นความจริง
           และจะดูแลให้ปฏิบัติตามระเบียบและมาตรการความปลอดภัยของบริษัทตลอดเวลาที่อยู่ในพื้นที่

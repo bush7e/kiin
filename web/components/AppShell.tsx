@@ -47,6 +47,8 @@ interface MenuItem {
 
 const MENU: MenuItem[] = [
   { href: '/', label: 'หน้าหลัก', icon: Home },
+  // รายงาน right under หน้าหลัก (user, 18 ธ.ค. 2569)
+  { href: '/reports', label: 'รายงาน', icon: BarChart3, roles: ['HR'] },
   { href: '/requests/new', label: 'ขออนุญาตเข้าพื้นที่', icon: FilePlus2, roles: ['REQUESTER'] },
   { href: '/requests', label: 'รายการคำขอ', icon: ListChecks, roles: ['REQUESTER', 'SAFETY', 'APPROVER', 'HR', 'CLERK', 'TRACKER'], badge: 'returned' },
   { href: '/tasks/assess', label: 'ประเมินความเสี่ยง', icon: ShieldCheck, roles: ['SAFETY'], badge: 'assess' },
@@ -56,7 +58,6 @@ const MENU: MenuItem[] = [
   { href: '/vehicles', label: 'รถเข้าพื้นที่ (ธุรการ)', icon: Truck, roles: ['CLERK'] },
   { href: '/gate-issues', label: 'ปัญหาขาออก', icon: ShieldAlert, roles: ['HR'], badge: 'gateIssues' },
   { href: '/id-cards', label: 'ข้อมูลบัตรผู้เข้าพื้นที่', icon: IdCard, roles: ['HR'], badge: 'idCards' },
-  { href: '/reports', label: 'รายงาน', icon: BarChart3, roles: ['HR', 'APPROVER'] },
   { href: '/documents', label: 'เอกสาร/แบบฟอร์ม', icon: FileText },
   { href: '/people', label: 'ค้นหาบุคคล', icon: UserSearch, roles: ['HR', 'SAFETY'] },
   { href: '/training', label: 'ชุดอบรมความปลอดภัย', icon: GraduationCap, roles: ['SAFETY'] },
@@ -132,10 +133,10 @@ function Shell({ children }: { children: ReactNode }) {
                   className={cx(
                     'relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition',
                     collapsed && 'lg:justify-center lg:px-0',
-                    active === m.href ? 'bg-brand-600 text-white shadow' : 'text-blue-100 hover:bg-white/10',
+                    active === m.href ? 'accent-bar bg-gradient-to-r from-brand-600 to-brand-600/60 text-white' : 'text-blue-100/90 hover:translate-x-0.5 hover:bg-white/10 hover:text-white',
                   )}
                 >
-                  <m.icon className="h-5 w-5 shrink-0" />
+                  <m.icon className={cx('h-5 w-5 shrink-0', active === m.href && 'accent-text')} />
                   <span className={cx('flex-1', collapsed && 'lg:hidden')}>{m.label}</span>
                   {count > 0 && (
                     <span
@@ -181,8 +182,8 @@ function Shell({ children }: { children: ReactNode }) {
             </div>
           )}
         </aside>
-        {open && <div className="fixed inset-0 z-20 bg-black/30 lg:hidden" onClick={() => setOpen(false)} />}
-        <main className="min-w-0 flex-1 p-3 sm:p-6">{children}</main>
+        {open && <div className="fixed inset-0 z-20 animate-[fadeIn_.15s_ease-out] bg-navy-900/45 backdrop-blur-[3px] lg:hidden" onClick={() => setOpen(false)} />}
+        <main className="min-w-0 flex-1 p-3 sm:p-6"><div key={pathname} className="animate-[fadeIn_.25s_ease-out]">{children}</div></main>
         <IdCardAlert />
       </div>
     </div>
@@ -201,12 +202,12 @@ function Header({ onMenu }: { onMenu: () => void }) {
   }, []);
 
   return (
-    <header className="no-print sticky top-0 z-40 flex h-16 items-center gap-2 border-b border-white/10 bg-gradient-to-r from-navy-900 via-navy-800 to-brand-700 px-3 shadow-lg shadow-navy-900/20 sm:gap-3 sm:px-4">
+    <header className="accent-line no-print sticky top-0 z-40 flex h-16 items-center gap-2 bg-gradient-to-r from-navy-900 via-navy-800 to-brand-700 px-3 shadow-lg shadow-navy-900/20 sm:gap-3 sm:px-4">
       <button onClick={onMenu} className="rounded-xl p-2.5 text-white hover:bg-white/10 lg:hidden" aria-label="เมนู">
         <Menu className="h-5 w-5" />
       </button>
       <Link href={isGuardOnly(user.roles) ? '/gate' : '/'} className="shrink-0">
-        <Brand className="h-10" onDark />
+        <Brand className="h-[52px]" onDark />
       </Link>
       <div className="min-w-0 flex-1 truncate text-sm font-bold leading-tight text-white max-[430px]:hidden sm:hidden">ขออนุญาตเข้าพื้นที่</div>
       <div className="hidden flex-1 text-center lg:block">
@@ -228,11 +229,11 @@ function Header({ onMenu }: { onMenu: () => void }) {
             <ChevronDown className="h-4 w-4 text-blue-200" />
           </button>
           {menuOpen && (
-            <div className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 bg-white py-2 shadow-lg">
-              <div className="border-b px-4 pb-2 text-xs text-slate-500">
+            <div className="absolute right-0 mt-2 w-64 animate-[toastIn_.15s_ease-out] overflow-hidden rounded-2xl bg-white pt-3 shadow-2xl ring-1 ring-slate-900/10">
+              <div className="border-b border-slate-100 px-4 pb-3 text-xs text-slate-500">
                 สิทธิ์: {user.roles.map((r) => ROLE_LABEL[r]).join(', ')}
               </div>
-              <button onClick={logout} className="flex w-full items-center gap-2 px-4 py-2 text-sm text-red-600 hover:bg-red-50">
+              <button onClick={logout} className="flex w-full items-center gap-2 px-4 py-3 text-sm font-medium text-red-600 hover:bg-red-50">
                 <LogOut className="h-4 w-4" /> ออกจากระบบ
               </button>
             </div>

@@ -160,6 +160,10 @@ export class ListQuery {
   @IsOptional() @IsIn(['me']) approver?: 'me';
   /** จป.'s queue: "wait" = QR is out, ป้อม 2 still shut until จป. decides; "done" = จป. has given a result. */
   @IsOptional() @IsIn(['wait', 'done']) safety?: 'wait' | 'done';
+  /** ยื่นเองที่ป้อม (yes) or brought by an employee (no) — the two boxes of the จป. queue */
+  @IsOptional() @IsIn(['yes', 'no']) self?: 'yes' | 'no';
+  /** oldest first (the self-submitted box: the driver at the gate has waited longest) */
+  @IsOptional() @IsIn(['asc', 'desc']) order?: 'asc' | 'desc';
   @IsOptional() @IsString() q?: string;
   @IsOptional() @Matches(DATE) from?: string;
   @IsOptional() @Matches(DATE) to?: string;

@@ -1,10 +1,11 @@
 'use client';
 
-import { CalendarDays, FilePlus2, Search, Users } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, FilePlus2, Search, Users, ListChecks } from 'lucide-react';
 import { useState } from 'react';
 import { canDeleteRequest, DeleteRequestModal } from '@/components/delete-request';
 import { RequestTable } from '@/components/RequestTable';
-import { Alert, Button, Card, LinkButton, PageHeader, Spinner } from '@/components/ui';
+import { Alert, Button, Card, cx, LinkButton, PageHeader, Pager, Spinner } from '@/components/ui';
+import { useRemembered } from '@/lib/remember';
 import { useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { STATUS_LABEL, fmtVisitDate } from '@/lib/format';
@@ -26,29 +27,55 @@ function monthLabel(m: string) {
   return `${TH_MONTHS[mo - 1]} ${y + 543}`;
 }
 
-/** This month (Bangkok time) through December of next year, in calendar order (user, 11 ธ.ค. 2569). */
-function monthOptions() {
-  const now = new Date(Date.now() + 7 * 3600_000);
-  const y = now.getUTCFullYear();
-  const out: string[] = [];
-  for (let m = now.getUTCMonth(); m <= 23; m++) {
-    const d = new Date(Date.UTC(y, m, 1));
-    out.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
-  }
-  return out;
+const ym = (y: number, m: number) => { const d = new Date(Date.UTC(y, m, 1)); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
+const nowBkk = () => new Date(Date.now() + 7 * 3600_000);
+/** This month (Bangkok time) — the list opens on it (user, 18 ธ.ค. 2569). */
+const thisMonth = () => { const n = nowBkk(); return ym(n.getUTCFullYear(), n.getUTCMonth()); };
+
+const TH_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+
+/** ‹ 📅 รอบ ธ.ค. 2569 › [เดือนนี้] — step a month back or forward; เดือนนี้ shows once you have left it (user, 18 ธ.ค. 2569). */
+/** "ทุกเดือน" = no month filter (month ''); the arrows then start from this month. */
+function MonthStepper({ month, onChange }: { month: string; onChange: (m: string) => void }) {
+  const all = !month;
+  const [y, mo] = (month || thisMonth()).split('-').map(Number);
+  const step = (d: number) => onChange(ym(y, mo - 1 + d));
+  const arrow = 'flex h-10 w-9 items-center justify-center text-slate-500 transition hover:bg-slate-50 hover:text-brand-700';
+  return (
+    <div className="inline-flex h-10 items-stretch overflow-hidden rounded-xl border border-slate-300 bg-white text-sm" role="group" aria-label="เดือนที่เข้าพื้นที่">
+      <button type="button" className={arrow} onClick={() => step(-1)} aria-label="เดือนก่อน"><ChevronLeft className="h-4 w-4" /></button>
+      <span className="flex min-w-32 items-center justify-center gap-1.5 px-1 text-slate-500">
+        <CalendarDays className="h-4 w-4" /> {all ? <b className="text-slate-900">ทุกเดือน</b> : <>รอบ <b className="text-slate-900">{TH_SHORT[mo - 1]} {y + 543}</b></>}
+      </span>
+      <button type="button" className={arrow} onClick={() => step(1)} aria-label="เดือนถัดไป"><ChevronRight className="h-4 w-4" /></button>
+      {month !== thisMonth() && !all && (
+        <button type="button" onClick={() => onChange(thisMonth())} className="border-l border-slate-200 px-3 font-medium text-brand-700 hover:bg-brand-50">เดือนนี้</button>
+      )}
+      <button type="button" onClick={() => onChange(all ? thisMonth() : '')} aria-pressed={all}
+        className={cx('border-l border-slate-200 px-3 font-medium', all ? 'bg-brand-600 text-white hover:bg-brand-700' : 'text-slate-600 hover:bg-slate-50')}>ทุกเดือน</button>
+    </div>
+  );
 }
 
 export default function RequestsPage() {
   const { hasRole, user, refreshTasks } = useAuth();
   // ผู้ติดตามคำขอ: "all" = the requests of the units chosen for them (the API limits it)
   const tracking = hasRole('TRACKER') && !hasRole('SAFETY', 'APPROVER', 'HR', 'CLERK');
+  // ผู้จัดการฝ่าย: "all" = the requests of their own unit
+  const unitOnly = hasRole('APPROVER') && !hasRole('SAFETY', 'HR', 'CLERK');
   const canSeeAll = tracking || hasRole('SAFETY', 'APPROVER', 'HR');
-  const [scope, setScope] = useState<'mine' | 'all'>(canSeeAll ? 'all' : 'mine');
-  const [status, setStatus] = useState('');
-  const [month, setMonth] = useState('');
-  const [q, setQ] = useState('');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  // remembered: open a request from page 3, press back, land on page 3 with the same filters (user, 18 ธ.ค. 2569)
+  const [saved, setSaved] = useRemembered(`requests2:${user?.id ?? 0}`, {
+    scope: (canSeeAll ? 'all' : 'mine') as 'mine' | 'all', status: '', month: thisMonth(), q: '', search: '', page: 1,
+  });
+  const { scope, status, month, q, search, page } = saved;
+  const field = <K extends keyof typeof saved>(k: K) => (v: (typeof saved)[K]) => setSaved((s) => ({ ...s, [k]: v }));
+  const setScope = field('scope');
+  const setStatus = field('status');
+  const setMonth = field('month');
+  const setQ = field('q');
+  const setSearch = field('search');
+  const setPage = (p: number | ((p: number) => number)) => setSaved((s) => ({ ...s, page: typeof p === 'function' ? p(s.page) : p }));
   const [toDelete, setToDelete] = useState<RequestSummary | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -57,11 +84,10 @@ export default function RequestsPage() {
   if (month) params.set('month', month);
   if (search) params.set('q', search);
   const { data, error, loading, reload } = useApi<Paged<RequestSummary>>(`/requests?${params}`);
-  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
   return (
     <>
-      <PageHeader
+      <PageHeader icon={ListChecks}
         title="รายการคำขอ"
         subtitle="ค้นหาและติดตามสถานะคำขอเข้าพื้นที่"
         actions={hasRole('REQUESTER') && <LinkButton href="/requests/new"><FilePlus2 className="h-4 w-4" /> สร้างคำขอใหม่</LinkButton>}
@@ -77,19 +103,16 @@ export default function RequestsPage() {
         >
           {canSeeAll && hasRole('REQUESTER') && (
             <select className="input w-auto" value={scope} onChange={(e) => { setScope(e.target.value as 'mine' | 'all'); setPage(1); }}>
-              <option value="all">{tracking ? 'คำขอของหน่วยงานที่ติดตาม' : 'คำขอทั้งหมด'}</option>
+              <option value="all">{tracking ? 'คำขอของหน่วยงานที่ติดตาม' : unitOnly ? 'คำขอของฝ่าย' : 'คำขอทั้งหมด'}</option>
               <option value="mine">คำขอของฉัน</option>
             </select>
           )}
-          <select className="input w-auto" value={month} onChange={(e) => { setMonth(e.target.value); setPage(1); }} aria-label="เดือนที่เข้าพื้นที่">
-            <option value="">ทุกเดือน</option>
-            {monthOptions().map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
-          </select>
+          <MonthStepper month={month} onChange={(m) => { setMonth(m); setPage(1); }} />
           <select className="input w-auto" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
             {STATUS_FILTERS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
           </select>
           <div className="relative min-w-56 flex-1">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input className="input pl-9" placeholder="ค้นหาเลขที่คำขอ, ชื่อ, บริษัท, วัตถุประสงค์" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <Button type="submit" variant="outline">ค้นหา</Button>
@@ -126,16 +149,7 @@ export default function RequestsPage() {
             />
           )
         )}
-        {data && data.total > data.pageSize && (
-          <div className="mt-4 flex items-center justify-between text-sm text-slate-600">
-            <span>ทั้งหมด {data.total} รายการ</span>
-            <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>ก่อนหน้า</Button>
-              <span>หน้า {page} / {pages}</span>
-              <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>ถัดไป</Button>
-            </div>
-          </div>
-        )}
+        {data && <Pager page={page} total={data.total} pageSize={data.pageSize} onChange={setPage} />}
       </Card>
 
       <DeleteRequestModal

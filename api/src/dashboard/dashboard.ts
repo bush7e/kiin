@@ -1,13 +1,14 @@
 import { Controller, Get, Injectable, Query, Res } from '@nestjs/common';
 import { Prisma, RequestStatus } from '@prisma/client';
 import ExcelJS from 'exceljs';
+import { cameWith, entranceInPlates } from '../common/plates';
 import { Response } from 'express';
 import { AuthUser, CurrentUser, hasRole, Roles } from '../common/auth';
 import { dateOnly, parseDateOnly, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
 import { SAFETY_QUEUE } from '../common/settings';
-import { trackedRequests, trackedUnitIds } from '../common/tracker';
 import { typeLabels } from '../common/visitor-type';
+import { visibleRequests } from '../common/visibility';
 import { requestListInclude } from '../requests/requests.service';
 
 const GROUPS: Record<string, RequestStatus[]> = {
@@ -35,15 +36,22 @@ export const STATUS_TH: Record<RequestStatus, string> = {
 export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Whose requests the home page is about: reviewers all, ผู้ติดตามคำขอ their units, everyone else their own. */
+  /** Whose requests the home page and the reports are about: the ones this user may open (common/visibility.ts). */
   private async scope(user: AuthUser): Promise<Prisma.RequestWhereInput> {
-    if (hasRole(user, 'SAFETY', 'APPROVER', 'HR')) return { status: { not: 'DRAFT' } };
-    const units = await trackedUnitIds(this.prisma, user);
-    return units.length ? trackedRequests(units) : { requesterId: user.id };
+    // ธุรการ alone works with cars; their home page is about their own requests
+    if (!hasRole(user, 'SAFETY', 'APPROVER', 'HR') && user.roles.includes('CLERK')) return { requesterId: user.id };
+    const visible = await visibleRequests(this.prisma, user);
+    return hasRole(user, 'SAFETY', 'APPROVER', 'HR') ? { AND: [visible], status: { not: 'DRAFT' } } : visible;
+  }
+
+  /** People-at-the-gate numbers: a ผู้จัดการฝ่าย gets those of their own unit, everyone else the whole factory. */
+  private async gateScope(user: AuthUser): Promise<Prisma.RequestWhereInput> {
+    return hasRole(user, 'APPROVER') ? this.scope(user) : {};
   }
 
   async summary(user: AuthUser) {
     const scope: Prisma.RequestWhereInput = { ...(await this.scope(user)), status: { not: 'DRAFT' } };
+    const atGate = await this.gateScope(user);
 
     const byStatus = await this.prisma.request.groupBy({ by: ['status'], where: scope, _count: true });
     const count = (statuses: RequestStatus[]) =>
@@ -57,10 +65,13 @@ export class DashboardService {
     const [thisMonth, lastMonth, insideNow, expectedToday] = await Promise.all([
       this.prisma.request.count({ where: { ...scope, submittedAt: { gte: monthStart } } }),
       this.prisma.request.count({ where: { ...scope, submittedAt: { gte: prevMonthStart, lt: monthStart } } }),
-      this.prisma.requestVisitor.count({ where: { gateStatus: 'INSIDE' } }),
+      this.prisma.requestVisitor.count({ where: { gateStatus: 'INSIDE', request: atGate } }),
       this.prisma.requestVisitor.count({
         where: {
+          // month cards (ยื่นเอง): after their first day only the people who came count
+          NOT: { gateStatus: 'NOT_ARRIVED', request: { selfSubmitted: true, visitDateFrom: { lt: parseDateOnly(today) } } },
           request: {
+            AND: [atGate],
             status: { in: ['APPROVED', 'IN_PROGRESS'] },
             visitDateFrom: { lte: parseDateOnly(today) },
             visitDateTo: { gte: parseDateOnly(today) },
@@ -111,7 +122,7 @@ export class DashboardService {
   }
 
   /** Requests submitted per month for the last 12 months (Thai time). */
-  async monthly() {
+  async monthly(user: AuthUser) {
     const months: string[] = [];
     const d = new Date(`${todayBkk().slice(0, 7)}-01T00:00:00Z`);
     for (let i = 11; i >= 0; i--) {
@@ -120,31 +131,29 @@ export class DashboardService {
     }
     const since = new Date(`${months[0]}-01T00:00:00+07:00`);
 
-    // Prisma stores timestamps as UTC without zone; convert to Thai time before bucketing.
-    const rows = await this.prisma.$queryRaw<{ month: string; status: RequestStatus; count: bigint }[]>`
-      SELECT to_char(("submittedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM') AS month,
-             status, count(*) AS count
-      FROM requests
-      WHERE "submittedAt" >= ${since}
-      GROUP BY 1, 2`;
+    const rows = (
+      await this.prisma.request.findMany({ where: { AND: [await this.scope(user)], submittedAt: { gte: since } }, select: { status: true, submittedAt: true } })
+    ).map((r) => ({ status: r.status, month: new Date(r.submittedAt!.getTime() + 7 * 3_600_000).toISOString().slice(0, 7) })); // Thai time
     return months.map((month) => {
       const inMonth = rows.filter((r) => r.month === month);
       const sum = (statuses?: RequestStatus[]) =>
-        inMonth.filter((r) => !statuses || statuses.includes(r.status)).reduce((n, r) => n + Number(r.count), 0);
+        inMonth.filter((r) => !statuses || statuses.includes(r.status)).length;
       return { month, total: sum(), approved: sum(GROUPS.approved), rejected: sum(GROUPS.rejected) };
     });
   }
 
-  async byVisitorType() {
+  async byVisitorType(user: AuthUser) {
+    const scope = await this.scope(user);
     const [groups, types] = await Promise.all([
-      this.prisma.request.groupBy({ by: ['visitorTypeId'], where: { status: { not: 'DRAFT' } }, _count: true }),
+      this.prisma.request.groupBy({ by: ['visitorTypeId'], where: { AND: [scope], status: { not: 'DRAFT' } }, _count: true }),
       this.prisma.visitorType.findMany({ orderBy: { sortOrder: 'asc' } }),
     ]);
     return types.map((t) => ({ name: t.name, count: groups.find((g) => g.visitorTypeId === t.id)?._count ?? 0 }));
   }
 
   /** People at the gates today: still expected, inside now, already left (ป้อม 1 exits), and the total. */
-  async gateToday() {
+  async gateToday(user: AuthUser) {
+    const scope = await this.gateScope(user);
     const today = todayBkk();
     const day = parseDateOnly(today);
     const start = new Date(`${today}T00:00:00+07:00`);
@@ -153,12 +162,14 @@ export class DashboardService {
       this.prisma.requestVisitor.count({
         where: {
           gateStatus: 'NOT_ARRIVED',
-          request: { status: { in: ['APPROVED', 'IN_PROGRESS'] }, visitDateFrom: { lte: day }, visitDateTo: { gte: day } },
+          request: { AND: [scope], status: { in: ['APPROVED', 'IN_PROGRESS'] }, visitDateFrom: { lte: day }, visitDateTo: { gte: day },
+            // month cards (ยื่นเอง) are not "expected today" after their first day
+            NOT: { selfSubmitted: true, visitDateFrom: { lt: day } } },
         },
       }),
-      this.prisma.requestVisitor.count({ where: { gateStatus: 'INSIDE' } }),
+      this.prisma.requestVisitor.count({ where: { gateStatus: 'INSIDE', request: scope } }),
       this.prisma.gateLog.findMany({
-        where: { direction: 'OUT', loggedAt: { gte: start, lt: end }, NOT: { gate: 'FACTORY' } },
+        where: { direction: 'OUT', loggedAt: { gte: start, lt: end }, NOT: { gate: 'FACTORY' }, visitor: { request: scope } },
         select: { visitorId: true },
         distinct: ['visitorId'],
       }),
@@ -167,16 +178,17 @@ export class DashboardService {
   }
 
   /** Everything the reports page shows besides the two charts: totals, rankings and turnaround time. */
-  async breakdown() {
-    const real: Prisma.RequestWhereInput = { status: { not: 'DRAFT' } };
+  async breakdown(user: AuthUser) {
+    const scope = await this.scope(user);
+    const real: Prisma.RequestWhereInput = { AND: [scope], status: { not: 'DRAFT' } };
     const [byStatus, byDept, areas, topOrgs, risks, decided, visitors, requests] = await Promise.all([
       this.prisma.request.groupBy({ by: ['status'], where: real, _count: true }),
       this.prisma.request.groupBy({ by: ['approvalDepartmentId'], where: real, _count: true }),
       this.prisma.requestArea.groupBy({ by: ['areaId'], where: { request: real }, _count: true }),
       this.prisma.request.groupBy({ by: ['applicantOrg'], where: real, _count: true, orderBy: { _count: { applicantOrg: 'desc' } }, take: 5 }),
       this.prisma.riskAssessment.groupBy({ by: ['riskLevel'], where: { isCurrent: true, request: real }, _count: true }),
-      this.prisma.request.findMany({ where: { approvedAt: { not: null }, submittedAt: { not: null } }, select: { submittedAt: true, approvedAt: true } }),
-      this.prisma.request.aggregate({ where: { status: { in: ['APPROVED', 'IN_PROGRESS', 'COMPLETED'] } }, _sum: { visitorCount: true } }),
+      this.prisma.request.findMany({ where: { AND: [scope], approvedAt: { not: null }, submittedAt: { not: null } }, select: { submittedAt: true, approvedAt: true } }),
+      this.prisma.request.aggregate({ where: { AND: [scope], status: { in: ['APPROVED', 'IN_PROGRESS', 'COMPLETED'] } }, _sum: { visitorCount: true } }),
       this.prisma.request.count({ where: real }),
     ]);
     const [depts, areaRows] = await Promise.all([
@@ -213,7 +225,7 @@ export class DashboardService {
         ...requestListInclude,
         approver: { select: { fullName: true } },
         approvalDepartment: { select: { name: true } },
-        visitors: { orderBy: { seq: 'asc' }, include: { visitorType: { select: { name: true } } } },
+        visitors: { orderBy: { seq: 'asc' }, include: { visitorType: { select: { name: true } }, gateLogs: entranceInPlates } },
         assessments: { where: { isCurrent: true }, select: { riskLevel: true } },
       },
       orderBy: { requestNo: 'asc' },
@@ -385,7 +397,8 @@ export class DashboardService {
         purpose: r.purpose,
         count: r.visitorCount,
         names: r.visitors.map((v, i) => `${i + 1}. ${v.fullName}`).join('\n'),
-        plates: [...new Set(r.visitors.map((v) => v.vehiclePlate?.trim()).filter(Boolean))].join('\n') || '-',
+        // the car seen at ป้อม 1 when the guard corrected it: "ขข 2222 (ในคำขอ: กก 1111)" (user, 18 ธ.ค. 2569)
+        plates: [...new Set(r.visitors.map((v) => cameWith(v.vehiclePlate, v.gateLogs).label).filter(Boolean))].join('\n') || '-',
         zone: r.factoryAccess === false ? 'โซนนอก (ออฟฟิศ)' : 'โซนใน (โรงงาน)',
         host: r.requester.fullName,
         dept: r.department?.name ?? '',
@@ -456,27 +469,27 @@ export class DashboardController {
   }
 
   @Get('monthly')
-  @Roles('HR', 'APPROVER')
-  monthly() {
-    return this.dashboard.monthly();
+  @Roles('HR') // รายงาน: HR + ADMIN only (user, 18 ธ.ค. 2569)
+  monthly(@CurrentUser() user: AuthUser) {
+    return this.dashboard.monthly(user);
   }
 
   @Get('by-type')
-  @Roles('HR', 'APPROVER')
-  byType() {
-    return this.dashboard.byVisitorType();
+  @Roles('HR') // รายงาน: HR + ADMIN only (user, 18 ธ.ค. 2569)
+  byType(@CurrentUser() user: AuthUser) {
+    return this.dashboard.byVisitorType(user);
   }
 
   @Get('gate-today')
-  @Roles('HR', 'APPROVER')
-  gateToday() {
-    return this.dashboard.gateToday();
+  @Roles('HR') // รายงาน: HR + ADMIN only (user, 18 ธ.ค. 2569)
+  gateToday(@CurrentUser() user: AuthUser) {
+    return this.dashboard.gateToday(user);
   }
 
   @Get('breakdown')
-  @Roles('HR', 'APPROVER')
-  breakdown() {
-    return this.dashboard.breakdown();
+  @Roles('HR') // รายงาน: HR + ADMIN only (user, 18 ธ.ค. 2569)
+  breakdown(@CurrentUser() user: AuthUser) {
+    return this.dashboard.breakdown(user);
   }
 
   @Get('export')

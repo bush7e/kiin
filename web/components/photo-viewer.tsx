@@ -16,7 +16,7 @@ export function PhotoViewer({ src, title, icon, onClose }: { src: string | null;
   }, [src, onClose]);
   if (!src) return null;
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col bg-slate-950/85 p-3 sm:p-6" onClick={(e) => { e.stopPropagation(); onClose(); }} role="dialog" aria-label={title}>
+    <div className="fixed inset-0 z-[70] flex flex-col bg-slate-950/85 p-3 sm:p-6" onClick={(e) => { e.stopPropagation(); onClose(); }} role="dialog" data-photo-viewer aria-label={title}>
       <div className="mb-3 flex items-center justify-between gap-3 text-white">
         <span className="flex items-center gap-2 text-sm font-medium">{icon} {title}</span>
         <button type="button" onClick={(e) => { e.stopPropagation(); onClose(); }} className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-semibold text-slate-800 shadow-lg hover:bg-slate-100">

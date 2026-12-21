@@ -44,6 +44,31 @@ export async function endCarStayIfEmpty(tx: Prisma.TransactionClient, vehicleId:
   await tx.requestVehicle.update({ where: { id: vehicleId }, data: { factoryInAt: null, factoryOverNotifiedAt: null } });
 }
 
+/**
+ * The guard corrected the plate after entry: `movedIds` were moved from car `fromId` to car `toId`. The clock keeps running from the
+ * original time — a correction must never restart or hide the 60 minutes — and overstays recorded during this visit follow to the
+ * real plate once nobody who came in is left on the wrong car.
+ */
+export async function moveCarStay(tx: Prisma.TransactionClient, fromId: number | null, toId: number, movedIds: number[], since: Date) {
+  const from = fromId ? await tx.requestVehicle.findUnique({ where: { id: fromId } }) : null;
+  const to = await tx.requestVehicle.findUniqueOrThrow({ where: { id: toId } });
+  const left = fromId ? await tx.requestVisitor.count({ where: { vehicleId: fromId, gateStatus: { not: 'NOT_ARRIVED' } } }) : 0;
+  if (from && !left) {
+    await tx.factoryOverstay.updateMany({ where: { vehicleId: from.id, enteredAt: { gte: since } }, data: { vehicleId: to.id, plate: to.plate, plateKey: plateKeyOf(to.plate) } });
+  }
+  if (await tx.requestVisitor.count({ where: { id: { in: movedIds }, inFactory: true } })) {
+    // came in without a car: the clock starts from when they entered the factory zone
+    const entered = from?.factoryInAt ?? (await tx.gateLog.findFirst({ where: { visitorId: { in: movedIds }, direction: 'IN', gate: 'FACTORY' }, orderBy: { loggedAt: 'desc' }, select: { loggedAt: true } }))?.loggedAt ?? new Date();
+    if (!to.factoryInAt || entered < to.factoryInAt) {
+      // alert already sent for this stay: carried over only when its overstay row moved too
+      await tx.requestVehicle.update({ where: { id: to.id }, data: { factoryInAt: entered, factoryOverNotifiedAt: (!left && from?.factoryOverNotifiedAt) || null } });
+    }
+  }
+  if (from?.factoryInAt && !(await tx.requestVisitor.count({ where: { vehicleId: from.id, inFactory: true } }))) {
+    await tx.requestVehicle.update({ where: { id: from.id }, data: { factoryInAt: null, factoryOverNotifiedAt: null } });
+  }
+}
+
 export function overstayBase(car: { id: number; plate: string; factoryInAt: Date | null; request: { id: number; requestNo: string; applicantOrg: string } }) {
   return {
     requestId: car.request.id,

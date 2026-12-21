@@ -1,20 +1,16 @@
 import { withBase } from '@/lib/base-path';
-/** Company logo (Korach Industry Sugar Group) with the company name beside it. The file lives in public/logo.png. */
-export function Brand({ className = 'h-10', nameFrom = 'md', onDark = false }: {
+/**
+ * Company logo (user's new file, 19 ธ.ค. 2569), transparent — no white plate behind it (user).
+ * The company's Thai name is part of the picture, so it is not repeated beside it.
+ * public/logo.png = the original colours; public/logo-dark.png = the same with the name in white (red is unreadable on our dark bars).
+ */
+export function Brand({ className = 'h-12', onDark = false }: {
   className?: string;
-  /** breakpoint from which the name is shown; 'always' = every width, 'none' = logo only */
-  nameFrom?: 'always' | 'sm' | 'md' | 'none';
-  /** on a dark bar: the name is white */
+  /** on a dark bar */
   onDark?: boolean;
 }) {
-  const show = { always: 'block', sm: 'hidden sm:block', md: 'hidden md:block', none: 'hidden' }[nameFrom];
   return (
-    <div className="flex items-center gap-3">
-      <span className="contents">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={withBase('/logo.png')} alt="Korach Industry Sugar Group" className={`${className} w-auto shrink-0 rounded-md${onDark ? ' shadow-md' : ''}`} />
-      </span>
-      <div className={`${show} text-base font-bold leading-tight ${onDark ? 'text-white' : 'text-navy-800'}`}>บริษัท น้ำตาลสุรินทร์ จำกัด</div>
-    </div>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={withBase(onDark ? '/logo-dark.png' : '/logo.png')} alt="บริษัท น้ำตาลสุรินทร์ จำกัด — Korach Industry Sugar Group" className={`${className} w-auto shrink-0`} />
   );
 }

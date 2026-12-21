@@ -3,7 +3,7 @@
 import { CheckCircle2, UserPlus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { BirthDateInput } from './BirthDateInput';
-import { composeName, OTHER_TITLE, TITLES } from './RequestForm';
+import { composeName, missingSurname, NameInputs, OTHER_TITLE, TITLES } from './name-input';
 import { Alert, Button, Field, Modal } from './ui';
 import { ZonePicker } from './zone-card';
 import type { Master, RequestDetail, RequestVehicle } from '@/lib/types';
@@ -38,6 +38,8 @@ function AddVisitorDialog({ requestId, head, vehicles, onClose, onAdded }: { req
   const types = master.data?.visitorTypes ?? [];
   const sets = trainingSets.data ?? [];
   const info = typeInfo(types, sets, type);
+  // office zone only (บัตรเขียว) = no training
+  const office = (known ? known.factoryAccess : zone) === false;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ fullName: string; trainingCode: string | null } | null>(null);
@@ -48,6 +50,7 @@ function AddVisitorDialog({ requestId, head, vehicles, onClose, onAdded }: { req
     setError(null);
     if (!f.title || (f.title === OTHER_TITLE && !f.titleOther.trim())) return setError('กรุณาเลือกคำนำหน้า');
     if (!f.name.trim()) return setError('กรุณากรอกชื่อ-สกุล');
+    if (missingSurname(f.title, f.name)) return setError('กรุณากรอกทั้งชื่อและนามสกุล');
     if (!info.done) return setError('กรุณาเลือกประเภทบุคคลภายนอก');
     if (info.needsBirth && !f.birthDate) return setError('กรุณาเลือกวันเกิดให้ครบ (วัน / เดือน / ปี)');
     if (car === 'new' && !f.vehiclePlate.trim()) return setError('กรุณากรอกทะเบียนรถคันใหม่');
@@ -77,16 +80,16 @@ function AddVisitorDialog({ requestId, head, vehicles, onClose, onAdded }: { req
               <p className="mt-1 text-slate-600">แจ้ง HR แล้ว · รายชื่อขึ้นป้าย <b className="text-rose-600">NEW</b> ให้ทุกคนเห็น</p>
             </div>
           </div>
-          {done.trainingCode && (
+          {done.trainingCode && !office && (
             <div className="rounded-2xl border-2 border-brand-200 bg-brand-50 p-4 text-center">
               <div className="text-xs text-slate-600">รหัสอบรมของ {done.fullName}</div>
               <div className="mt-1 font-mono text-3xl font-extrabold tracking-[0.25em] text-brand-800">{done.trainingCode}</div>
             </div>
           )}
-          <Alert kind="warning">
+          {office ? <Alert kind="success">เข้าป้อม 1 ได้เลย · อยู่เฉพาะโซนออฟฟิศ ไม่ต้องอบรม</Alert> : <Alert kind="warning">
             เข้าป้อม 1 ได้เลย · ถ้าเข้าโซนโรงงาน <b>ต้องทำแบบทดสอบให้ผ่านก่อนเข้าป้อม 2</b> — ส่งลิงก์อบรม (การ์ด &quot;อบรมความปลอดภัย&quot; ในหน้านี้) พร้อมรหัสด้านบนให้เขาทำบนมือถือ
             · ถ้าเคยผ่านชุดนี้มาแล้วและยังไม่หมดอายุ ระบบนับว่าผ่านให้เอง
-          </Alert>
+          </Alert>}
           <div className="flex justify-end"><Button onClick={onClose}>ปิด</Button></div>
         </div>
       ) : (
@@ -95,18 +98,18 @@ function AddVisitorDialog({ requestId, head, vehicles, onClose, onAdded }: { req
             สำหรับคนที่มากับคณะแต่ไม่อยู่ในรายชื่อที่อนุมัติไว้ — ไม่ต้องขออนุมัติใหม่ ระบบแจ้ง HR ให้ทราบ และ
             <b> ถ้าเข้าโซนโรงงาน คนนี้ต้องผ่านแบบทดสอบความปลอดภัยก่อนเข้าป้อม 2</b>
           </p>
-          <Field label="ชื่อ - สกุล" required>
-            <div className="flex gap-2">
+          <Field label="คำนำหน้า / ชื่อ / นามสกุล" required>
+            <div className="flex flex-wrap gap-2">
               <select className="input w-32 shrink-0" value={f.title} onChange={(e) => up('title', e.target.value)} aria-label="คำนำหน้า">
                 <option value="">คำนำหน้า</option>
                 {TITLES.map((t) => <option key={t} value={t}>{t}</option>)}
                 <option value={OTHER_TITLE}>{OTHER_TITLE}</option>
               </select>
               {f.title === OTHER_TITLE && <input className="input w-28 shrink-0" placeholder="ระบุ" value={f.titleOther} onChange={(e) => up('titleOther', e.target.value)} />}
-              <input className="input min-w-0 flex-1" placeholder="ชื่อ นามสกุล" value={f.name} onChange={(e) => up('name', e.target.value)} />
+              <NameInputs value={f.name} onChange={(name) => up('name', name)} />
             </div>
           </Field>
-          {master.data && trainingSets.data && <VisitorTypeFields types={types} sets={sets} value={type} onChange={setType} />}
+          {master.data && trainingSets.data && <VisitorTypeFields types={types} sets={sets} value={type} office={office && !info.pickSet} onChange={setType} />}
           {info.needsBirth && <Field label="วันเดือนปีเกิด" required><BirthDateInput value={f.birthDate} onChange={(v) => up('birthDate', v)} /></Field>}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="ตำแหน่ง"><input className="input" value={f.position} onChange={(e) => up('position', e.target.value)} /></Field>

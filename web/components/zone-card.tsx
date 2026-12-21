@@ -5,7 +5,8 @@ import { cx } from './ui';
  * Pass colour by zone (customer decision, 2 ธ.ค. 2569):
  * โซนนอก (office only, ป้อม 1) = บัตรเขียว, โซนใน (office + factory, ป้อม 1 + ป้อม 2) = บัตรเหลือง.
  * Change the colours here only — every page reads them from this file.
- * Yellow is a bright yellow with dark text, kept apart from the amber the app uses for "waiting".
+ * Web style since 19 ธ.ค. 2569 (user): vivid mint green / bright yellow, both with deep-indigo text, on a dark indigo pass header.
+ * The zone colour stays the largest area of the pass — the guard tells the card by it from a distance.
  */
 export interface ZoneCard {
   name: string;
@@ -21,15 +22,15 @@ export interface ZoneCard {
   swatch: string;
   /** English name printed on the pass */
   en: string;
-  /** pass header: gradient + text colour */
-  header: string;
+  /** big zone panel on the pass: gradient + text colour */
+  panel: string;
   /** pass outline and soft shadow */
   frame: string;
-  /** dashed frame around the QR and its tinted background */
-  qr: string;
+  /** the four scan corners around the QR */
+  corner: string;
   /** thin band at the bottom of the pass */
   band: string;
-  /** small pill on the header (zone + gates) */
+  /** small dark pill on the panel (zone) */
   pill: string;
 }
 
@@ -37,32 +38,32 @@ const GREEN: ZoneCard = {
   name: 'บัตรเขียว',
   zone: 'โซนนอก',
   gates: 'เฉพาะโซนออฟฟิศ (ป้อม 1) — ห้ามเข้าโรงงาน',
-  solid: 'bg-green-600 text-white',
-  solidSub: 'text-green-50',
+  solid: 'bg-[#1fd68c] text-navy-900',
+  solidSub: 'text-navy-900/80',
   soft: 'bg-green-50 text-green-900 ring-green-300',
-  swatch: 'bg-green-600 ring-green-700',
+  swatch: 'bg-[#1fd68c] ring-[#0fb573]',
   en: 'GREEN PASS',
-  header: 'bg-gradient-to-br from-emerald-500 via-green-600 to-green-800 text-white',
-  frame: 'ring-2 ring-green-500 shadow-xl shadow-green-700/25',
-  qr: 'border-green-400 bg-green-50/60',
-  band: 'bg-gradient-to-r from-emerald-500 via-green-600 to-green-800',
-  pill: 'bg-white/20 text-white ring-1 ring-white/40',
+  panel: 'bg-gradient-to-br from-[#6dfbc0] via-[#1fd68c] to-[#0fb573] text-navy-900',
+  frame: 'ring-2 ring-[#1fd68c] shadow-xl shadow-[#0fb573]/25',
+  corner: 'border-[#0fb573]',
+  band: 'bg-gradient-to-r from-[#6dfbc0] via-[#1fd68c] to-[#0fb573]',
+  pill: 'bg-navy-900 text-[#6dfbc0]',
 };
 
 const YELLOW: ZoneCard = {
   name: 'บัตรเหลือง',
   zone: 'โซนใน',
   gates: 'โซนออฟฟิศ + โซนโรงงาน (ป้อม 1 แล้วเข้าป้อม 2)',
-  solid: 'bg-yellow-400 text-slate-900',
-  solidSub: 'text-slate-800',
+  solid: 'bg-[#ffd60a] text-navy-900',
+  solidSub: 'text-navy-900/80',
   soft: 'bg-yellow-50 text-yellow-900 ring-yellow-400',
-  swatch: 'bg-yellow-400 ring-yellow-500',
+  swatch: 'bg-[#ffd60a] ring-[#f5b800]',
   en: 'YELLOW PASS',
-  header: 'bg-gradient-to-br from-yellow-200 via-yellow-400 to-amber-400 text-slate-900',
-  frame: 'ring-2 ring-yellow-400 shadow-xl shadow-yellow-600/25',
-  qr: 'border-yellow-400 bg-yellow-50/70',
-  band: 'bg-gradient-to-r from-yellow-300 via-yellow-400 to-amber-400',
-  pill: 'bg-white/55 text-slate-900 ring-1 ring-yellow-600/30',
+  panel: 'bg-gradient-to-br from-[#fff47a] via-[#ffd60a] to-[#ffbf00] text-navy-900',
+  frame: 'ring-2 ring-[#ffd60a] shadow-xl shadow-[#f5b800]/30',
+  corner: 'border-[#f5b800]',
+  band: 'bg-gradient-to-r from-[#fff47a] via-[#ffd60a] to-[#ffbf00]',
+  pill: 'bg-navy-900 text-[#ffe14d]',
 };
 
 /** null while the zone has not been chosen yet (draft). */

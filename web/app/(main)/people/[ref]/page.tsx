@@ -1,6 +1,8 @@
 'use client';
 
-import { AlertTriangle, ArrowLeft, Award, Car, CheckCircle2, FileText, GraduationCap, HelpCircle, History, IdCard, Pencil, Plus, Trash2, UserRound, XCircle } from 'lucide-react';
+import { DateInput } from '@/components/date-input';
+import { askConfirm } from '@/components/confirm';
+import { AlertTriangle, ArrowLeft, Car, CheckCircle2, FileText, GraduationCap, HelpCircle, History, IdCard, Pencil, Plus, Trash2, UserRound, XCircle, UserSearch } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState, type FormEvent, type ReactNode } from 'react';
@@ -12,7 +14,7 @@ import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import { cardDocName, fmtIdCard } from '@/lib/idcard';
-import type { RequestStatus } from '@/lib/types';
+import type { CameWith, RequestStatus } from '@/lib/types';
 import { fmtBirth } from '@/lib/person-key';
 import { withBase } from '@/lib/base-path';
 
@@ -59,6 +61,7 @@ interface Profile {
     dateTo: string;
     position: string | null;
     vehiclePlate: string | null;
+    cameWith?: CameWith;
     idCardCopyId: number | null;
     entries: number;
     firstIn: string | null;
@@ -80,17 +83,18 @@ export default function PersonPage() {
   if (!data) return <Spinner />;
 
   async function remove(r: PersonRecord) {
-    if (!confirm(`ลบรายการ "${r.title}"?\nการลบไม่สามารถกู้คืนได้`)) return;
+    if (!(await askConfirm(`ลบรายการ "${r.title}"?\nการลบไม่สามารถกู้คืนได้`))) return;
     await api(`/people/records/${r.id}`, { method: 'DELETE' });
     void reload();
   }
 
   const s = data.summary;
+  const trainingRecords = data.records.filter((r) => r.kind === 'TRAINING');
   return (
     <>
-      <PageHeader
+      <PageHeader icon={UserSearch}
         title="ประวัติบุคคลภายนอก"
-        subtitle="ข้อมูลจากคำขอเข้าพื้นที่และการผ่านป้อม รปภ. รวมกับบันทึกอบรม/ใบรับรองที่ HR กรอก"
+        subtitle="ข้อมูลจากคำขอเข้าพื้นที่และการผ่านป้อม รปภ. รวมกับผลอบรมความปลอดภัย"
         actions={<LinkButton href="/people" variant="outline"><ArrowLeft className="h-4 w-4" /> ค้นหาคนอื่น</LinkButton>}
       />
 
@@ -142,11 +146,11 @@ export default function PersonPage() {
       <BehaviorCard notes={data.behaviors} personRef={data.ref} fullName={data.fullName} canEdit={hasRole('HR')} onChanged={() => void reload()} />
 
       {/* Plain-language verdict */}
-      <Verdict training={data.training} certificate={data.certificate} />
+      {/* ใบเซอร์ hidden (user, 18 ธ.ค. 2569: overlapped with อบรม and nobody filled it in) — the data and API stay */}
+      <Verdict training={data.training} />
 
-      <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+      <div className="mb-4">
         <StatusCard icon={<GraduationCap className="h-5 w-5" />} title="การอบรม" standing={data.training} record={bestRecord(data.records, 'TRAINING')} emptyText="ยังไม่มีบันทึกว่าอบรมแล้ว" />
-        <StatusCard icon={<Award className="h-5 w-5" />} title="ใบรับรอง / ใบเซอร์" standing={data.certificate} record={bestRecord(data.records, 'CERTIFICATE')} emptyText="ยังไม่มีบันทึกใบรับรอง" />
       </div>
 
       <div className="mb-5 grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -156,7 +160,7 @@ export default function PersonPage() {
 
       <Card
         className="mb-5"
-        title="บันทึกอบรมและใบรับรอง"
+        title="บันทึกอบรม"
         icon={<GraduationCap />}
         actions={canEdit && <Button size="sm" onClick={() => setEditing('new')}><Plus className="h-4 w-4" /> เพิ่มรายการ</Button>}
       >
@@ -164,16 +168,15 @@ export default function PersonPage() {
           บันทึกโดย จป. ครั้งเดียว ใช้ได้ทุกครั้งที่คนนี้มาขออนุญาต ระบบจะเตือนเมื่อใกล้หมดอายุ (ภายใน 30 วัน) และเมื่อหมดอายุ
           {!canEdit && ' · คุณดูได้อย่างเดียว (การบันทึก/แก้ไขเป็นหน้าที่ของ จป.)'}
         </p>
-        {!data.records.length ? (
+        {!trainingRecords.length ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center">
-            <p className="text-sm text-slate-600">ยังไม่มีบันทึกอบรมหรือใบรับรองของ {data.fullName}</p>
+            <p className="text-sm text-slate-600">ยังไม่มีบันทึกอบรมของ {data.fullName}</p>
             {canEdit && <Button size="sm" className="mt-3" onClick={() => setEditing('new')}><Plus className="h-4 w-4" /> เพิ่มรายการแรก</Button>}
           </div>
         ) : (
-          <Table head={['ประเภท', 'ชื่อรายการ', 'วันที่ออก/อบรม', 'วันหมดอายุ', 'สถานะ', 'ไฟล์', '']}>
-            {data.records.map((r) => (
+          <Table head={['ชื่อรายการ', 'วันที่อบรม', 'วันหมดอายุ', 'สถานะ', 'ไฟล์', '']}>
+            {trainingRecords.map((r) => (
               <tr key={r.id}>
-                <td className="whitespace-nowrap px-3 py-2.5">{KIND_LABEL[r.kind]}</td>
                 <td className="px-3 py-2.5">
                   <div className="font-medium text-slate-800">{r.title}</div>
                   {r.note && <div className="text-xs text-slate-500">{r.note}</div>}
@@ -216,7 +219,11 @@ export default function PersonPage() {
                   <div className="max-w-xs truncate text-xs text-slate-500">{v.purpose}</div>
                 </td>
                 <td className="whitespace-nowrap px-3 py-2.5">{fmtDate(v.dateFrom)}{v.dateTo !== v.dateFrom && ` – ${fmtDate(v.dateTo)}`}</td>
-                <td className="whitespace-nowrap px-3 py-2.5">{v.vehiclePlate || <span className="text-slate-400">ไม่มีรถ</span>}</td>
+                <td className="whitespace-nowrap px-3 py-2.5">
+                  {v.cameWith?.changed ? (
+                    <>{v.cameWith.plates.join(', ') || 'ไม่ได้นำรถมา'}<div className="text-xs text-amber-700">ในคำขอ: {v.cameWith.requested ?? 'ไม่มีรถ'}</div></>
+                  ) : v.vehiclePlate || <span className="text-slate-400">ไม่มีรถ</span>}
+                </td>
                 <td className="whitespace-nowrap px-3 py-2.5">
                   {v.idCardCopyId ? (
                     <IdCardCopyLink copyId={v.idCardCopyId} className="inline-flex items-center gap-1 text-brand-700 hover:underline">
@@ -300,17 +307,14 @@ function StatusCard({ icon, title, standing, record, emptyText }: { icon: ReactN
 }
 
 /** One sentence a person can act on, built from the two standings. */
-function Verdict({ training, certificate }: { training: Standing; certificate: Standing }) {
+function Verdict({ training }: { training: Standing }) {
   const issues: string[] = [];
   if (training === 'EXPIRED') issues.push('การอบรมหมดอายุแล้ว');
-  if (certificate === 'EXPIRED') issues.push('ใบรับรองหมดอายุแล้ว');
   if (training === 'NONE') issues.push('ยังไม่มีบันทึกการอบรม');
-  if (certificate === 'NONE') issues.push('ยังไม่มีบันทึกใบรับรอง');
   if (training === 'EXPIRING') issues.push('การอบรมใกล้หมดอายุ');
-  if (certificate === 'EXPIRING') issues.push('ใบรับรองใกล้หมดอายุ');
 
-  if (!issues.length) return <div className="mb-4"><Alert kind="success"><b>ข้อมูลครบ</b> — อบรมแล้ว และใบรับรองยังไม่หมดอายุ</Alert></div>;
-  const red = training === 'EXPIRED' || certificate === 'EXPIRED';
+  if (!issues.length) return <div className="mb-4"><Alert kind="success"><b>ข้อมูลครบ</b> — อบรมแล้วและยังไม่หมดอายุ</Alert></div>;
+  const red = training === 'EXPIRED';
   return (
     <div className="mb-4">
       <Alert kind={red ? 'error' : 'warning'}>
@@ -320,7 +324,7 @@ function Verdict({ training, certificate }: { training: Standing; certificate: S
   );
 }
 
-const SUGGESTIONS = ['อบรมความปลอดภัยในการทำงาน', 'อบรมก่อนเข้าพื้นที่โรงงาน', 'ใบรับรองทำงานในที่อับอากาศ', 'ใบรับรองทำงานบนที่สูง', 'ใบรับรองการทำงานกับไฟฟ้า'];
+const SUGGESTIONS = ['อบรมความปลอดภัยในการทำงาน', 'อบรมก่อนเข้าพื้นที่โรงงาน'];
 
 function RecordModal({ record, personRef, onClose, onDone }: {
   record: PersonRecord | 'new' | null;
@@ -355,20 +359,17 @@ function RecordModal({ record, personRef, onClose, onDone }: {
   }
 
   return (
-    <Modal open={!!record} title={existing ? 'แก้ไขรายการ' : 'เพิ่มอบรม / ใบรับรอง'} onClose={onClose}>
+    <Modal open={!!record} title={existing ? 'แก้ไขบันทึกอบรม' : 'เพิ่มบันทึกอบรม'} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
-        <Field label="ประเภท" required>
-          <select name="kind" className="input" defaultValue={existing?.kind ?? 'TRAINING'}>
-            {Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-        </Field>
+        {/* only อบรม now (ใบเซอร์ hidden) */}
+        <input type="hidden" name="kind" value="TRAINING" />
         <Field label="ชื่อรายการ" required>
           <input name="title" className="input" list="record-titles" defaultValue={existing?.title} placeholder="เช่น อบรมความปลอดภัยในการทำงาน" required maxLength={255} />
           <datalist id="record-titles">{SUGGESTIONS.map((s) => <option key={s} value={s} />)}</datalist>
         </Field>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="วันที่ออก/อบรม"><input name="issuedAt" type="date" className="input" defaultValue={existing?.issuedAt?.slice(0, 10)} /></Field>
-          <Field label="วันหมดอายุ" hint="เว้นว่างถ้าไม่มีวันหมดอายุ"><input name="expiresAt" type="date" className="input" defaultValue={existing?.expiresAt?.slice(0, 10)} /></Field>
+          <Field label="วันที่อบรม"><DateInput name="issuedAt" className="input" defaultValue={existing?.issuedAt?.slice(0, 10)} /></Field>
+          <Field label="วันหมดอายุ" hint="เว้นว่างถ้าไม่มีวันหมดอายุ"><DateInput name="expiresAt" className="input" defaultValue={existing?.expiresAt?.slice(0, 10)} /></Field>
         </div>
         <Field label="หมายเหตุ"><textarea name="note" className="input" rows={2} defaultValue={existing?.note ?? ''} maxLength={1000} /></Field>
         {!existing && (

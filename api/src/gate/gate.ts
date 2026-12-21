@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Injectable,
@@ -22,14 +23,15 @@ import { behaviorFor } from '../people/behavior';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { existsSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { diskStorage } from 'multer';
 import { GateKind, Prisma, SafetyState } from '@prisma/client';
-import { ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { readFile } from 'node:fs/promises';
 import { readIdCard } from '../common/idcard-ocr';
 import { idCardCopyOptions, storedPath, UPLOAD_DIR } from '../common/files';
+import { dropCopyIfUnused, sweepIdCardCopies } from '../common/idcard-copies';
 import { NotificationsService } from '../notifications/notifications';
 import { normalizeIdCard, validIdCard, maskIdCard } from '../common/idcard';
 import { AuthUser, CurrentUser, Roles, hasRole } from '../common/auth';
@@ -38,10 +40,12 @@ import { PrismaService } from '../common/prisma.service';
 import { WorkflowService } from '../requests/workflow.service';
 import { TrainingService } from '../training/training';
 import { nameOnlyKey } from '../common/person-key';
+import { cameWith, entranceInPlates } from '../common/plates';
 import { typeLabel, typeLabels } from '../common/visitor-type';
-import { endCarStayIfEmpty, FACTORY_LIMIT_MIN, minutesSince, orgKeyOf, overstayBase, pastOverstays, plateKeyOf, startCarStay } from './factory-timer';
+import { endCarStayIfEmpty, FACTORY_LIMIT_MIN, minutesSince, moveCarStay, orgKeyOf, overstayBase, pastOverstays, plateKeyOf, startCarStay } from './factory-timer';
 import { GeoDto, GateLocation, loadGeofence, MAX_ACCURACY_M, resolveGate } from './geofence';
 import { entranceInLog, fmtOver, OVERDUE_HOST_MIN, OVERDUE_HR_MIN, overMinutes, stayDeadline } from './overtime';
+import { passOrder } from '../common/pass-order';
 
 class IdCardDto {
   @IsString() @MaxLength(30) idCardNo: string;
@@ -61,6 +65,8 @@ class GroupActionDto extends GeoDto {
   @IsIn(['QR', 'MANUAL']) method: 'QR' | 'MANUAL';
   @IsOptional() @IsIn(['ENTRANCE', 'FACTORY']) gate?: GateKind;
   @IsArray() @ArrayMinSize(1) @IsInt({ each: true }) visitorIds: number[];
+  /** ป้อม 1 entry: the car each person came with, checked by the guard — { visitorId: plate } ('' = no car) */
+  @IsOptional() @IsObject() plates?: Record<string, string>;
   /** Exit only: the guard confirmed the car / bags were checked and found nothing wrong. */
   @IsOptional() @IsIn(['PASS']) exitCheck?: 'PASS';
   /** ป้อม 2 entry: the guard handed over the safety handbook (required the first time a person enters the factory zone). */
@@ -94,11 +100,20 @@ const issuePhotoOptions = {
   },
 };
 
+class PlateFixDto extends GeoDto {
+  /** the car they really came with ('' = no car) */
+  @IsString() @MaxLength(100) plate: string;
+  /** everyone the correction is for (people of the same car) */
+  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(200) @IsInt({ each: true }) visitorIds: number[];
+  @IsOptional() @IsIn(['ENTRANCE', 'FACTORY']) gate?: GateKind;
+}
+
 class GateActionDto extends GeoDto {
   @IsIn(['QR', 'MANUAL']) method: 'QR' | 'MANUAL';
   /** ป้อมที่บันทึก — ใช้เมื่อ รปภ. ยังไม่ถูกกำหนดป้อมประจำ; ถ้ามีป้อมประจำ ระบบใช้ป้อมนั้นเสมอ */
   @IsOptional() @IsIn(['ENTRANCE', 'FACTORY']) gate?: GateKind;
-  @IsOptional() @IsString() @MaxLength(30) vehiclePlateChecked?: string;
+  /** ป้อม 1 entry: the plate the person really came with ('' = no car; not sent = not asked) */
+  @IsOptional() @IsString() @MaxLength(100) vehiclePlateChecked?: string;
   @IsOptional() @IsString() @MaxLength(500) note?: string;
   /** Exit only: the guard confirmed the car / bags were checked and found nothing wrong. */
   @IsOptional() @IsIn(['PASS']) exitCheck?: 'PASS';
@@ -135,7 +150,7 @@ const gateRequestInclude = {
   approver: { select: { fullName: true, position: true } },
   approvalDepartment: { select: { name: true } },
   areas: { include: { area: { select: { name: true } } } },
-  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, visitorType: { select: { name: true } }, visitorTypeOther: true, vehiclePlate: true, gateStatus: true, inFactory: true, handbookAt: true, addedLateAt: true, factoryAccess: true, vehicleId: true, trainingSetId: true, priorVisitChecked: true, trainingSet: { select: { isActive: true } }, idCardNo: true, age: true, birthDate: true, idCardName: true, idCardExpiry: true, idCardDocType: true, idCardCopyId: true, gateIssues: { where: { releasedAt: null }, ...openIssueSelect } } },
+  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, visitorType: { select: { name: true } }, visitorTypeOther: true, vehiclePlate: true, gateStatus: true, inFactory: true, handbookAt: true, addedLateAt: true, factoryAccess: true, vehicleId: true, trainingSetId: true, priorVisitChecked: true, trainingSet: { select: { isActive: true } }, idCardNo: true, age: true, birthDate: true, idCardName: true, idCardExpiry: true, idCardDocType: true, idCardCopyId: true, gateIssues: { where: { releasedAt: null }, ...openIssueSelect }, gateLogs: entranceInPlates } },
   vehicles: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, plate: true, factoryAccess: true, factoryInAt: true, addedLateAt: true } },
   assessments: {
     where: { isCurrent: true },
@@ -169,8 +184,13 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     setTimeout(() => void this.notifyOverdue(), 20_000);
     // รถอยู่โซนโรงงานเกิน 60 นาที: check every minute.
     this.factoryTimer = setInterval(() => void this.notifyFactoryOver(), 60 * 1000);
+    // ID card photos nobody needs any more: check every hour.
+    const sweep = () => void sweepIdCardCopies(this.prisma).then((n) => n && this.logger.log(`Deleted ${n} unused ID card photo(s)`)).catch((e) => this.logger.error('ID card photo sweep failed', e as Error));
+    this.copyTimer = setInterval(sweep, 60 * 60 * 1000);
+    setTimeout(sweep, 30_000);
   }
 
+  private copyTimer?: NodeJS.Timeout;
   private factoryTimer?: NodeJS.Timeout;
 
   /** Cars past 60 minutes in the factory zone: one alert per stay to the ป้อม 2 guards + ธุรการ, and the overstay goes on record at once. */
@@ -246,6 +266,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy() {
     clearInterval(this.overdueTimer);
     clearInterval(this.factoryTimer);
+    clearInterval(this.copyTimer);
   }
 
   /**
@@ -373,13 +394,17 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     this.resetDay = today;
   }
 
-  /** "2569/0044", "2569-44", "0044" or "44" → "2569/0044" (no year = this Buddhist year). Anything else (a QR token) → null. */
-  private typedRequestNo(input: string): string | null {
+  /**
+   * "2569/0044", "2569-44", "0044" or "44" → { no: "2569/0044" } (no year = this Buddhist year).
+   * A pass number after it ("2569/0044-2", "44-2") → { no, pass: 2 } = that one pass, like scanning its QR (user, 18 ธ.ค. 2569).
+   * Anything else (a QR token) → null.
+   */
+  private typedRequestNo(input: string): { no: string; pass: number | null } | null {
     const s = input.trim();
-    const m = /^(?:(\d{4})\s*[/-]\s*)?(\d{1,4})$/.exec(s);
+    const m = /^(?:(2[5-6]\d{2})\s*[/-]\s*)?(\d{1,4})(?:\s*[-.]\s*(\d{1,3}))?$/.exec(s);
     if (!m) return null;
     const year = m[1] ?? String(Number(todayBkk().slice(0, 4)) + 543);
-    return `${year}/${m[2].padStart(4, '0')}`;
+    return { no: `${year}/${m[2].padStart(4, '0')}`, pass: m[3] ? Number(m[3]) : null };
   }
 
   private async findQr(token: string) {
@@ -397,13 +422,31 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       }
       // The group QR: one scan opens the whole party.
       // Typed by hand: the request number printed big on the pass ("2569/0044", "0044" or "44" = this year) opens the party like the group QR.
-      const requestNo = this.typedRequestNo(token);
+      const typed = this.typedRequestNo(token);
+      const requestNo = typed?.no;
       const group = await this.prisma.request.findUnique({
         where: requestNo ? { requestNo } : { groupToken: token.trim() },
         include: gateRequestInclude,
       });
       if (!group) throw new NotFoundException(requestNo ? `ไม่พบคำขอเลขที่ ${requestNo}` : 'ไม่พบ QR Code นี้ในระบบ');
       if (requestNo && !group.approvedAt) throw new BadRequestException(`คำขอ ${requestNo} ยังไม่ได้รับอนุมัติ — ไม่มีบัตรผ่าน`);
+      if (typed?.pass) {
+        // "2569/0044-2" = pass no. 2 of that request (same order as the pass page): act as if its QR was scanned
+        const all = await this.prisma.request.findUniqueOrThrow({
+          where: { id: group.id },
+          select: {
+            vehicles: { select: { id: true, seq: true, passToken: true, addedLateAt: true } },
+            visitors: { select: { id: true, seq: true, vehicleId: true, qrToken: true, addedLateAt: true } },
+          },
+        });
+        const order = passOrder(all.vehicles, all.visitors);
+        const ref = order[typed.pass - 1];
+        if (!ref) throw new NotFoundException(`คำขอ ${requestNo} มีบัตร ${order.length} ใบ — ไม่มีใบที่ ${typed.pass}`);
+        const request = await this.present(group);
+        return ref.kind === 'car'
+          ? { visitorId: null as number | null, group: true, vehicleId: ref.id as number | null, request }
+          : { visitorId: ref.id as number | null, group: false, vehicleId: null as number | null, request };
+      }
       return { visitorId: null as number | null, group: true, vehicleId: null as number | null, request: await this.present(group) };
     }
     const { request, ...v } = visitor;
@@ -427,6 +470,8 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
         status: { in: ['APPROVED', 'IN_PROGRESS'] },
         visitDateFrom: { lte: today },
         visitDateTo: { gte: today },
+        // บัตรยื่นเอง that lasts a month: listed on its first day and on days its people came; a search finds it any day
+        ...(!term && { NOT: { selfSubmitted: true, visitDateFrom: { lt: today }, visitors: { every: { gateStatus: 'NOT_ARRIVED' } } } }),
         ...(term && {
           OR: [
             { requestNo: { contains: term } },
@@ -448,13 +493,14 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       where: { gateStatus: 'INSIDE' },
       include: {
         request: { select: { id: true, requestNo: true, applicantOrg: true, timeTo: true, visitDateTo: true } },
-        gateLogs: entranceInLog,
+        gateLogs: { ...entranceInLog, take: undefined, select: { loggedAt: true, vehiclePlateChecked: true } },
         gateIssues: { where: { releasedAt: null }, ...openIssueSelect },
       },
     });
     return visitors.map(({ gateLogs, gateIssues, ...v }) => {
+      const car = cameWith(v.vehiclePlate, gateLogs);
       const deadline = stayDeadline(gateLogs[0]?.loggedAt, v.request.visitDateTo, v.request.timeTo);
-      return { ...v, enteredAt: gateLogs[0]?.loggedAt ?? null, hold: gateIssues[0] ? holdView(gateIssues[0]) : null, deadline, overdueMin: overMinutes(deadline) };
+      return { ...v, cameWith: car, enteredAt: gateLogs[0]?.loggedAt ?? null, hold: gateIssues[0] ? holdView(gateIssues[0]) : null, deadline, overdueMin: overMinutes(deadline) };
     });
   }
 
@@ -526,6 +572,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       if (reasonNow) throw new BadRequestException(reasonNow);
       first = cur.request.status === 'APPROVED';
       await tx.requestVisitor.update({ where: { id: visitorId }, data: { gateStatus: 'INSIDE', overdueNotifiedAt: null, overdueHrNotifiedAt: null } });
+      await this.rideActualCar(tx, cur, dto.vehiclePlateChecked);
       await tx.gateLog.create({ data: this.log(user, visitor, 'IN', dto, loc) });
       if (first) {
         await this.workflow.transition(tx, cur.request, {
@@ -561,6 +608,8 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     }
     const idCardNo = normalizeIdCard(dto.idCardNo);
     const changed = v.idCardNo !== idCardNo;
+    // photos are kept only until HR has recorded the card: same number, already recorded → the new photo is not needed
+    const keepPhoto = !!dto.idCardCopyId && (changed || !v.hrRecordedAt);
     await this.prisma.requestVisitor.update({
       where: { id: visitorId },
       data: {
@@ -571,11 +620,13 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
         ...(dto.idCardExpiry !== undefined && { idCardExpiry: dto.idCardExpiry ? parseDateOnly(dto.idCardExpiry) : null }),
         ...(dto.idCardDocType !== undefined && { idCardDocType: dto.idCardDocType }),
         ...(dto.birthDate && !v.birthDate && { birthDate: parseDateOnly(dto.birthDate) }),
-        ...(dto.idCardCopyId && { idCardCopyId: dto.idCardCopyId }),
+        ...(keepPhoto && { idCardCopyId: dto.idCardCopyId }),
         idCardCheckedAt: new Date(),
         idCardCheckedById: user.id,
       },
     });
+    if (dto.idCardCopyId && !keepPhoto) await dropCopyIfUnused(this.prisma, dto.idCardCopyId);
+    if (keepPhoto && v.idCardCopyId && v.idCardCopyId !== dto.idCardCopyId) await dropCopyIfUnused(this.prisma, v.idCardCopyId);
     // Trained with a name only (visitor groups without a birth date): now that the ID number is known, their training record
     // moves under it so it shows in ค้นหาบุคคล. Only this visit's record — the name alone may be someone else's.
     if (!v.birthDate) {
@@ -604,6 +655,12 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     return { copyId: copy.id, read };
   }
 
+  /** The guard cancelled or took the photo again: the unsaved photo goes at once. Only their own, and never one already saved. */
+  async discardScan(user: AuthUser, copyId: number) {
+    const own = await this.prisma.idCardCopy.findFirst({ where: { id: copyId, uploadedBy: user.id }, select: { id: true } });
+    if (own) await dropCopyIfUnused(this.prisma, copyId);
+  }
+
   /** Record several people of one group at once; each person still follows the normal gate rules. */
   async groupAction(user: AuthUser, requestId: number, direction: 'in' | 'out', dto: GroupActionDto) {
     const visitors = await this.prisma.requestVisitor.findMany({ where: { requestId, id: { in: dto.visitorIds } }, orderBy: { seq: 'asc' } });
@@ -613,7 +670,8 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     const loc = await this.gateFor(user, dto);
     for (const v of visitors) {
       try {
-        const body = { method: dto.method, gate: dto.gate, exitCheck: dto.exitCheck, handbook: dto.handbook } as GateActionDto;
+        const plate = direction === 'in' ? dto.plates?.[String(v.id)] : undefined;
+        const body = { method: dto.method, gate: dto.gate, exitCheck: dto.exitCheck, handbook: dto.handbook, vehiclePlateChecked: typeof plate === 'string' ? plate.slice(0, 100) : undefined } as GateActionDto;
         if (direction === 'in') await this.checkIn(user, v.id, body, loc);
         else await this.checkOut(user, v.id, body, loc);
         done.push(v.id);
@@ -661,8 +719,9 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       const remaining = await tx.requestVisitor.count({
         where: { requestId: visitor.requestId, gateStatus: { not: 'LEFT' } },
       });
-      // Everyone has left on the last permitted day → the visit is over.
-      if (remaining === 0 && todayBkk() >= dateOnly(visitor.request.visitDateTo)) {
+      // Everyone has left on the last permitted day → the visit is over. A month card (ยื่นเอง) stays usable to the end of its last day.
+      const monthCard = visitor.request.selfSubmitted && visitor.request.visitDateTo > visitor.request.visitDateFrom;
+      if (!monthCard && remaining === 0 && todayBkk() >= dateOnly(visitor.request.visitDateTo)) {
         await this.workflow.transition(tx, { ...visitor.request, status: 'IN_PROGRESS' }, {
           to: 'COMPLETED',
           step: 'SYSTEM',
@@ -775,6 +834,92 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Lock the visitor's request row (serialises gate actions on one request) and return fresh visitor + request. */
+  /**
+   * ป้อม 1 entry: put the person in the car they really came with (user, 18 ธ.ค. 2569), so the 60-minute clock at ป้อม 2,
+   * its alerts and the overstay history use the real plate. Another car of the request with that plate is reused; an unknown
+   * plate becomes a new car of the request (zone = the person's own, like a car added on site). '' = came without a car.
+   * The plate typed on the request (visitor.vehiclePlate) is kept as it was.
+   */
+  private async rideActualCar(
+    tx: Prisma.TransactionClient,
+    v: { id: number; requestId: number; vehicleId: number | null; factoryAccess: boolean | null; request: { factoryAccess: boolean | null } },
+    checked: string | undefined,
+  ) {
+    if (typeof checked !== 'string') return; // not asked (older screens)
+    const plate = checked.trim();
+    const cars = await tx.requestVehicle.findMany({ where: { requestId: v.requestId } });
+    const now = cars.find((c) => c.id === v.vehicleId) ?? null;
+    if (!plate) {
+      if (now) await tx.requestVisitor.update({ where: { id: v.id }, data: { vehicleId: null } });
+      return;
+    }
+    if (now && plateKeyOf(now.plate) === plateKeyOf(plate)) return;
+    const car =
+      cars.find((c) => plateKeyOf(c.plate) === plateKeyOf(plate)) ??
+      (await tx.requestVehicle.create({
+        data: {
+          requestId: v.requestId,
+          seq: Math.max(0, ...cars.map((c) => c.seq)) + 1,
+          plate,
+          factoryAccess: v.factoryAccess ?? v.request.factoryAccess ?? false,
+          passToken: randomBytes(18).toString('base64url'),
+          addedLateAt: new Date(),
+        },
+      }));
+    await tx.requestVisitor.update({ where: { id: v.id }, data: { vehicleId: car.id } });
+  }
+
+  /**
+   * แก้ทะเบียนหลังบันทึกเข้า (user, 19 ธ.ค. 2569): the guard at ป้อม 1 typed the wrong plate (or noticed another car) and the people are already
+   * inside. Corrects their latest ป้อม 1 entry and moves them to the right car; no extra in/out record. The old value stays in the entry's
+   * note and in audit_logs.
+   */
+  async fixPlate(user: AuthUser, requestId: number, dto: PlateFixDto) {
+    const loc = await this.gateFor(user, dto);
+    if (loc.gate !== 'ENTRANCE') throw new BadRequestException('แก้ทะเบียนได้ที่ป้อม 1 เท่านั้น');
+    const plate = dto.plate.trim().replace(/\s+/g, ' ');
+    if (plate && !plateKeyOf(plate)) throw new BadRequestException('ทะเบียนรถไม่ถูกต้อง');
+    const ids = [...new Set(dto.visitorIds)];
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM requests WHERE id = ${requestId} FOR UPDATE`;
+      const people = await tx.requestVisitor.findMany({ where: { id: { in: ids }, requestId }, include: { request: { select: { factoryAccess: true } }, vehicle: true } });
+      if (people.length !== ids.length) throw new NotFoundException('ไม่พบผู้เข้าพื้นที่');
+      const out = people.find((v) => v.gateStatus !== 'INSIDE');
+      if (out) throw new BadRequestException(`${out.fullName} ไม่ได้อยู่ในพื้นที่ — แก้ทะเบียนไม่ได้`);
+      if (!plate && people.some((v) => v.inFactory)) throw new BadRequestException('มีคนอยู่ในโซนโรงงาน ระบบจับเวลารถอยู่ — ลบทะเบียนไม่ได้ พิมพ์ทะเบียนที่ถูกต้องแทน');
+      // people who came in different cars are moved car by car, so each car's clock follows its own riders
+      const byCar = new Map<number | null, typeof people>();
+      for (const v of people) byCar.set(v.vehicleId, [...(byCar.get(v.vehicleId) ?? []), v]);
+      for (const [fromId, group] of byCar) {
+        let since = new Date();
+        let typedHere = false;
+        for (const v of group) {
+          const entry = await tx.gateLog.findFirst({ where: { visitorId: v.id, ...entranceInLog.where }, orderBy: { loggedAt: 'desc' } });
+          if (!entry) throw new BadRequestException(`ไม่พบบันทึกเข้าของ ${v.fullName}`);
+          if (entry.loggedAt < since) since = entry.loggedAt;
+          const old = entry.vehiclePlateChecked ?? v.vehicle?.plate ?? v.vehiclePlate ?? '';
+          // the wrong car was created by this very entry
+          if (v.vehicle?.addedLateAt && Math.abs(v.vehicle.addedLateAt.getTime() - entry.loggedAt.getTime()) < 60_000) typedHere = true;
+          if (old.trim() === plate) continue;
+          const note = `แก้ทะเบียน ${timeBkk()} น. โดย ${user.fullName}: ${old.trim() || 'ไม่ได้นำรถมา'} → ${plate || 'ไม่ได้นำรถมา'}`;
+          await tx.gateLog.update({ where: { id: entry.id }, data: { vehiclePlateChecked: plate, note: [entry.note, note].filter(Boolean).join(' · ') } });
+          await tx.auditLog.create({ data: { userId: user.id, entity: 'gate_plate', entityId: String(v.id), action: 'UPDATE', oldData: { plate: old }, newData: { plate } } });
+          await this.rideActualCar(tx, v, plate);
+        }
+        const moved = await tx.requestVisitor.findMany({ where: { id: { in: group.map((v) => v.id) } }, select: { id: true, vehicleId: true } });
+        const toId = moved[0].vehicleId;
+        if (toId !== fromId) {
+          if (toId) await moveCarStay(tx, fromId, toId, group.map((v) => v.id), since);
+          // a car that only existed because of the typing mistake disappears again
+          if (fromId && typedHere) await tx.requestVehicle.deleteMany({ where: { id: fromId, visitors: { none: {} }, overstays: { none: {} } } });
+        } else if (toId && typedHere) {
+          // same car, only the spelling differs
+          await tx.requestVehicle.update({ where: { id: toId }, data: { plate } });
+        }
+      }
+    });
+  }
+
   private async lockFresh(tx: Prisma.TransactionClient, visitorId: number) {
     await tx.$queryRaw`SELECT id FROM requests WHERE id = (SELECT "requestId" FROM request_visitors WHERE id = ${visitorId}) FOR UPDATE`;
     const v = await tx.requestVisitor.findUnique({ where: { id: visitorId }, include: { request: true } });
@@ -816,7 +961,8 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       method: dto.method,
       gate,
       gateName: GATE_LABEL[gate],
-      vehiclePlateChecked: dto.vehiclePlateChecked || null,
+      // only ป้อม 1 entry asks for the car; '' is kept (= came without a car)
+      vehiclePlateChecked: direction === 'IN' && loc.gate !== 'FACTORY' && typeof dto.vehiclePlateChecked === 'string' ? dto.vehiclePlateChecked.trim() : null,
       note: dto.note || null,
       exitChecked: direction === 'OUT' && dto.exitCheck === 'PASS',
     };
@@ -846,6 +992,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       id: r.id,
       requestNo: r.requestNo,
       status: r.status,
+      selfSubmitted: r.selfSubmitted,
       vehicles: r.vehicles.map((c) => ({
         ...c,
         factoryAccess: c.factoryAccess ?? r.factoryAccess ?? false,
@@ -881,8 +1028,9 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       riskLevel: r.assessments[0]?.riskLevel ?? null,
       measures: r.assessments[0]?.measures.map((m) => m.measure.name) ?? [],
       riskConditions: r.assessments[0]?.result === 'CONDITIONAL' ? r.assessments[0].conditions : null,
-      visitors: r.visitors.map(({ gateIssues, trainingSet: _set, ...v }, i) => ({
+      visitors: r.visitors.map(({ gateIssues, gateLogs, trainingSet: _set, ...v }, i) => ({
         ...v,
+        cameWith: cameWith(v.vehiclePlate, gateLogs),
         factoryBlock: zoneOf(v) ? safetyBlock ?? untrained.get(v.id) ?? null : null,
         visitorType: typeLabel(v),
         behavior: behavior[i].count ? behavior[i] : null,
@@ -963,6 +1111,13 @@ export class GateController {
     return this.gate.scanCard(user, id, file);
   }
 
+  @Delete('id-card-scans/:copyId')
+  @HttpCode(204)
+  @Roles('SECURITY')
+  discardScan(@CurrentUser() user: AuthUser, @Param('copyId', ParseIntPipe) copyId: number) {
+    return this.gate.discardScan(user, copyId);
+  }
+
   @Post('requests/:id/in')
   @HttpCode(200)
   @Roles('SECURITY')
@@ -982,6 +1137,13 @@ export class GateController {
   @Roles('SECURITY', 'CLERK')
   factoryCars(@CurrentUser() user: AuthUser, @Query() geo: GeoDto, @Query('gate') gate?: string) {
     return this.gate.factoryCars(user, geo, asGate(gate));
+  }
+
+  @Put('requests/:id/plate')
+  @HttpCode(204)
+  @Roles('SECURITY')
+  fixPlate(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: PlateFixDto) {
+    return this.gate.fixPlate(user, id, dto);
   }
 
   @Post('visitors/:id/in')

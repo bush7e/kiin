@@ -16,3 +16,5 @@
 - The gate's "พิมพ์เลขที่บนบัตร" box (when the camera can't scan) takes the request number printed on the pass — `44`, `0044`, `2569/0044`,
   `2569-44` (no year = this BE year) — and opens the party like the group QR (`GateService.typedRequestNo`); only approved requests. Long QR tokens still work there.
 - Open question for the customer: how long ID numbers are kept / who may see them (PDPA).
+
+**หน้า ข้อมูลบัตรผู้เข้าพื้นที่ บนคอม (user, 18 ธ.ค. 2569):** ตาราง 1 แถว/คน — ทุกค่ามีปุ่มคัดลอก, ปุ่ม "กดเมื่อบันทึกแล้ว"/"ยกเลิก" อยู่คอลัมน์ท้าย, แถวพื้นขาวทุกแถว (19 ธ.ค. 2569 เลิกใช้สีเหลือง), หัวตารางติดใต้แถบบน. มือถือยังเป็นการ์ด.

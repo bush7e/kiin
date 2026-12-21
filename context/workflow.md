@@ -12,6 +12,7 @@
   no set / set switched off = no check; จป.'s tick "เคยมาแล้ว" counts as trained). The same QR is used; nothing is reissued.
 - จป.'s result never changes the request status: PASS / CONDITIONAL → `PASS`; ไม่อนุญาต → `REJECT` (ป้อม 1 keeps working, จป. may assess again);
   ส่งกลับแก้ไข → only while nobody has come through a gate: RETURNED, all QR tokens cleared, the whole chain runs again (our choice, not asked).
+- **ยื่นเองที่ป้อม (user, 18 ธ.ค. 2569):** ส่งของ / น้ำตาล-โมลาส-ไม้สับ / น้ำมัน-สารเคมี skip host, manager and HR — APPROVED + QR at submit, WAIT for จป.; no RETURN. See [features/self-submit.md](features/self-submit.md).
 - Switch `workflow.safetyStep` off: `safetyState` stays null, so ป้อม 2 needs training only.
 - `PENDING_SAFETY` is no longer set. Requests left in it are released at API start (`releasePendingSafety`): QR + WAIT, or just QR when office-only.
   Migration `20261216150000_safety_state` marks requests จป. had already allowed as PASS — **their untrained visitors are now stopped at ป้อม 2 too**.
@@ -58,6 +59,10 @@ request as `approverIds` at submit (risk-level rules can no longer match, since 
 row-locks the request so simultaneous clicks can't both succeed), all are notified, `approverId` records who acted.
 The request detail API returns `pendingApprovers` and `canApprove` for the viewer. The form's ฝ่าย list comes from `GET /master/divisions`
 (CyberHRM Cmb1 divisions, upserted as departments `HRM-<id>`, named with the "ฝ่าย" prefix) and shows which approver each ฝ่าย resolves to.
+
+**Who sees which requests (user, 17 ธ.ค. 2569)** — one rule in `api/src/common/visibility.ts`, used by the list, request page / PDF / attachments, training state, home page and reports:
+จป. / HR / ธุรการ / ADMIN = all. **ผู้จัดการฝ่าย = own unit only**: routed to them (`approverIds`/`approverId`), sent to a unit they manage (approval rules, else own department), their own requests,
+plus followed units if also TRACKER. A `PENDING_APPROVAL` request with no named approver stays visible to every manager. Report and gate head-counts follow the same limit. Manager + HR/จป./ธุรการ still sees all.
 
 **Approval units = the customer's list (12 ธ.ค. 2569):** the form's "หน่วยงานต้นสังกัดของผู้ขออนุญาต" (label changed by the user 16 ธ.ค. 2569, was "ฝ่าย / ส่วนที่บุคคลภายนอกจะไปทำงาน"; options and routing unchanged) and the settings tab "หัวหน้าฝ่าย" show exactly 10 units — departments with code `APV-01`…`APV-10` (migration `20261212200000_approval_units`, customer order), a mix of ฝ่าย and ส่วน: ฝ่ายบริหารทรัพยากรมนุษย์ (วิยดา 111155), ส่วนวิศวกรรม (ศักดา SR2059), ส่วนกระบวนการผลิต (ภุชงค์ 210353), ส่วนบริหารเครื่องจักรกลการเกษตร (อดิเรก SR3001), ฝ่ายบัญชี (วิไลพร **SR4221** — the customer sheet says SR2421, which in HR is a resigned engineer), ส่วนจัดซื้อ (อัญชลี SR4001), ฝ่ายธุรการ (ณัฐฐาณิต 111259), ฝ่ายบริหารคลังสินค้า (บุตรี SR4032), ฝ่ายรัฐกิจสัมพันธ์และหลักทรัพย์ (เมธี SR1097), ฝ่ายการเงิน (ศิเรมอร SR4002). `/master/divisions` returns the APV-* departments whenever any exist (else the old HR Cmb1 list). The 10 heads were added in the dev DB via "เพิ่มพนักงานจาก HR" (roles REQUESTER + APPROVER) — **on the production server the admin must add them again** (users/rules are not in a migration). Demo `ap` is head of **all 10 units** in the dev DB (user, 14 ธ.ค. 2569, for presentations) alongside the real heads — rules added by script, not a migration.
 

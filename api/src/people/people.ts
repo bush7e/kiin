@@ -17,8 +17,8 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { PersonRecord, PersonRecordKind, Prisma, RequestStatus } from '@prisma/client';
-import { Transform } from 'class-transformer';
-import { IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength } from 'class-validator';
 import ExcelJS from 'exceljs';
 import { Response } from 'express';
 import { unlink } from 'node:fs/promises';
@@ -27,6 +27,7 @@ import { dateOnly, parseDateOnly, todayBkk } from '../common/dates';
 import { originalName, storedPath, uploadOptions } from '../common/files';
 import { maskIdCard, normalizeIdCard } from '../common/idcard';
 import { nameOnlyKey, personKeyOf } from '../common/person-key';
+import { cameWith, entranceInPlates } from '../common/plates';
 import { PrismaService } from '../common/prisma.service';
 import { behaviorFor } from './behavior';
 
@@ -100,6 +101,31 @@ class PriorVisitDto {
   @IsBoolean() checked: boolean;
 }
 
+/** ตัวกรองหน้าค้นหาบุคคล (user, 18 ธ.ค. 2569) — the same for the list and the Excel file. */
+const PEOPLE_PAGE = 50;
+
+class PeopleFilter {
+  @IsOptional() @IsString() @MaxLength(100) q?: string;
+  /** host = เคยมีพนักงานพาเข้า, self = เคยยื่นเองที่ป้อม (a person may have both) */
+  @IsOptional() @IsIn(['host', 'self']) source?: 'host' | 'self';
+  @IsOptional() @IsIn(['VALID', 'EXPIRING', 'EXPIRED', 'NONE']) training?: Standing;
+  @IsOptional() @IsIn(['VALID', 'EXPIRING', 'EXPIRED', 'NONE']) certificate?: Standing;
+  /** ชุดอบรม: people who sat this set's quiz (any result) — replaces the hidden ใบเซอร์ filter (user, 18 ธ.ค. 2569) */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) set?: number;
+  /** list page (50 a page, user 18 ธ.ค. 2569); the Excel ignores it */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  /** มาล่าสุด: today / 7 / 30 (days) / YYYY-MM (that month) */
+  @IsOptional() @Matches(/^(today|7|30|\d{4}-(0[1-9]|1[0-2]))$/) last?: string;
+  /** comma list: behavior (มีประวัติพฤติกรรม), noid (ยังไม่มีเลขบัตร), cardexpired (บัตรหมดอายุ) */
+  @IsOptional() @Matches(/^(behavior|noid|cardexpired)(,(behavior|noid|cardexpired))*$/) flags?: string;
+}
+
+const FILTER_LABEL = {
+  source: { host: 'มีพนักงานพาเข้า', self: 'ยื่นเองที่ป้อม' },
+  standing: { VALID: 'ผ่าน/ยังใช้ได้', EXPIRING: 'ใกล้หมดอายุ', EXPIRED: 'หมดอายุ', NONE: 'ไม่มีข้อมูล' },
+  flags: { behavior: 'มีประวัติพฤติกรรม', noid: 'ยังไม่มีเลขบัตร', cardexpired: 'บัตรหมดอายุ' },
+} as const;
+
 function present(r: PersonRecord, today: string) {
   const { filePath, createdBy, ...rest } = r;
   return { ...rest, hasFile: !!filePath, state: recordState(r.expiresAt, today) };
@@ -161,11 +187,12 @@ export class PeopleController {
         idCardName: true,
         idCardExpiry: true,
         idCardDocType: true,
-        request: { select: { id: true, applicantOrg: true, status: true, visitDateFrom: true, visitDateTo: true } },
+        request: { select: { id: true, applicantOrg: true, status: true, visitDateFrom: true, visitDateTo: true, selfSubmitted: true } },
+        gateLogs: entranceInPlates,
       },
     });
 
-    interface Group { ref: number; keys: Set<string>; idCardNo: string | null; fullName: string; position: string | null; org: string; requests: Set<number>; lastVisit: Date | null; plates: Map<string, string>; birthDate: Date | null; age: number | null; cardName: string | null; cardExpiry: Date | null; cardDoc: string | null }
+    interface Group { ref: number; keys: Set<string>; nameKeys: Set<string>; allRequests: Set<number>; idCardNo: string | null; fullName: string; position: string | null; org: string; requests: Set<number>; lastVisit: Date | null; plates: Map<string, string>; birthDate: Date | null; age: number | null; cardName: string | null; cardExpiry: Date | null; cardDoc: string | null; selfVisit: boolean; hostVisit: boolean }
     // Group rows into people: rows sharing an ID number or name + birth date are one person (merged when a row links two groups).
     const byKey = new Map<string, Group>();
     const people: Group[] = [];
@@ -174,15 +201,19 @@ export class PeopleController {
       const found = [...new Set(keys.map((k) => byKey.get(k)).filter((g): g is Group => !!g))].sort((a, b) => people.indexOf(a) - people.indexOf(b));
       let g = found[0];
       if (!g) {
-        g = { ref: r.id, keys: new Set(), idCardNo: null, fullName: r.fullName, position: r.position, org: r.request.applicantOrg, requests: new Set(), lastVisit: null, plates: new Map(), birthDate: null, age: null, cardName: null, cardExpiry: null, cardDoc: null };
+        g = { ref: r.id, keys: new Set(), nameKeys: new Set(), allRequests: new Set(), idCardNo: null, fullName: r.fullName, position: r.position, org: r.request.applicantOrg, requests: new Set(), lastVisit: null, plates: new Map(), birthDate: null, age: null, cardName: null, cardExpiry: null, cardDoc: null, selfVisit: false, hostVisit: false };
         people.push(g);
       }
       for (const other of found.slice(1)) {
         other.keys.forEach((k) => { g.keys.add(k); byKey.set(k, g); });
+        other.nameKeys.forEach((k) => g.nameKeys.add(k));
+        other.allRequests.forEach((id) => g.allRequests.add(id));
         other.requests.forEach((id) => g.requests.add(id));
         other.plates.forEach((v, k) => { if (!g.plates.has(k)) g.plates.set(k, v); });
         if (other.lastVisit && (!g.lastVisit || other.lastVisit > g.lastVisit)) g.lastVisit = other.lastVisit;
         g.idCardNo ??= other.idCardNo;
+        g.selfVisit ||= other.selfVisit;
+        g.hostVisit ||= other.hostVisit;
         g.birthDate ??= other.birthDate;
         g.age ??= other.age;
         g.cardName ??= other.cardName;
@@ -190,6 +221,10 @@ export class PeopleController {
         people.splice(people.indexOf(other), 1);
       }
       keys.forEach((k) => { g.keys.add(k); byKey.set(k, g); });
+      g.nameKeys.add(nameOnlyKey(r.fullName));
+      g.allRequests.add(r.request.id);
+      if (r.request.selfSubmitted) g.selfVisit = true;
+      else g.hostVisit = true;
       g.idCardNo ??= r.idCardNo ? normalizeIdCard(r.idCardNo) : null;
       // Card data recorded by the guard at ป้อม 1 (newest first: keep the latest value seen).
       g.birthDate ??= r.birthDate;
@@ -198,8 +233,8 @@ export class PeopleController {
       // the expiry belongs to the document it was read from
       if (!g.cardExpiry && (r.idCardExpiry || !g.cardDoc)) { g.cardExpiry = r.idCardExpiry; g.cardDoc = r.idCardDocType; }
       // Cars this person came with (rows are newest first, so the first plate seen is the latest). Same plate typed with other spacing counts once.
-      const plate = r.vehiclePlate?.trim();
-      if (plate) {
+      // the car seen at ป้อม 1 when the guard corrected it (user, 18 ธ.ค. 2569)
+      for (const plate of cameWith(r.vehiclePlate, r.gateLogs).plates) {
         const k = plate.replace(/\s+/g, '').toLowerCase();
         if (!g.plates.has(k)) g.plates.set(k, plate);
       }
@@ -212,21 +247,142 @@ export class PeopleController {
     return people;
   }
 
-  /** Search by name or ID number; with no search text, the people who came most recently. */
-  @Get()
-  async search(@CurrentUser() user: AuthUser, @Query('q') q?: string) {
-    const hr = hasRole(user, 'HR');
-    const list = (await this.collect(q, 800, hr)).slice(0, 60);
-    const allKeys = list.flatMap((p) => [...p.keys]);
-    const [records, notes] = await Promise.all([
-      this.prisma.personRecord.findMany({ where: { idCardNo: { in: allKeys } } }),
-      this.prisma.personBehavior.findMany({ where: { personKey: { in: allKeys } }, select: { personKey: true } }),
-    ]);
+  /**
+   * Training of each person for the Excel export (17 ธ.ค. 2569), one line per set: the pass that still counts, else the latest
+   * attempt. Training จป. typed in by hand on the profile is listed too, without a score.
+   */
+  private async trainingOf(people: { keys: Set<string>; nameKeys: Set<string>; allRequests: Set<number> }[]) {
     const today = todayBkk();
-    return list.map((p) => {
-      const mine = records.filter((r) => p.keys.has(r.idCardNo));
-      const behaviorCount = notes.filter((n) => p.keys.has(n.personKey)).length;
+    const bkkDay = (d: Date) => new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+    // Read whole tables rather than an IN list of every key: thousands of people would exceed the parameter limit.
+    const [attempts, records] = await Promise.all([
+      this.prisma.trainingAttempt.findMany({
+        orderBy: { finishedAt: 'desc' },
+        select: { setId: true, idCardNo: true, requestId: true, method: true, score: true, total: true, passed: true, finishedAt: true, expiresAt: true, set: { select: { name: true } } },
+      }),
+      this.prisma.personRecord.findMany({ where: { kind: 'TRAINING' }, orderBy: { id: 'desc' }, select: { idCardNo: true, title: true, issuedAt: true, expiresAt: true } }),
+    ]);
+    const group = <T extends { idCardNo: string }>(rows: T[]) => {
+      const m = new Map<string, T[]>();
+      for (const r of rows) m.set(r.idCardNo, [...(m.get(r.idCardNo) ?? []), r]);
+      return m;
+    };
+    const attemptsBy = group(attempts);
+    const recordsBy = group(records);
+
+    return people.map((p) => {
+      const mine = [...p.keys].flatMap((k) => attemptsBy.get(k) ?? []);
+      // Passes stored under a name only (VISITOR sets): not another request's namesake.
+      for (const k of p.nameKeys) mine.push(...(attemptsBy.get(k) ?? []).filter((a) => !a.requestId || p.allRequests.has(a.requestId)));
+      mine.sort((a, b) => b.finishedAt.getTime() - a.finishedAt.getTime());
+      const valid = (d: Date | null) => !d || dateOnly(d) >= today;
+      const lines = [...new Set(mine.map((a) => a.setId))].map((setId) => {
+        const ofSet = mine.filter((a) => a.setId === setId);
+        const a = ofSet.find((x) => x.passed && valid(x.expiresAt)) ?? ofSet[0];
+        return {
+          setId: a.setId as number | null,
+          name: a.set.name,
+          score: a.method === 'MANUAL' ? 'จป. บันทึก' : `${a.score ?? '-'}/${a.total ?? '-'}`,
+          passed: a.passed,
+          expired: a.passed && !valid(a.expiresAt),
+          day: bkkDay(a.finishedAt) as string | null,
+          until: a.passed && a.expiresAt ? dateOnly(a.expiresAt) : null,
+        };
+      });
+      for (const r of [...p.keys].flatMap((k) => recordsBy.get(k) ?? [])) {
+        // Every pass also wrote a record of its own: already listed above.
+        if (mine.some((a) => r.title === `อบรมความปลอดภัย: ${a.set.name}`)) continue;
+        lines.push({ setId: null, name: r.title, score: 'จป. บันทึก', passed: true, expired: !valid(r.expiresAt), day: r.issuedAt ? dateOnly(r.issuedAt) : null, until: r.expiresAt ? dateOnly(r.expiresAt) : null });
+      }
+      return lines;
+    });
+  }
+
+  /** Search by name or ID number; with no search text, the people who came most recently. */
+  /**
+   * Standing of each person (training, certificate, behaviour notes) and the filters applied. Whole tables are read: an IN list of
+   * every key would exceed the parameter limit with thousands of people. Without filters only the newest 800 rows are grouped.
+   */
+  /**
+   * People matching the filter. With no filter and a `window`, only that page is worked out (training, notes) —
+   * the filters need every person worked out first.
+   */
+  private async filtered(f: PeopleFilter, hr: boolean, window?: { skip: number; take: number }) {
+    const active = !!(f.source || f.training || f.certificate || f.last || f.flags || f.set);
+    const everyone = await this.collect(f.q, undefined, hr);
+    const people = !active && window ? everyone.slice(window.skip, window.skip + window.take) : everyone;
+    const [records, notes] = await Promise.all([
+      this.prisma.personRecord.findMany({ select: { idCardNo: true, kind: true, expiresAt: true } }),
+      this.prisma.personBehavior.findMany({ select: { personKey: true } }),
+    ]);
+    const byKey = new Map<string, { kind: PersonRecordKind; expiresAt: Date | null }[]>();
+    for (const r of records) byKey.set(r.idCardNo, [...(byKey.get(r.idCardNo) ?? []), r]);
+    const noteCount = new Map<string, number>();
+    for (const n of notes) noteCount.set(n.personKey, (noteCount.get(n.personKey) ?? 0) + 1);
+    const today = todayBkk();
+    const since = f.last === 'today' ? today : f.last === '7' || f.last === '30' ? dateOnly(new Date(parseDateOnly(today).getTime() - (Number(f.last) - 1) * 86_400_000)) : null;
+    const flags = new Set(f.flags?.split(',') ?? []);
+    const sets = await this.trainingOf(people);
+    const rows = people.map((p, i) => {
+      const mine = [...p.keys].flatMap((k) => byKey.get(k) ?? []);
       return {
+        p,
+        sets: sets[i],
+        training: standing(mine.filter((r) => r.kind === 'TRAINING'), today),
+        certificate: standing(mine.filter((r) => r.kind === 'CERTIFICATE'), today),
+        behaviorCount: [...p.keys].reduce((n, k) => n + (noteCount.get(k) ?? 0), 0),
+      };
+    });
+    const items = rows.filter(({ p, training, certificate, behaviorCount, sets: lines }) => {
+      if (f.set && !lines.some((l) => l.setId === f.set)) return false;
+      if (f.source === 'self' && !p.selfVisit) return false;
+      if (f.source === 'host' && !p.hostVisit) return false;
+      if (f.training && training !== f.training) return false;
+      if (f.certificate && certificate !== f.certificate) return false;
+      if (f.last) {
+        const last = p.lastVisit ? dateOnly(p.lastVisit) : null;
+        if (!last) return false;
+        if (since ? last < since || last > today : last.slice(0, 7) !== f.last) return false;
+      }
+      if (flags.has('behavior') && !behaviorCount) return false;
+      if (flags.has('noid') && p.idCardNo) return false;
+      if (flags.has('cardexpired') && !(p.cardExpiry && dateOnly(p.cardExpiry) < today)) return false;
+      return true;
+    });
+    return { items, active, total: active || !window ? items.length : everyone.length };
+  }
+
+  /** "อบรม: หมดอายุ · ยื่นเองที่ป้อม …" for the Excel heading */
+  private filterText(f: PeopleFilter, setName?: string | null) {
+    const parts = [
+      setName && `ชุดอบรม: ${setName}`,
+      f.q?.trim() && `ค้นหา “${f.q.trim()}”`,
+      f.source && FILTER_LABEL.source[f.source],
+      f.training && `อบรม: ${FILTER_LABEL.standing[f.training]}`,
+      f.certificate && `ใบเซอร์: ${FILTER_LABEL.standing[f.certificate]}`,
+      f.last && `มาล่าสุด: ${f.last === 'today' ? 'วันนี้' : f.last === '7' ? '7 วัน' : f.last === '30' ? '30 วัน' : `เดือน ${f.last.slice(5)}/${Number(f.last.slice(0, 4)) + 543}`}`,
+      ...(f.flags?.split(',') ?? []).map((x) => FILTER_LABEL.flags[x as keyof typeof FILTER_LABEL.flags]),
+    ].filter(Boolean);
+    return parts.length ? parts.join(' · ') : 'ทุกคน';
+  }
+
+  @Get()
+  async search(@CurrentUser() user: AuthUser, @Query() f: PeopleFilter) {
+    const hr = hasRole(user, 'HR');
+    const page = f.page ?? 1;
+    const skip = (page - 1) * PEOPLE_PAGE;
+    const [{ items: found, active, total }, setList] = await Promise.all([
+      this.filtered(f, hr, { skip, take: PEOPLE_PAGE }),
+      this.prisma.trainingSet.findMany({ orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }], select: { id: true, name: true, isActive: true } }),
+    ]);
+    const all = active ? found.slice(skip, skip + PEOPLE_PAGE) : found;
+    return {
+      total,
+      page,
+      pageSize: PEOPLE_PAGE,
+      /** every set, for the ชุดอบรม filter (switched-off ones too: people may have sat them) */
+      sets: setList,
+      items: all.map(({ p, training, certificate, behaviorCount, sets }) => ({
         ref: p.ref,
         idCardNo: hr ? p.idCardNo : maskIdCard(p.idCardNo),
         fullName: p.fullName,
@@ -241,22 +397,29 @@ export class PeopleController {
         cardName: p.cardName,
         cardExpiry: p.cardExpiry ? dateOnly(p.cardExpiry) : null,
         cardDoc: p.cardDoc,
-        training: standing(mine.filter((r) => r.kind === 'TRAINING'), today),
-        certificate: standing(mine.filter((r) => r.kind === 'CERTIFICATE'), today),
+        training,
+        certificate,
         behaviorCount,
-      };
-    });
+        selfVisit: p.selfVisit,
+        hostVisit: p.hostVisit,
+        /** one line per set this person sat: the pass that still counts, else the latest attempt */
+        sets: sets.map((l) => ({ setId: l.setId, name: l.name, passed: l.passed, expired: l.expired, until: l.until, score: l.score })),
+      })),
+    };
   }
 
   /**
    * Excel list of people (all of them, or those matching the search): name, position, ID number, company,
-   * cars they came with and number of visits. Contains ID numbers, so every export is audited.
+   * cars they came with, number of visits and training results. Contains ID numbers, so every export is audited.
    */
   @Get('export')
-  async exportXlsx(@CurrentUser() user: AuthUser, @Query('q') q: string | undefined, @Res() res: Response) {
+  async exportXlsx(@CurrentUser() user: AuthUser, @Query() f: PeopleFilter, @Res() res: Response) {
     const hr = hasRole(user, 'HR');
-    const people = await this.collect(q, undefined, hr);
-    await this.audit(user, 'export', 'EXPORT', { q: q?.trim() || null, count: people.length });
+    // every matching person, not the newest 800 rows
+    const people = f.source || f.training || f.certificate || f.last || f.flags || f.set ? (await this.filtered(f, hr)).items.map((x) => x.p) : await this.collect(f.q, undefined, hr);
+    const setName = f.set ? (await this.prisma.trainingSet.findUnique({ where: { id: f.set }, select: { name: true } }))?.name : null;
+    const training = await this.trainingOf(people);
+    await this.audit(user, 'export', 'EXPORT', { q: f.q?.trim() || null, filter: this.filterText(f, setName), count: people.length });
 
     const wb = new ExcelJS.Workbook();
     wb.creator = 'ระบบขออนุญาตเข้าพื้นที่';
@@ -275,6 +438,12 @@ export class PeopleController {
       { header: 'ทะเบียนรถที่เคยนำเข้ามา', key: 'plates', width: 28 },
       { header: 'เคยมา (ครั้ง)', key: 'visits', width: 15, center: true },
       { header: 'มาล่าสุด', key: 'last', width: 15, center: true },
+      // wide enough for the longest set name, so the lines of the five columns stay side by side
+      { header: 'ชุดอบรม / ข้อสอบที่ทำ', key: 'trSet', width: Math.min(70, Math.max(30, ...training.flat().map((x) => x.name.length + 6))) },
+      { header: 'คะแนน', key: 'trScore', width: 13, center: true },
+      { header: 'ผล', key: 'trResult', width: 20, center: true },
+      { header: 'วันที่ทำ', key: 'trDay', width: 14, center: true },
+      { header: 'ใช้ได้ถึง', key: 'trUntil', width: 14, center: true },
     ];
     ws.columns = cols.map((c) => ({ key: c.key, width: c.width }));
     const FONT = 'Tahoma';
@@ -291,7 +460,7 @@ export class PeopleController {
     ws.getRow(1).height = 32;
     ws.mergeCells(2, 1, 2, cols.length);
     const sub = ws.getCell(2, 1);
-    sub.value = `บริษัท น้ำตาลสุรินทร์ จำกัด  ·  ${q?.trim() ? `ค้นหา “${q.trim()}”` : 'ทุกคน'}  ·  ${people.length} คน  ·  ออกรายงานวันที่ ${thDate(parseDateOnly(todayBkk()))}  ·  มีข้อมูลส่วนบุคคล — ใช้ภายในเท่านั้น`;
+    sub.value = `บริษัท น้ำตาลสุรินทร์ จำกัด  ·  ${this.filterText(f, setName)}  ·  ${people.length} คน  ·  ออกรายงานวันที่ ${thDate(parseDateOnly(todayBkk()))}  ·  มีข้อมูลส่วนบุคคล — ใช้ภายในเท่านั้น`;
     sub.font = { name: FONT, size: 10, color: { argb: 'FFDBEAFE' } };
     sub.fill = solid('FF0F2A5C');
     sub.alignment = { vertical: 'middle', indent: 1 };
@@ -309,6 +478,10 @@ export class PeopleController {
     });
 
     people.forEach((p, idx) => {
+      const tr = training[idx];
+      const trLines = (f: (x: (typeof tr)[number]) => string) => tr.map(f).join('\n') || '-';
+      const resultText = (x: (typeof tr)[number]) => (x.expired ? 'ผ่าน (หมดอายุแล้ว)' : x.passed ? 'ผ่าน' : 'ไม่ผ่าน');
+      const trDate = (d: string | null) => (d ? thDate(parseDateOnly(d)) : '-');
       const row = ws.addRow({
         no: idx + 1,
         name: p.fullName,
@@ -323,8 +496,13 @@ export class PeopleController {
         plates: [...p.plates.values()].join('\n') || '-',
         visits: p.requests.size,
         last: p.lastVisit ? thDate(p.lastVisit) : '-',
+        trSet: trLines((x) => x.name),
+        trScore: trLines((x) => x.score),
+        trResult: tr.length ? trLines(resultText) : 'ยังไม่ได้อบรม',
+        trDay: trLines((x) => trDate(x.day)),
+        trUntil: trLines((x) => (x.passed && !x.until ? 'ไม่มีวันหมดอายุ' : trDate(x.until))),
       });
-      if (p.plates.size < 2) row.height = 22;
+      if (p.plates.size < 2 && tr.length < 2) row.height = 22;
       row.eachCell({ includeEmpty: true }, (cell, n) => {
         const c = cols[n - 1];
         if (!c) return;
@@ -335,6 +513,15 @@ export class PeopleController {
       });
       row.getCell('name').font = { name: FONT, size: 10, bold: true, color: { argb: 'FF0F2A5C' } };
       row.getCell('id').font = { name: 'Consolas', size: 10, color: { argb: 'FF334155' } };
+      const result = row.getCell('trResult');
+      if (!tr.length) result.font = { name: FONT, size: 10, color: { argb: 'FF94A3B8' } };
+      // one colour per set: a pass must not turn red because of another set
+      else result.value = {
+        richText: tr.map((x, n) => ({
+          text: (n ? '\n' : '') + resultText(x),
+          font: { name: FONT, size: 10, bold: true, color: { argb: !x.passed ? 'FFB91C1C' : x.expired ? 'FFB45309' : 'FF15803D' } },
+        })),
+      };
       const visits = row.getCell('visits');
       visits.font = { name: FONT, size: 11, bold: true, color: { argb: p.requests.size ? 'FF1E40AF' : 'FF94A3B8' } };
     });
@@ -420,7 +607,7 @@ export class PeopleController {
         orderBy: { id: 'desc' },
         include: {
           request: { select: { id: true, requestNo: true, applicantOrg: true, purpose: true, status: true, visitDateFrom: true, visitDateTo: true, factoryAccess: true } },
-          gateLogs: { orderBy: { loggedAt: 'asc' }, select: { direction: true, loggedAt: true, gate: true } },
+          gateLogs: { orderBy: { loggedAt: 'asc' }, select: { direction: true, loggedAt: true, gate: true, vehiclePlateChecked: true } },
         },
       }),
       this.prisma.personRecord.findMany({ where: { idCardNo: { in: [...keys] } }, orderBy: [{ kind: 'asc' }, { issuedAt: 'desc' }, { id: 'desc' }] }),
@@ -456,6 +643,8 @@ export class PeopleController {
         factoryAccess: v.request.factoryAccess,
         position: v.position,
         vehiclePlate: v.vehiclePlate,
+        /** the car seen at ป้อม 1 entry (user, 18 ธ.ค. 2569) */
+        cameWith: cameWith(v.vehiclePlate, [...ins].reverse()),
         /** สำเนาบัตร/พาสปอร์ตที่แนบมากับคำขอนี้ — GET /requests/id-card-copies/:id (ดูแล้วถูกบันทึก) */
         idCardCopyId: hr ? v.idCardCopyId : null,
         entries: ins.length,
@@ -482,13 +671,13 @@ export class PeopleController {
     // Cars this person came with: one entry per plate (spacing/case ignored), newest first.
     const carMap = new Map<string, { plate: string; requests: Set<number>; last: Date }>();
     for (const v of visits) {
-      const plate = v.vehiclePlate?.trim();
-      if (!plate) continue;
-      const k = plate.replace(/\s+/g, '').toLowerCase();
-      const c = carMap.get(k) ?? { plate, requests: new Set<number>(), last: v.dateFrom };
-      c.requests.add(v.requestId);
-      if (v.dateFrom > c.last) c.last = v.dateFrom;
-      carMap.set(k, c);
+      for (const plate of v.cameWith.plates) {
+        const k = plate.replace(/\s+/g, '').toLowerCase();
+        const c = carMap.get(k) ?? { plate, requests: new Set<number>(), last: v.dateFrom };
+        c.requests.add(v.requestId);
+        if (v.dateFrom > c.last) c.last = v.dateFrom;
+        carMap.set(k, c);
+      }
     }
     const vehicles = [...carMap.values()]
       .sort((a, b) => b.last.getTime() - a.last.getTime())

@@ -25,7 +25,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { NEWS_LABEL, NewsModal, type NewsItem } from '@/components/news';
-import { Card, cx, Empty, Spinner, StatusBadge } from '@/components/ui';
+import { Card, cx, Empty, Spinner, StatusBadge, HeroDecor } from '@/components/ui';
 import { useApi } from '@/lib/api';
 import { isGuardOnly, useAuth } from '@/lib/auth';
 import { fmtDate, fmtVisitDate } from '@/lib/format';
@@ -80,7 +80,7 @@ export default function HomePage() {
     { href: '/gate', label: 'ตรวจเข้า-ออก', icon: ScanLine, color: 'bg-violet-50 text-violet-700', show: hasRole('SECURITY', 'HR') },
     { href: '/vehicles', label: 'รถเข้าพื้นที่วันนี้', icon: Truck, color: 'bg-teal-50 text-teal-700', show: hasRole('CLERK') },
     { href: '/requests', label: 'ติดตามสถานะ', icon: Search, color: 'bg-purple-50 text-purple-700', show: hasRole('REQUESTER', 'SAFETY', 'APPROVER', 'HR', 'TRACKER') },
-    { href: '/reports', label: 'รายงาน', icon: BarChart3, color: 'bg-pink-50 text-pink-700', show: hasRole('HR', 'APPROVER') },
+    { href: '/reports', label: 'รายงาน', icon: BarChart3, color: 'bg-pink-50 text-pink-700', show: hasRole('HR') },
     { href: '/documents', label: 'แบบฟอร์มเอกสาร', icon: BookOpen, color: 'bg-sky-50 text-sky-700', show: true },
   ];
 
@@ -105,7 +105,8 @@ export default function HomePage() {
   // The steps this person takes part in (ADMIN is left out: it would light up every step).
   const mySteps = STEPS.filter((st) => user.roles.includes(st.role)).map((st) => st.role);
   const showToday = hasRole('SAFETY', 'HR', 'APPROVER', 'SECURITY');
-  // Same rule as the API (dashboard summary): reviewers see every request, ผู้ติดตามคำขอ their units', everyone else only their own.
+  // Same rule as the API (dashboard summary): จป. / HR see every request, ผู้จัดการฝ่าย and ผู้ติดตามคำขอ their units', everyone else only their own.
+  const unitOnly = hasRole('APPROVER') && !hasRole('SAFETY', 'HR', 'CLERK');
   const ownOnly = !hasRole('SAFETY', 'APPROVER', 'HR');
 
   if (guardOnly) return <Spinner />;
@@ -114,8 +115,7 @@ export default function HomePage() {
     <div className="mx-auto max-w-[1400px] space-y-5 sm:space-y-6">
       {/* 1. Banner: greeting + buttons on the left, the latest news on the right */}
       <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-navy-900 via-navy-800 to-brand-600 p-5 text-white shadow-xl shadow-brand-600/20 sm:p-7 lg:p-8">
-        <div className="pointer-events-none absolute -right-24 -top-36 h-[22rem] w-[22rem] rounded-full bg-[radial-gradient(circle,rgba(255,255,255,.16),transparent_70%)]" />
-        <div className="pointer-events-none absolute -bottom-44 left-[38%] h-72 w-72 rounded-full bg-[radial-gradient(circle,rgba(125,211,252,.18),transparent_70%)]" />
+        <HeroDecor />
         <div className="relative grid items-center gap-6 xl:grid-cols-[minmax(0,1fr)_auto]">
           <div className="min-w-0">
             <div className="flex items-center gap-4">
@@ -183,7 +183,7 @@ export default function HomePage() {
           <Spinner />
         ) : (
           <div className={cx('grid grid-cols-2 gap-3 sm:gap-4', waiting.length === 0 && 'lg:grid-cols-4')}>
-            <Stat icon={FileText} tone="blue" label={!ownOnly ? 'คำขอทั้งหมด' : hasRole('TRACKER') ? 'คำขอที่ติดตาม' : 'คำขอของฉัน'} value={s.total} unit="รายการ" bar={s.total ? 100 : 0}
+            <Stat icon={FileText} tone="blue" label={unitOnly ? 'คำขอของฝ่าย' : !ownOnly ? 'คำขอทั้งหมด' : hasRole('TRACKER') ? 'คำขอที่ติดตาม' : 'คำขอของฉัน'} value={s.total} unit="รายการ" bar={s.total ? 100 : 0}
               sub={`เดือนนี้ ${s.thisMonth} · เดือนก่อน ${s.lastMonth}`} />
             <Stat icon={CheckCircle2} tone="green" label="อนุมัติแล้ว" value={s.approved} total={s.total} sub="รวมที่กำลังเข้า-ออกและเสร็จสิ้น" />
             <Stat icon={Clock} tone="amber" label="อยู่ระหว่างดำเนินการ" value={s.pending} total={s.total} sub="รอผู้จัดการฝ่าย / HR / จป. / แก้ไข" />
@@ -307,7 +307,7 @@ function TasksCard({ waiting }: { waiting: Waiting[] }) {
   const total = waiting.reduce((n, t) => n + t.n, 0);
 
   return (
-    <section className="flex flex-col overflow-hidden rounded-3xl border border-orange-200 bg-white shadow-lg shadow-orange-100">
+    <section className="flex flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-lg shadow-brand-600/5">
       <header className="relative flex items-center gap-3.5 overflow-hidden bg-gradient-to-r from-orange-500 via-orange-500 to-amber-400 px-4 py-4 text-white sm:px-5">
         <span className="pointer-events-none absolute -right-8 -top-12 h-32 w-32 rounded-full bg-white/15" />
         <span className="relative h-12 w-12 shrink-0">
@@ -406,7 +406,7 @@ function NewsSlides({ items, onOpen }: { items: NewsItem[]; onOpen: (n: NewsItem
 
   return (
     <div
-      className="w-full rounded-2xl border-t-4 border-amber-400 bg-white p-4 text-slate-800 shadow-2xl shadow-navy-900/40 sm:p-5"
+      className="w-full rounded-2xl border-t-4 border-brand-500 bg-white p-4 text-slate-800 shadow-2xl shadow-navy-900/40 sm:p-5"
       onMouseEnter={() => setHold(true)}
       onMouseLeave={() => setHold(false)}
     >

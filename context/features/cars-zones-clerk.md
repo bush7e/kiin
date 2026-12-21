@@ -29,3 +29,8 @@ the 60-minute clock is **per car**, repeat offences are matched by **plate + com
   but has **no approval step**. Demo account `c` (password 0000, added to the seed and the dev DB).
 - Tested 27/27 by API (form → approval → car pass scan → ป้อม 2 deny/allow → clock moved back 61 min → alerts → exit → ธุรการ pages → repeat warning → late-added car)
   and in the browser (form pickers, 3 passes in the right colours, ธุรการ page, guard panel + gate dialog).
+- 18 ธ.ค. 2569 (user): a person whose car at ป้อม 1 differs from the request is moved to the real car (new car row added on the request if needed), so the 60-minute clock, alerts and overstay history use the real plate — see [gates.md](gates.md) "รถที่มาจริง".
+
+**ตารางบนคอม (user, 18 ธ.ค. 2569):** หน้ารถเข้าพื้นที่ (ธุรการ) บนจอ md+ เป็นตาราง 1 แถว/คัน (ทะเบียน+บัตร, บริษัท/คำขอ, คนในรถ, ป้อม 1 / ป้อม 2 เข้า–ออก, เวลาในโซนโรงงาน); กดแถวเปิดรายละเอียดใต้แถว (`CarDetails` ใช้ร่วมกับการ์ด). แถวที่เกินเวลาเป็นสีแดง, หัวตารางติดใต้แถบบน. มือถือยังเป็นการ์ด.
+
+**ดาวน์โหลด Excel (user, 19 ธ.ค. 2569):** ปุ่มบนหัวหน้า `/vehicles` → เลือกช่วงวันที่ (ไม่เกิน 1 ปี) → `GET /vehicles/export?from=&to=` (CLERK + ADMIN, `api/src/vehicles/vehicles-export.ts`). 3 แผ่น: รถเข้าพื้นที่ (1 แถว/คัน/วัน), คนในรถ, เกิน 60 นาที. ไม่ขึ้นกับตัวกรองในหน้า, ไม่มีเลขบัตร, บันทึกใน audit_logs ทุกครั้ง. เวลาเข้า-ออกคิดแบบเดียวกับ `GET /vehicles/day` — แก้ที่หนึ่งต้องแก้อีกที่ด้วย.

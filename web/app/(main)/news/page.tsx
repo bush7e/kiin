@@ -1,5 +1,6 @@
 'use client';
 
+import { Megaphone } from 'lucide-react';
 import { useState } from 'react';
 import { NewsChip, NewsIcon, NewsModal, type NewsItem } from '@/components/news';
 import { Card, Empty, PageHeader, Spinner } from '@/components/ui';
@@ -12,7 +13,7 @@ export default function NewsPage() {
 
   return (
     <>
-      <PageHeader title="ข่าวสาร / ประกาศ" subtitle="ประกาศ แนวทางปฏิบัติ และข้อควรระวังเกี่ยวกับการเข้าพื้นที่" />
+      <PageHeader icon={Megaphone} title="ข่าวสาร / ประกาศ" subtitle="ประกาศ แนวทางปฏิบัติ และข้อควรระวังเกี่ยวกับการเข้าพื้นที่" />
       <Card>
         {!data ? (
           <Spinner />

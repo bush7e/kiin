@@ -1,5 +1,6 @@
 'use client';
 
+import { askConfirm } from '@/components/confirm';
 import { Crosshair, ExternalLink, LocateFixed, MapPin, Save, Trash2, Undo2 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
@@ -57,9 +58,9 @@ export function GeofenceTab() {
   async function toggle() {
     const next = { ...draft!, enabled: !draft!.enabled };
     if (next.enabled && !bothPinned) return setMsg({ kind: 'error', text: 'ปักหมุดทั้งป้อม 1 และป้อม 2 ก่อน แล้วจึงเปิดการตรวจตำแหน่ง' });
-    if (!confirm(next.enabled
+    if (!(await askConfirm(next.enabled
       ? 'เปิดการตรวจตำแหน่ง? จากนี้ รปภ. จะบันทึกเข้า-ออกได้เฉพาะเมื่อมือถืออยู่ในรัศมีป้อม 1 หรือป้อม 2 และระบบจะบันทึกป้อมตามตำแหน่งจริง'
-      : 'ปิดการตรวจตำแหน่ง? รปภ. จะบันทึกได้จากทุกที่ และใช้ป้อมประจำ / ป้อมที่เลือกบนหน้าจอเหมือนเดิม')) return;
+      : 'ปิดการตรวจตำแหน่ง? รปภ. จะบันทึกได้จากทุกที่ และใช้ป้อมประจำ / ป้อมที่เลือกบนหน้าจอเหมือนเดิม'))) return;
     setDraft(next);
     await save(next);
   }
@@ -128,7 +129,7 @@ export function GeofenceTab() {
       </div>
 
       {dirty && (
-        <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-end gap-2 rounded-2xl bg-white p-3 shadow-lg ring-1 ring-amber-200">
+        <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-end gap-2 rounded-2xl bg-white p-3 shadow-lg ring-1 ring-brand-200">
           <span className="mr-auto text-sm font-medium text-amber-700">ยังไม่ได้บันทึกการแก้ไขพิกัด / รัศมี</span>
           <Button variant="outline" onClick={() => setDraft(saved)} disabled={busy}><Undo2 className="h-4 w-4" /> ยกเลิกการแก้ไข</Button>
           <Button onClick={() => save(draft)} loading={busy}><Save className="h-4 w-4" /> บันทึก</Button>
@@ -215,7 +216,7 @@ function GateCard({ gate, point, editing, onEdit, onChange, onError }: {
             <ExternalLink className="h-4 w-4" /> Google Maps
           </a>
         )}
-        {point && <Button size="sm" variant="ghost" onClick={() => confirm(`ลบหมุด${GATE_SHORT[gate]}?`) && onChange(null)}><Trash2 className="h-4 w-4" /> ลบหมุด</Button>}
+        {point && <Button size="sm" variant="ghost" onClick={async () => { if (await askConfirm(`ลบหมุด${GATE_SHORT[gate]}?`)) onChange(null); }}><Trash2 className="h-4 w-4" /> ลบหมุด</Button>}
       </div>
     </div>
   );

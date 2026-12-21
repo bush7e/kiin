@@ -2,18 +2,39 @@
 
 @theme {
   --font-sans: var(--font-thai), ui-sans-serif, system-ui, sans-serif;
-  --color-brand-50: #f0f9ff;
-  --color-brand-100: #e0f2fe;
-  --color-brand-200: #bae6fd;
-  --color-brand-300: #7dd3fc;
-  --color-brand-400: #38bdf8;
-  --color-brand-500: #0ea5e9;
-  --color-brand-600: #0284c7;
-  --color-brand-700: #0369a1;
-  --color-navy-800: #0e3a5f;
-  --color-navy-900: #0c2d48;
+  --color-brand-50: #f4f2ff;
+  --color-brand-100: #e8e3ff;
+  --color-brand-200: #d2c8ff;
+  --color-brand-300: #b0a0ff;
+  --color-brand-400: #8b72ff;
+  --color-brand-500: #6d4bff;
+  --color-brand-600: #5932ea;
+  --color-brand-700: #4722c2;
+  --color-navy-800: #1f1658;
+  --color-navy-900: #120c3a;
+  --color-accent-a: #22d3ee;
+  --color-accent-b: #a78bfa;
+  --color-accent-c: #ff5fa8;
+  --color-accent-icon: #8af3ff;
   --color-leaf-500: #16a34a;
   --color-leaf-600: #15803d;
+}
+
+/* Modern defaults (user, 19 ธ.ค. 2569): light-grey lines when a border names no colour (Tailwind 4 draws them black), hand cursor on
+   buttons, thin scroll bars. */
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-slate-200, #e2e8f0);
+    scrollbar-width: thin;
+    scrollbar-color: rgb(100 116 139 / 0.45) transparent;
+  }
+  button:not(:disabled),
+  summary,
+  select:not(:disabled) {
+    cursor: pointer;
+  }
 }
 
 html {
@@ -36,15 +57,114 @@ html {
 body {
   overflow-x: hidden;
   overscroll-behavior-x: none;
-  background: #eef6fb;
+  background: #f7f6ff;
   color: #0f172a;
 }
 
 /* Form controls share one look across the app. In the components layer so utilities (e.g. pl-9) still override it. */
 @layer components {
+  /* Every data table (user, 19 ธ.ค. 2569): same head, thin row lines, violet on hover. .tbl-box is the rounded frame. */
+  .tbl-box {
+    border-radius: 1rem;
+    background: #fff;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-slate-200) 80%, transparent);
+  }
+  .tbl {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.875rem;
+  }
+  .tbl > thead th {
+    padding: 0.7rem 0.75rem;
+    text-align: left;
+    white-space: nowrap;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--color-slate-500);
+    background: #f8f7ff;
+    border-bottom: 1px solid var(--color-brand-100);
+  }
+  .tbl > tbody > tr > td {
+    padding: 0.7rem 0.75rem;
+    border-bottom: 1px solid var(--color-slate-100);
+    transition: background-color 0.12s;
+  }
+  .tbl > tbody > tr:last-child > td {
+    border-bottom: 0;
+  }
+  .tbl > tbody > tr:not(.tbl-detail):hover > td {
+    background-color: color-mix(in srgb, var(--color-brand-500) 6%, transparent);
+  }
+  .tbl-box .tbl > thead th:first-child { border-top-left-radius: 1rem; }
+  .tbl-box .tbl > thead th:last-child { border-top-right-radius: 1rem; }
+  .tbl-box .tbl > tbody > tr:last-child > td:first-child { border-bottom-left-radius: 1rem; }
+  .tbl-box .tbl > tbody > tr:last-child > td:last-child { border-bottom-right-radius: 1rem; }
+  .tbl-tight > thead th,
+  .tbl-tight > tbody > tr > td {
+    padding-inline: 0.5rem;
+    vertical-align: top;
+  }
+  @media (width >= 96rem) {
+    .tbl-tight > thead th,
+    .tbl-tight > tbody > tr > td { padding-inline: 0.75rem; }
+  }
+
   .input {
     @apply w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 shadow-sm outline-none placeholder:text-slate-400 sm:py-2 sm:text-sm transition
-      focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-100 disabled:text-slate-500;
+      hover:border-slate-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15 disabled:bg-slate-100 disabled:text-slate-500;
+  }
+}
+
+.hero-decor {
+  --hero-glow: 70%;
+  background-image:
+    radial-gradient(38rem 20rem at 100% -20%, color-mix(in srgb, var(--color-accent-c, #fff) var(--hero-glow), transparent), transparent 75%),
+    radial-gradient(26rem 16rem at 35% 130%, color-mix(in srgb, var(--color-accent-a, #fff) 22%, transparent), transparent 70%);
+}
+/* on green / amber / red bands: a soft white light in place of the accent colours */
+.hero-decor-status {
+  background-image: radial-gradient(38rem 20rem at 100% -20%, rgb(255 255 255 / 0.2), transparent 75%);
+}
+/* thin neon line (theme neon; the other themes have no accent colours, so nothing shows) */
+.accent-line::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--color-accent-a, transparent), var(--color-accent-b, transparent) 50%, var(--color-accent-c, transparent));
+}
+.accent-text {
+  color: var(--color-accent-icon, currentColor);
+}
+.accent-bar {
+  box-shadow: inset 3px 0 0 var(--color-accent-c, transparent);
+}
+.hero-decor::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(rgb(255 255 255 / 0.07) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / 0.07) 1px, transparent 1px);
+  background-size: 28px 28px;
+  -webkit-mask-image: linear-gradient(100deg, transparent 45%, #000);
+  mask-image: linear-gradient(100deg, transparent 45%, #000);
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+}
+/* dialogs: pop on a computer, slide up from the bottom on a phone */
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+}
+@keyframes sheetIn {
+  from {
+    transform: translateY(100%);
   }
 }
 
@@ -137,6 +257,23 @@ select.input option {
   background: #ffffff;
 }
 
+/* One soft arrow for every drop-down instead of the browser's own (the same mid grey reads on white and on the dark header). */
+select.input:not([multiple]),
+select.pick {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 1.9rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  background-size: 1rem;
+}
+
+select[data-open] {
+  border-color: var(--color-brand-500) !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-brand-500) 18%, transparent);
+}
+
 /* iOS Safari gives date/time inputs a fixed intrinsic width that pokes out of narrow grid cells; make them behave like text inputs. */
 .input[type='date'],
 .input[type='time'],
@@ -209,6 +346,12 @@ select.input option {
 @media (prefers-reduced-motion: reduce) {
   .bell-hop,
   .bell-ring {
+    animation: none !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [role='dialog'],
+  [role='alertdialog'] {
     animation: none !important;
   }
 }

@@ -14,6 +14,7 @@ import { PeopleController } from './people/people';
 import { IdCardsController } from './people/id-cards';
 import { RequestsController } from './requests/requests.controller';
 import { RequestsService } from './requests/requests.service';
+import { SelfController, SelfService } from './requests/self';
 import { WorkflowService } from './requests/workflow.service';
 import { TrainingController, TrainingLinkController, TrainingService } from './training/training';
 import { VehiclesController } from './vehicles/vehicles';
@@ -38,10 +39,12 @@ import { VehiclesController } from './vehicles/vehicles';
     TrainingController,
     TrainingLinkController,
     VehiclesController,
+    SelfController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },
     HrmService,
+    SelfService,
     NotificationsService,
     RequestsService,
     WorkflowService,

@@ -3,12 +3,12 @@
 import { BadgeCheck, Camera, Car, CheckCircle2, ClipboardCheck, Clock, LogIn, LogOut, ScanLine, Search, ShieldAlert, Users, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { GuardConsole } from '@/components/GuardConsole';
-import { GATE_KEY, GATE_NAME, GateButton, GateDetail, HoldTag, OverdueTag, QrScanner, type GateKind, type GateRequest, type InsideRow, type LogRow } from '@/components/gate-shared';
+import { carOf, GATE_KEY, GATE_NAME, GateButton, GateDetail, HoldTag, OverdueTag, QrScanner, type GateKind, type GateRequest, type InsideRow, type LogRow } from '@/components/gate-shared';
 import { NewTag } from '@/components/new-tag';
-import { Alert, Button, Card, cx, Empty, Modal, PageHeader, RiskBadge, Spinner, Table } from '@/components/ui';
+import { Alert, Button, Card, cx, Empty, Modal, PageHeader, RiskBadge, Spinner, Table, Tabs } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { fmtDateTime, fmtTime, fmtVisitDate, RESULT_LABEL } from '@/lib/format';
+import { fmtDateTime, fmtTime, fmtVisitDate, fmtWindow, RESULT_LABEL } from '@/lib/format';
 
 function GeneralGate() {
   const { user, hasRole } = useAuth();
@@ -63,7 +63,7 @@ function GeneralGate() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader icon={ScanLine}
         title="ตรวจสอบการเข้าพื้นที่ (รปภ.)"
         subtitle="สแกน QR Code หรือค้นหารายชื่อ บันทึกเวลาเข้า-ออก และตรวจทะเบียนรถ"
         actions={
@@ -75,7 +75,7 @@ function GeneralGate() {
           ) : canRecord ? (
             <label className="flex items-center gap-2 text-sm text-blue-100">
               ป้อมที่ประจำ
-              <select className={cx('input w-52', !gate && 'border-amber-400 ring-2 ring-amber-100')} value={gate ?? ''} onChange={(e) => {
+              <select className={cx('input w-52', !gate && 'border-brand-400 ring-4 ring-brand-100')} value={gate ?? ''} onChange={(e) => {
                 const v = (e.target.value || null) as GateKind | null;
                 setPickedGate(v);
                 try { v ? localStorage.setItem(GATE_KEY, v) : localStorage.removeItem(GATE_KEY); } catch {}
@@ -97,7 +97,7 @@ function GeneralGate() {
                 <Camera className="h-5 w-5" /> สแกน QR Code
               </Button>
               <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void lookup(token); }}>
-                <input className="input" placeholder="หรือพิมพ์เลขที่บนบัตร เช่น 0044" inputMode="numeric" value={token} onChange={(e) => setToken(e.target.value)} />
+                <input className="input" placeholder="หรือพิมพ์เลขตรวจสอบบนบัตร เช่น 44-2" inputMode="decimal" value={token} onChange={(e) => setToken(e.target.value)} />
                 <Button type="submit" variant="outline"><ScanLine className="h-4 w-4" /> ตรวจสอบ</Button>
               </form>
             </div>
@@ -106,15 +106,14 @@ function GeneralGate() {
 
           <Card>
             <div className="mb-4 flex flex-wrap items-center gap-3">
-              <div className="flex gap-1 rounded-lg bg-slate-100 p-1 text-sm">
-                {([['today', 'ได้รับอนุญาตวันนี้'], ['inside', `อยู่ในพื้นที่ (${inside.data?.length ?? 0})`], ['logs', 'บันทึกเข้า-ออกวันนี้']] as const).map(([k, label]) => (
-                  <button key={k} onClick={() => setTab(k)}
-                    className={cx('rounded-md px-3 py-1.5 font-medium', tab === k ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-600')}>{label}</button>
-                ))}
-              </div>
+              <Tabs value={tab} onChange={setTab} items={[
+                { key: 'today', label: 'ได้รับอนุญาตวันนี้' },
+                { key: 'inside', label: 'อยู่ในพื้นที่', count: inside.data?.length ?? 0 },
+                { key: 'logs', label: 'บันทึกเข้า-ออกวันนี้' },
+              ]} />
               {tab === 'today' && (
                 <form className="relative min-w-52 flex-1" onSubmit={(e) => { e.preventDefault(); setSearch(q.trim()); }}>
-                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input className="input pl-9" placeholder="ค้นหาชื่อ, ทะเบียนรถ, เลขที่คำขอ, บริษัท" value={q} onChange={(e) => setQ(e.target.value)} />
                 </form>
               )}
@@ -123,10 +122,10 @@ function GeneralGate() {
             {tab === 'today' && (today.loading && !today.data ? <Spinner /> : !today.data?.length ? <Empty>ไม่มีรายการ</Empty> : (
               <Table head={['เลขที่', 'บริษัท / หน่วยงาน', 'เวลา', 'ผู้เข้า', 'เข้าแล้ว', '']}>
                 {today.data.map((r) => (
-                  <tr key={r.id} className="hover:bg-slate-50">
+                  <tr key={r.id}>
                     <td className="px-3 py-2.5 font-medium text-brand-700">{r.requestNo}</td>
                     <td className="px-3 py-2.5">{r.applicantOrg}<div className="text-xs text-slate-500">{r.purpose}</div></td>
-                    <td className="whitespace-nowrap px-3 py-2.5">{r.timeFrom}–{r.timeTo}</td>
+                    <td className="whitespace-nowrap px-3 py-2.5">{fmtWindow(r)}</td>
                     <td className="px-3 py-2.5">{r.visitors.length} คน</td>
                     <td className="px-3 py-2.5">{r.visitors.filter((v) => v.gateStatus === 'INSIDE').length} อยู่ใน / {r.visitors.filter((v) => v.gateStatus === 'LEFT').length} ออก</td>
                     <td className="px-3 py-2.5 text-right"><Button size="sm" variant="outline" onClick={() => setSelected({ request: r })}>เปิด</Button></td>
@@ -141,11 +140,11 @@ function GeneralGate() {
                   <tr key={v.id}>
                     <td className="px-3 py-2.5">{v.fullName}<NewTag at={v.addedLateAt} /><div className={cx('text-xs', v.inFactory ? 'text-violet-600' : 'text-blue-600')}>{v.inFactory ? 'อยู่ในโซนโรงงาน' : 'อยู่โซนออฟฟิศ'}</div>{v.hold && <HoldTag />}</td>
                     <td className="px-3 py-2.5">{v.request.applicantOrg}<div className="text-xs text-slate-500">{v.request.requestNo}</div></td>
-                    <td className="px-3 py-2.5">{v.vehiclePlate ?? '-'}</td>
+                    <td className="px-3 py-2.5">{carOf(v) ?? '-'}{v.cameWith?.changed && <div className="text-xs text-amber-700">ในคำขอ: {v.cameWith.requested ?? 'ไม่มีรถ'}</div>}</td>
                     <td className="px-3 py-2.5">{fmtTime(v.enteredAt)}</td>
                     <td className="px-3 py-2.5">{v.request.timeTo}{!!v.overdueMin && <div><OverdueTag min={v.overdueMin} /></div>}</td>
                     <td className="px-3 py-2.5 text-right">
-                      {canRecord && (gate === 'ENTRANCE' || (gate === 'FACTORY' && v.inFactory)) && <GateButton visitorId={v.id} direction="out" gate={gate} method="MANUAL" who={v.fullName} plate={v.vehiclePlate} hold={v.hold} onDone={refreshSelected} />}
+                      {canRecord && (gate === 'ENTRANCE' || (gate === 'FACTORY' && v.inFactory)) && <GateButton visitorId={v.id} direction="out" gate={gate} method="MANUAL" who={v.fullName} plate={carOf(v)} hold={v.hold} onDone={refreshSelected} />}
                     </td>
                   </tr>
                 ))}

@@ -1,5 +1,6 @@
 'use client';
 
+import { askConfirm } from '@/components/confirm';
 import { FileText, Trash2, Upload } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Alert, Button, Card, Empty, Field, Modal, PageHeader, Spinner, Table } from '@/components/ui';
@@ -26,14 +27,14 @@ export default function DocumentsPage() {
   const [open, setOpen] = useState(false);
 
   async function remove(d: Doc) {
-    if (!confirm(`ลบเอกสาร "${d.title}"?`)) return;
+    if (!(await askConfirm(`ลบเอกสาร "${d.title}"?`))) return;
     await api(`/documents/${d.id}`, { method: 'DELETE' });
     void reload();
   }
 
   return (
     <>
-      <PageHeader
+      <PageHeader icon={FileText}
         title="เอกสาร / แบบฟอร์ม"
         subtitle="แบบฟอร์ม ขั้นตอนการปฏิบัติงาน และคู่มือที่เกี่ยวข้องกับการขออนุญาตเข้าพื้นที่"
         actions={hasRole('HR') && <Button onClick={() => setOpen(true)}><Upload className="h-4 w-4" /> อัปโหลดเอกสาร</Button>}

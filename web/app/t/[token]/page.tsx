@@ -10,7 +10,7 @@ import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Brand } from '@/components/Brand';
 import { type AttemptResult, QuizCard, ResultCard, RulesCard, type TakeData, TrainingVideo, type View } from '@/components/training';
-import { Alert, Button, cx, Spinner } from '@/components/ui';
+import { Alert, Button, cx, Spinner, HeroDecor } from '@/components/ui';
 import { api } from '@/lib/api';
 import { fmtDate } from '@/lib/format';
 
@@ -52,6 +52,12 @@ export default function LinkTrainingPage() {
   useEffect(() => {
     api<LinkInfo>(base).then(setInfo).catch((e: Error) => setLoadError(e.message));
   }, [base]);
+
+  // ?code=123456 — opened from the ยื่นเองที่ป้อม page, which shows each person's code
+  useEffect(() => {
+    const c = new URLSearchParams(window.location.search).get('code');
+    if (c && /^\d{6}$/.test(c)) setIdInput(c);
+  }, []);
 
   // Every step change starts at the top of the page (phones).
   useEffect(() => {
@@ -136,9 +142,9 @@ export default function LinkTrainingPage() {
     <div className="flex min-h-dvh flex-col bg-slate-50">
       {/* header */}
       <header className="relative overflow-hidden bg-gradient-to-br from-navy-900 via-navy-800 to-brand-600 px-4 pb-4 pt-3 text-white sm:px-6">
-        <div className="absolute -right-10 -top-16 h-44 w-44 rounded-full bg-white/10" />
+        <HeroDecor />
         <div className="relative mx-auto max-w-3xl">
-          <Brand className="h-9" nameFrom="always" onDark />
+          <Brand className="h-14" onDark />
           <div className="mt-3 flex items-start gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/25"><ShieldCheck className="h-6 w-6" /></span>
             <div className="min-w-0 flex-1">
@@ -307,7 +313,7 @@ function Done({ name, expiresAt, score, already, onNext }: { name: string; expir
   return (
     <div className="mx-auto max-w-xl space-y-4 text-center">
       <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-leaf-600 to-emerald-500 p-6 text-white shadow-xl sm:p-8">
-        <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10" />
+        <HeroDecor status />
         <Trophy className="relative mx-auto h-14 w-14" />
         <div className="relative mt-3 text-2xl font-extrabold">อบรมผ่าน</div>
         <div className="relative mt-1 text-sm text-white/90">

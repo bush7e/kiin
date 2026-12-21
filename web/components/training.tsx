@@ -1,5 +1,6 @@
 'use client';
 
+import { askConfirm } from '@/components/confirm';
 import {
   BookOpenCheck,
   Check,
@@ -37,7 +38,7 @@ import { normalizeIdCard, validIdCard } from '@/lib/idcard';
 /** Training key of a person: "P:<name>|<birth date>", "N:<name>" (types without a birth date) or an ID number (older requests). */
 const keyOf = (k: string) => (/^[PN]:/.test(k) ? k : normalizeIdCard(k));
 const keyOk = (k: string) => (k.startsWith('P:') ? /\|\d{4}-\d{2}-\d{2}$/.test(k) : k.startsWith('N:') ? k.length > 2 : validIdCard(k));
-import { Alert, Button, Card, cx, Modal, Spinner } from './ui';
+import { Alert, Button, Card, cx, Modal, Spinner, HeroDecor } from './ui';
 import { BASE_PATH, withBase } from '@/lib/base-path';
 
 export const LETTERS = ['ก', 'ข', 'ค', 'ง', 'จ', 'ฉ'];
@@ -624,7 +625,7 @@ interface LinkInfo {
 }
 
 /** Copy that also works on plain http (LAN address), where navigator.clipboard is not available. */
-async function copyText(text: string) {
+export async function copyText(text: string) {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -755,7 +756,7 @@ export function TrainingLinkDialog({ requestId, onClose }: { requestId: number; 
             {typeof navigator !== 'undefined' && 'share' in navigator && (
               <Button type="button" variant="outline" onClick={() => void share()}><Share2 className="h-4 w-4" /> แชร์ลิงก์ (LINE ฯลฯ)</Button>
             )}
-            <Button type="button" variant="ghost" loading={busy} onClick={() => confirm('สร้างลิงก์ใหม่? ลิงก์เดิมที่ส่งไปแล้วจะใช้ไม่ได้ทันที') && void make(true)}>
+            <Button type="button" variant="ghost" loading={busy} onClick={async () => { if (await askConfirm('สร้างลิงก์ใหม่? ลิงก์เดิมที่ส่งไปแล้วจะใช้ไม่ได้ทันที')) void make(true); }}>
               <RotateCcw className="h-4 w-4" /> ยกเลิกลิงก์เดิม / สร้างใหม่
             </Button>
           </div>
@@ -892,7 +893,7 @@ export function ResultCard({ result, name, retryHint = 'ทบทวนกับ
   return (
       <div className="mx-auto max-w-xl space-y-4 text-center">
         <div className={cx('relative overflow-hidden rounded-[2rem] p-6 text-white shadow-xl sm:p-8', result.passed ? 'bg-gradient-to-br from-leaf-600 to-emerald-500' : 'bg-gradient-to-br from-rose-600 to-red-500')}>
-          <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10" />
+          <HeroDecor status />
           <div className="relative mx-auto flex h-32 w-32 flex-col items-center justify-center rounded-full bg-white/15 ring-4 ring-white/30">
             <span className="text-4xl font-black">{result.score}</span>
             <span className="text-sm text-white/80">จาก {result.total}</span>
@@ -1015,7 +1016,7 @@ export function TrainingRunner({ setId, people, requestId, onClose }: { setId: n
       <div className="flex h-full w-full max-w-4xl flex-col overflow-hidden bg-slate-50 shadow-2xl sm:h-[94vh] sm:rounded-[2rem]">
         {/* header */}
         <header className="relative shrink-0 overflow-hidden bg-gradient-to-br from-navy-900 via-navy-800 to-brand-600 px-4 pb-4 pt-4 text-white sm:px-6">
-          <div className="absolute -right-10 -top-16 h-44 w-44 rounded-full bg-white/10" />
+          <HeroDecor />
           <div className="relative flex items-start gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/25"><ShieldCheck className="h-6 w-6" /></span>
             <div className="min-w-0 flex-1">
@@ -1187,6 +1188,8 @@ interface RequestTraining {
   visitors: {
     visitorId: number;
     fullName: string;
+    /** บัตรเขียว: never goes to ป้อม 2, so no training */
+    officeOnly: boolean;
     set: { id: number; name: string; isActive: boolean } | null;
     pass: (PassInfo & { note: string | null; by: string; thisRequest: boolean; requestNo: string | null }) | null;
     attempts: {
@@ -1246,7 +1249,7 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
     return view ? [{ set: s, view }] : [];
   });
   const many = data.sets.length > 1;
-  const noSet = data.visitors.filter((v) => !v.set);
+  const noSet = data.visitors.filter((v) => !v.set && !v.officeOnly);
   const quizzes = (v: RequestTraining['visitors'][number]) => v.attempts.filter((a) => a.method === 'QUIZ');
   const showDetail = variant === 'assess' || data.canSeeAnswers;
   const allOpen = data.visitors.length > 0 && data.visitors.every((v) => openRows.includes(v.visitorId));
@@ -1316,7 +1319,7 @@ export function TrainingPanel({ requestId, variant }: { requestId: number; varia
                   {v.pass.expiresAt && <span className="font-normal">· ถึง {fmtDate(v.pass.expiresAt)}</span>}
                 </span>
               ) : !v.set ? (
-                <span className="rounded-full bg-slate-50 px-2.5 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-200">ไม่มีชุดอบรม</span>
+                <span className="rounded-full bg-slate-50 px-2.5 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-200">{v.officeOnly ? 'โซนออฟฟิศ ไม่ต้องอบรม' : 'ไม่มีชุดอบรม'}</span>
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-inset ring-red-200">
                   <XCircle className="h-3.5 w-3.5" /> {quizzes(v).length ? 'สอบแล้วยังไม่ผ่าน' : 'ยังไม่ได้อบรม/สอบ'}

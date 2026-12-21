@@ -1,5 +1,6 @@
 'use client';
 
+import { DateInput } from '@/components/date-input';
 import {
   Award,
   BarChart3,
@@ -23,7 +24,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Alert, cx, Empty, Spinner } from '@/components/ui';
+import { Alert, cx, Empty, Spinner, HeroDecor } from '@/components/ui';
 import { useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { withBase } from '@/lib/base-path';
@@ -45,7 +46,7 @@ interface Breakdown {
   topOrgs: Row[];
 }
 
-const COLORS = ['#0284c7', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#64748b'];
+const COLORS = ['#5932ea', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#64748b'];
 const STATUS_COLOR: Record<string, string> = {
   PENDING_SAFETY: '#f59e0b', PENDING_HR: '#f97316', PENDING_APPROVAL: '#eab308', RETURNED: '#a855f7',
   APPROVED: '#16a34a', IN_PROGRESS: '#0891b2', COMPLETED: '#1d4ed8', REJECTED: '#ef4444', CANCELLED: '#94a3b8', EXPIRED: '#64748b',
@@ -100,7 +101,7 @@ function Kpi({ icon: Icon, label, value, unit, sub, accent, tint }: {
 }
 
 /** Ranked list: gold / silver / bronze chips and proportional bars. */
-function RankBars({ rows, color = '#0284c7', empty = 'ยังไม่มีข้อมูล' }: { rows: Row[]; color?: string; empty?: string }) {
+function RankBars({ rows, color = '#5932ea', empty = 'ยังไม่มีข้อมูล' }: { rows: Row[]; color?: string; empty?: string }) {
   if (!rows.length) return <Empty>{empty}</Empty>;
   const max = Math.max(...rows.map((r) => r.count), 1);
   const chip = ['bg-amber-400 text-white', 'bg-slate-400 text-white', 'bg-orange-400 text-white'];
@@ -166,7 +167,8 @@ export default function ReportsPage() {
   const riskTotal = b?.byRisk.reduce((n, r) => n + r.count, 0) ?? 0;
   const gateTotal = g ? g.waiting + g.inside + g.left : 0;
   // Reports are for HR and the department heads (จป. does not use them).
-  if (!hasRole('HR', 'APPROVER')) return <Alert>หน้านี้สำหรับ HR และผู้จัดการฝ่ายเท่านั้น</Alert>;
+  if (!hasRole('HR')) return <Alert>หน้านี้สำหรับ HR และผู้ดูแลระบบเท่านั้น</Alert>;
+  const unitOnly = !hasRole('SAFETY', 'HR', 'CLERK');
   const chartData = (monthly.data ?? []).slice(-range).map((m) => ({ ...m, label: monthLabel(m.month) }));
 
   const gateStats = [
@@ -180,13 +182,12 @@ export default function ReportsPage() {
     <div className="space-y-5 sm:space-y-6">
       {/* ---------- hero: today at the gates ---------- */}
       <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-navy-900 via-navy-800 to-brand-600 p-5 text-white shadow-xl shadow-brand-600/20 sm:p-7">
-        <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10" />
-        <div className="absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-white/5" />
+        <HeroDecor />
         <div className="relative">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h1 className="text-2xl font-extrabold sm:text-3xl">รายงาน / Dashboard</h1>
-              <p className="mt-1 text-sm text-blue-100">{thaiToday()} · ภาพรวมการเข้าพื้นที่ของบุคคลภายนอก</p>
+              <p className="mt-1 text-sm text-blue-100">{thaiToday()} · ภาพรวมการเข้าพื้นที่ของบุคคลภายนอก{unitOnly && ' · เฉพาะคำขอของฝ่ายคุณ'}</p>
             </div>
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium ring-1 ring-white/25">
@@ -394,8 +395,8 @@ export default function ReportsPage() {
             <div id="export">
               <Panel title="ส่งออกข้อมูล (Excel)" icon={Download} tone="bg-emerald-50 text-emerald-600">
                 <div className="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
-                  <label className="block text-sm font-medium text-slate-700">วันที่เข้าพื้นที่ ตั้งแต่<input type="date" className="input mt-1.5" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-                  <label className="block text-sm font-medium text-slate-700">ถึง<input type="date" className="input mt-1.5" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+                  <label className="block text-sm font-medium text-slate-700">วันที่เข้าพื้นที่ ตั้งแต่<DateInput className="input mt-1.5" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+                  <label className="block text-sm font-medium text-slate-700">ถึง<DateInput className="input mt-1.5" value={to} onChange={(e) => setTo(e.target.value)} /></label>
                   <a href={exportUrl} className="inline-flex items-center justify-center gap-2 rounded-xl bg-leaf-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-green-800">
                     <Download className="h-4 w-4" /> ดาวน์โหลด Excel
                   </a>

@@ -15,7 +15,7 @@ export const STATUS_LABEL: Record<RequestStatus, string> = {
 };
 
 export const STATUS_STYLE: Record<RequestStatus, string> = {
-  DRAFT: 'bg-slate-100 text-slate-600',
+  DRAFT: 'bg-slate-100 text-slate-600 ring-slate-200',
   PENDING_SAFETY: 'bg-amber-50 text-amber-700 ring-amber-200',
   PENDING_APPROVAL: 'bg-amber-50 text-amber-700 ring-amber-200',
   PENDING_HR: 'bg-amber-50 text-amber-700 ring-amber-200',
@@ -95,6 +95,10 @@ export function fmtTime(value: string | null | undefined) {
     new Date(value),
   );
 }
+
+/** Daily window of a request. Cards made by the visitors themselves run all day once they last longer than a day. */
+export const isAllDay = (r: { timeFrom: string; timeTo: string }) => r.timeFrom === '00:00' && r.timeTo === '23:59';
+export const fmtWindow = (r: { timeFrom: string; timeTo: string }) => (isAllDay(r) ? 'ทั้งวัน' : `${r.timeFrom}–${r.timeTo} น.`);
 
 export function fmtVisitDate(r: { visitDateFrom: string; visitDateTo: string }) {
   return r.visitDateFrom.slice(0, 10) === r.visitDateTo.slice(0, 10)

@@ -1,5 +1,6 @@
 'use client';
 
+import { askConfirm, showMessage } from '@/components/confirm';
 import {
   ArrowLeft,
   Ban,
@@ -22,7 +23,7 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { use, useState, type ReactNode } from 'react';
-import { Alert, Button, Card, cx, LinkButton, Modal, RiskBadge, Spinner, StatusBadge, Table } from '@/components/ui';
+import { Alert, Button, Card, cx, LinkButton, Modal, RiskBadge, Spinner, StatusBadge, Table, HeroDecor } from '@/components/ui';
 import { TrainingPanel } from '@/components/training';
 import { AddVisitorButton, NewTag } from '@/components/add-visitor';
 import { canDeleteRequest, DeleteRequestModal } from '@/components/delete-request';
@@ -31,7 +32,7 @@ import { ZoneCardChip, ZoneCardInfo } from '@/components/zone-card';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtBirth, nameKey } from '@/lib/person-key';
-import { ACTION_LABEL, fileSize, fmtDate, fmtDateTime, fmtVisitDate, RESULT_LABEL, STEP_LABEL } from '@/lib/format';
+import { ACTION_LABEL, fileSize, fmtDate, fmtDateTime, fmtVisitDate, fmtWindow, RESULT_LABEL, STEP_LABEL } from '@/lib/format';
 import { fmtIdCard } from '@/lib/idcard';
 import { GATE_SHORT } from '@/lib/geo';
 import { IdCardCopyLink } from '@/components/idcard-copy';
@@ -66,7 +67,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
   const hasCopies = r.visitors.some((v) => v.idCardCopyId);
   // ID numbers: only HR sees them (user, 12 ธ.ค. 2569) — the column is not shown to anyone else (ADMIN passes hasRole).
   const showId = hasRole('HR');
-  const hasCodes = r.visitors.some((v) => v.trainingCode);
+  const hasCodes = r.visitors.some((v) => v.trainingCode && (v.factoryAccess ?? r.factoryAccess) !== false);
 
   const isOwner = r.requesterId === user.id;
   const editable = isOwner && ['DRAFT', 'RETURNED'].includes(r.status);
@@ -88,8 +89,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
   return (
     <div className="space-y-5">
       <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-navy-900 via-navy-800 to-brand-600 text-white shadow-xl shadow-brand-600/20 flex flex-wrap items-center gap-3 p-5 sm:p-6">
-        <div className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/10" />
-        <div className="absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-white/5" />
+        <HeroDecor />
         <Link href="/requests" className="relative rounded-xl p-2 text-white hover:bg-white/10"><ArrowLeft className="h-5 w-5" /></Link>
         <div className="relative flex-1">
           <div className="flex flex-wrap items-center gap-3">
@@ -97,10 +97,17 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
             <StatusBadge status={r.status} />
             {assessment && <RiskBadge level={assessment.riskLevel} />}
           </div>
+          {r.selfSubmitted ? (
+            <p className="mt-1 text-sm text-blue-100">
+              <span className="mr-1 rounded-full bg-orange-500 px-2 py-0.5 text-xs font-bold text-white">ยื่นเองที่ป้อม</span>
+              {r.applicantName} กรอกเองที่ป้อม 1 · ไม่มีพนักงานพาเข้า (ไม่ผ่านผู้จัดการฝ่ายและ HR){r.applicantPhone && ` · โทร ${r.applicantPhone}`} · ยื่นเมื่อ {fmtDateTime(r.createdAt)}
+            </p>
+          ) : (
           <p className="mt-1 text-sm text-blue-100">
             พนักงานผู้พาเข้า <b className="text-white">{r.requester.fullName}</b> {r.department && `· ${r.department.name}`}
             {r.requester.phone && ` · โทร ${r.requester.phone}`} · สร้างเมื่อ {fmtDateTime(r.createdAt)}
           </p>
+          )}
         </div>
         <div className="relative grid grid-cols-2 gap-2 sm:flex sm:flex-wrap [&>*]:w-full sm:[&>*]:w-auto [&_.bg-brand-600]:bg-white [&_.bg-brand-600]:text-brand-700 [&_.bg-brand-600]:hover:bg-blue-50">
           {editable && <LinkButton href={`/requests/${r.id}/edit`} variant="outline"><Pencil className="h-4 w-4" /> แก้ไข</LinkButton>}
@@ -127,7 +134,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
               {r.approvedAt && <> เมื่อ {fmtDateTime(r.approvedAt)}</>}
             </p>
             <p className="text-sm text-slate-600">
-              เข้าพื้นที่ได้ {fmtVisitDate(r)} เวลา {r.timeFrom} – {r.timeTo} น.
+              เข้าพื้นที่ได้ {fmtVisitDate(r)} เวลา {fmtWindow(r)}
               {r.status === 'IN_PROGRESS' && ' · ขณะนี้มีผู้อยู่ในพื้นที่'}
               {r.status === 'COMPLETED' && ' · เสร็จสิ้นแล้ว'}
             </p>
@@ -155,7 +162,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
         </Alert>
       )}
       {!!r.behavior?.length && (
-        <div className="rounded-2xl border-2 border-red-300 bg-red-50 p-4 text-sm text-red-900">
+        <div className="rounded-2xl border border-red-100 bg-red-50 p-4 text-sm text-red-900">
           <div className="mb-1.5 flex items-center gap-2 font-bold"><BehaviorIcon className="h-5 w-5" /> มีผู้เข้าพื้นที่ที่ HR บันทึกประวัติพฤติกรรมไว้ — ตรวจสอบก่อนอนุมัติ</div>
           <ul className="space-y-1">
             {r.behavior.map((b) => (
@@ -176,7 +183,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
           <Card title="ส่วนที่ 1: ข้อมูลทั่วไป">
             <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
               <Info label="วันที่เข้าพื้นที่">{fmtVisitDate(r)}</Info>
-              <Info label="เวลา">{r.timeFrom} – {r.timeTo} น.</Info>
+              <Info label="เวลา">{fmtWindow(r)}</Info>
               <Info label="ชื่อผู้ขออนุญาต">{r.applicantName}</Info>
               <Info label="หน่วยงาน / บริษัท">{r.applicantOrg}</Info>
               <Info label="ที่อยู่">{r.applicantAddress || '-'}</Info>
@@ -213,9 +220,9 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
                       </IdCardCopyLink>
                     ) : '-'}
                   </td>}
-                  {hasCodes && <td className="whitespace-nowrap px-3 py-2 font-mono text-base font-bold tracking-[0.15em] text-brand-800">{v.trainingCode ?? '-'}</td>}
+                  {hasCodes && <td className="whitespace-nowrap px-3 py-2 font-mono text-base font-bold tracking-[0.15em] text-brand-800">{(v.factoryAccess ?? r.factoryAccess) === false ? <span className="font-sans text-xs font-normal tracking-normal text-slate-500">ไม่ต้องอบรม</span> : v.trainingCode ?? '-'}</td>}
                   <td className="px-3 py-2">{v.position || '-'}</td>
-                  <td className="px-3 py-2">{v.vehiclePlate || '-'}<div className="mt-0.5"><ZoneCardChip factoryAccess={v.factoryAccess ?? r.factoryAccess} /></div></td>
+                  <td className="px-3 py-2">{v.vehiclePlate || '-'}{v.cameWith?.changed && <div className="whitespace-nowrap text-xs font-semibold text-amber-700">มาจริง: {v.cameWith.plates.join(', ') || 'ไม่ได้นำรถมา'}</div>}<div className="mt-0.5"><ZoneCardChip factoryAccess={v.factoryAccess ?? r.factoryAccess} /></div></td>
                   <td className={cx('px-3 py-2', GATE_STYLE[v.gateStatus])}>{GATE_LABEL[v.gateStatus]}</td>
                 </tr>
               ))}
@@ -431,7 +438,7 @@ function SubmitButton({ id, returned, onDone }: { id: number; returned: boolean;
     <Button
       loading={loading}
       onClick={async () => {
-        const ok = confirm(
+        const ok = await askConfirm(
           `${returned ? 'ส่งคำขออีกครั้ง' : 'ยืนยันส่งคำขอ'}
 
 ข้าพเจ้าเป็นผู้พาบุคคลภายนอกตามรายชื่อเข้าพื้นที่ รับรองว่าข้อมูลเป็นความจริง และจะดูแลให้ปฏิบัติตามระเบียบของบริษัทตลอดเวลา`,
@@ -442,7 +449,7 @@ function SubmitButton({ id, returned, onDone }: { id: number; returned: boolean;
           await api(`/requests/${id}/submit`, { body: { hostConfirmed: true } });
           onDone();
         } catch (e) {
-          alert((e as Error).message);
+          void showMessage((e as Error).message);
         } finally {
           setLoading(false);
         }
@@ -474,7 +481,7 @@ function DecisionPanel({ title, hint, path, options, onDone }: {
 
   async function send(o: DecisionOption) {
     if (o.needsComment && !comment.trim()) return setError(`กรุณาระบุเหตุผลที่${o.label}`);
-    if (!confirm(`ยืนยัน "${o.label}"?`)) return;
+    if (!(await askConfirm(`ยืนยัน "${o.label}"?`, { danger: o.variant === 'danger', ok: o.label }))) return;
     setBusy(o.decision);
     setError(null);
     try {
@@ -554,7 +561,7 @@ function GateIssues({ issues }: { issues: NonNullable<RequestDetail['gateIssues'
   const canPhoto = useAuth().hasRole('HR', 'SECURITY');
   const open = issues.filter((i) => !i.releasedAt).length;
   return (
-    <div className={cx('rounded-2xl p-4 ring-1', open ? 'bg-red-50 ring-red-300' : 'bg-slate-50 ring-slate-200')}>
+    <div className={cx('rounded-2xl p-4 ring-1', open ? 'bg-red-50 ring-red-100' : 'bg-slate-50 ring-slate-200')}>
       <div className={cx('font-bold', open ? 'text-red-700' : 'text-slate-700')}>
         ⚠️ รปภ. ตรวจขาออกพบปัญหา{open ? ` — ยังไม่ให้ออก ${open} คน (ติดต่อป้อม รปภ.)` : ' (ปล่อยออกแล้ว)'}
       </div>
@@ -600,6 +607,7 @@ function GateLogs({ rows }: { rows: NonNullable<RequestDetail['gateLogs']> }) {
               โดย {l.guard.fullName}
               {l.geoChecked ? ` · ตรวจตำแหน่งแล้ว ห่างป้อม ${l.geoDistanceM ?? '-'} ม.` : ''}
               {l.direction === 'OUT' && l.exitChecked ? ' · ตรวจก่อนออก: ปกติ' : ''}
+              {l.direction === 'IN' && l.vehiclePlateChecked != null ? ` · รถที่มา: ${l.vehiclePlateChecked || 'ไม่ได้นำรถมา'}` : ''}
               {l.note ? ` · ${l.note}` : ''}
             </div>
           </li>
@@ -613,13 +621,13 @@ function GateLogs({ rows }: { rows: NonNullable<RequestDetail['gateLogs']> }) {
 function Overtime({ rows, timeTo }: { rows: NonNullable<RequestDetail['overtime']>; timeTo: string }) {
   const inside = rows.filter((o) => o.inside).length;
   return (
-    <div className={cx('rounded-2xl p-4 ring-1', inside ? 'bg-orange-50 ring-orange-300' : 'bg-slate-50 ring-slate-200')}>
+    <div className={cx('rounded-2xl p-4 ring-1', inside ? 'bg-orange-50 ring-orange-100' : 'bg-slate-50 ring-slate-200')}>
       <div className={cx('flex items-center gap-2 font-bold', inside ? 'text-orange-800' : 'text-slate-700')}>
         <Clock className="h-5 w-5" /> {inside ? `มีผู้อยู่เกินเวลา ${inside} คน — อนุญาตถึง ${timeTo} น. กรุณาพาออกที่ป้อม 1` : `มีผู้ออกเกินเวลาที่อนุญาต (${timeTo} น.)`}
       </div>
       <ul className="mt-2 flex flex-wrap gap-2 text-sm">
         {rows.map((o, i) => (
-          <li key={i} className={cx('rounded-xl px-3 py-1.5 ring-1', o.inside ? 'bg-white ring-orange-300' : 'bg-white ring-slate-200')}>
+          <li key={i} className={cx('rounded-xl px-3 py-1.5 ring-1', o.inside ? 'bg-white ring-slate-200' : 'bg-white ring-slate-200')}>
             <b>{o.fullName}</b> · {o.inside ? <span className="font-semibold text-orange-700">ยังอยู่ข้างใน เกิน {fmtOver(o.minutes)}</span> : <span className="text-slate-600">ออกเกิน {fmtOver(o.minutes)} ({fmtDateTime(o.at!)})</span>}
           </li>
         ))}

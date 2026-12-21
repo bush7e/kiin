@@ -8,7 +8,8 @@
 //   1) โทเคนสี --color-brand-* / navy-* / leaf-* และสีพื้นหลัง body ใน app/globals.css
 //   2) themeColor (แถบเบราว์เซอร์บนมือถือ) ใน app/layout.tsx
 //   3) สีหลักของกราฟรายงาน 2 จุดใน app/(main)/reports/page.tsx
-// สีสถานะ (ส้ม แดง เขียว ฯลฯ) และกล่องแจ้งเตือนสีส้มไม่เปลี่ยนในทุกธีม
+// สีสถานะ (ส้ม แดง เขียว ฯลฯ) ไม่เปลี่ยนตามธีม
+//   node themes/apply-theme.mjs neon           ← ธีมม่วงไฟฟ้า-นีออน (ใช้อยู่ 19 ธ.ค. 2569)
 import { readFileSync, writeFileSync } from 'node:fs';
 
 export const THEMES = {
@@ -22,6 +23,20 @@ export const THEMES = {
     bodyBg: '#f1f5fb',
     themeColor: '#0f2a5c',
     chart: '#1d4ed8',
+  },
+  'neon': {
+    label: 'ม่วงไฟฟ้า-นีออน (Gen Z)',
+    // accent-a/b/c = the cyan → violet → pink line and glow on the dark bands, accent-icon = icons there. The other themes have none.
+    tokens: {
+      'brand-50': '#f4f2ff', 'brand-100': '#e8e3ff', 'brand-200': '#d2c8ff', 'brand-300': '#b0a0ff', 'brand-400': '#8b72ff',
+      'brand-500': '#6d4bff', 'brand-600': '#5932ea', 'brand-700': '#4722c2',
+      'navy-800': '#1f1658', 'navy-900': '#120c3a',
+      'accent-a': '#22d3ee', 'accent-b': '#a78bfa', 'accent-c': '#ff5fa8', 'accent-icon': '#8af3ff',
+      'leaf-500': '#16a34a', 'leaf-600': '#15803d',
+    },
+    bodyBg: '#f7f6ff',
+    themeColor: '#1f1658',
+    chart: '#5932ea',
   },
   'sky-bright': {
     label: 'ฟ้าสดใส (Sky)',

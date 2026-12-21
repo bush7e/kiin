@@ -1,11 +1,13 @@
 'use client';
 
+import { DateInput } from '@/components/date-input';
+import { askConfirm } from '@/components/confirm';
 import {
   AlertTriangle, BadgeCheck, Building2, Check, ChevronRight, Eye, FileText, Gauge, HardHat, ListChecks, MapPin, Megaphone,
-  Network, Pencil, Plus, Search, Settings, Shield, Tag, Trash2, UserPlus, Users, X, Truck } from 'lucide-react';
+  Network, Pencil, Plus, QrCode, Search, Settings, Shield, Tag, Trash2, UserPlus, Users, X, Truck } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { GeofenceTab } from '@/components/geofence-admin';
-import { Alert, Button, Card, cx, Empty, Field, Modal, PageHeader, Spinner, Table } from '@/components/ui';
+import { Alert, Avatar, Button, Card, cx, Empty, Field, LinkButton, Modal, PageHeader, Spinner, Table } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtDate, fmtDateTime, RISK_LABEL, ROLE_LABEL } from '@/lib/format';
@@ -45,11 +47,12 @@ export default function AdminPage() {
 
   return (
     <>
-      <PageHeader title="ตั้งค่าระบบ" subtitle="จัดการผู้ใช้งาน สิทธิ์ ข้อมูลพื้นฐาน สายการอนุมัติ และข่าวสาร" />
+      <PageHeader icon={Settings} title="ตั้งค่าระบบ" subtitle="จัดการผู้ใช้งาน สิทธิ์ ข้อมูลพื้นฐาน สายการอนุมัติ และข่าวสาร"
+        actions={<LinkButton href="/print/self-sign"><QrCode className="h-4 w-4" /> ป้าย QR ยื่นเองที่ป้อม 1</LinkButton>} />
       <nav className="mb-4 overflow-x-auto rounded-2xl bg-white p-2 shadow-sm ring-1 ring-slate-200">
-        <div className="flex min-w-max items-stretch gap-3">
+        <div className="flex min-w-max items-stretch gap-3 lg:min-w-0 lg:flex-wrap lg:gap-x-5">
           {groups.map((g, gi) => (
-            <div key={g} className={cx('flex flex-col gap-1', gi > 0 && 'border-l border-slate-200 pl-3')}>
+            <div key={g} className={cx('flex flex-col gap-1', gi > 0 && 'border-l border-slate-200 pl-3 lg:border-0 lg:pl-0')}>
               <span className="px-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{g}</span>
               <div className="flex gap-1">
                 {tabs.filter((t) => t.group === g).map(({ key, label, icon: Icon }) => (
@@ -329,21 +332,21 @@ function GatePicker({ value, onChange }: { value: GateKind | null; onChange: (g:
 }
 
 /** Roles in workflow order, with a plain description of what each one can do. */
-const ROLE_META: Record<RoleCode, { short: string; desc: string; icon: typeof Users; chip: string }> = {
-  REQUESTER: { short: 'ผู้ขออนุญาต', desc: 'ยื่นคำขอพาบุคคลภายนอกเข้าพื้นที่', icon: FileText, chip: 'bg-sky-50 text-sky-700 ring-sky-200' },
-  APPROVER: { short: 'ผู้จัดการฝ่าย', desc: 'อนุมัติคำขอของฝ่ายที่ตนเป็นผู้จัดการ', icon: BadgeCheck, chip: 'bg-violet-50 text-violet-700 ring-violet-200' },
-  HR: { short: 'HR', desc: 'อนุมัติขั้น HR และดูแลปัญหาขาออก', icon: Users, chip: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
-  SAFETY: { short: 'จป.', desc: 'ประเมินความเสี่ยง อบรมความปลอดภัย', icon: HardHat, chip: 'bg-amber-50 text-amber-700 ring-amber-200' },
-  SECURITY: { short: 'รปภ.', desc: 'สแกน QR บันทึกเข้า-ออกที่ป้อม', icon: Shield, chip: 'bg-slate-100 text-slate-700 ring-slate-300' },
-  CLERK: { short: 'ธุรการ', desc: 'ดูรถเข้าพื้นที่รายวัน · รถอยู่โซนโรงงานเกิน 60 นาที (ไม่มีสิทธิ์อนุมัติ)', icon: Truck, chip: 'bg-teal-50 text-teal-700 ring-teal-200' },
-  TRACKER: { short: 'ผู้ติดตามคำขอ', desc: 'ดูคำขอและสถานะของหน่วยงานที่กำหนด (ดูอย่างเดียว)', icon: Eye, chip: 'bg-cyan-50 text-cyan-700 ring-cyan-200' },
-  ADMIN: { short: 'ผู้ดูแลระบบ', desc: 'ตั้งค่าระบบและกำหนดสิทธิ์ทุกอย่าง', icon: Settings, chip: 'bg-rose-50 text-rose-700 ring-rose-200' },
+const ROLE_META: Record<RoleCode, { short: string; desc: string; icon: typeof Users }> = {
+  REQUESTER: { short: 'ผู้ขออนุญาต', desc: 'ยื่นคำขอพาบุคคลภายนอกเข้าพื้นที่', icon: FileText },
+  APPROVER: { short: 'ผู้จัดการฝ่าย', desc: 'เห็นและอนุมัติคำขอของฝ่ายที่ตนเป็นผู้จัดการ', icon: BadgeCheck },
+  HR: { short: 'HR', desc: 'อนุมัติขั้น HR และดูแลปัญหาขาออก', icon: Users },
+  SAFETY: { short: 'จป.', desc: 'ประเมินความเสี่ยง อบรมความปลอดภัย', icon: HardHat },
+  SECURITY: { short: 'รปภ.', desc: 'สแกน QR บันทึกเข้า-ออกที่ป้อม', icon: Shield },
+  CLERK: { short: 'ธุรการ', desc: 'ดูรถเข้าพื้นที่รายวัน · รถอยู่โซนโรงงานเกิน 60 นาที (ไม่มีสิทธิ์อนุมัติ)', icon: Truck },
+  TRACKER: { short: 'ผู้ติดตามคำขอ', desc: 'ดูคำขอและสถานะของหน่วยงานที่กำหนด (ดูอย่างเดียว)', icon: Eye },
+  ADMIN: { short: 'ผู้ดูแลระบบ', desc: 'ตั้งค่าระบบและกำหนดสิทธิ์ทุกอย่าง', icon: Settings },
 };
 const ALL_ROLES = Object.keys(ROLE_META) as RoleCode[];
 
 function RoleChip({ role }: { role: RoleCode }) {
   const m = ROLE_META[role];
-  return <span className={cx('inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', m.chip)}>{m.short}</span>;
+  return <span className={cx('inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', role === 'ADMIN' ? 'bg-brand-50 text-brand-700 ring-brand-100' : 'bg-slate-50 text-slate-600 ring-slate-200')}>{m.short}</span>;
 }
 
 /** Things an admin still has to fill in for this user before the role works. */
@@ -353,15 +356,6 @@ function missingSetup(u: UserRow): string[] {
   if (u.roles.some((r) => r.role === 'APPROVER') && !u.headOf.length) out.push('ยังไม่กำหนดว่าเป็นผู้จัดการฝ่ายไหน');
   if (u.roles.some((r) => r.role === 'TRACKER') && !u.trackedUnitIds.length) out.push('ยังไม่เลือกหน่วยงานที่จะติดตาม');
   return out;
-}
-
-function Avatar({ name, muted }: { name: string; muted?: boolean }) {
-  const ch = name.replace(/^(นาย|นางสาว|นาง|น\.ส\.)\s*/, '').trim().charAt(0) || '?';
-  return (
-    <span className={cx('flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold', muted ? 'bg-slate-100 text-slate-400' : 'bg-brand-50 text-brand-700')}>
-      {ch}
-    </span>
-  );
 }
 
 type RoleFilter = 'ALL' | RoleCode | 'SETUP';
@@ -594,7 +588,7 @@ function UserDialog({ initial, onClose, onSaved }: { initial: Editing; onClose: 
                 <button key={r} type="button" onClick={() => toggleRole(r)} aria-pressed={on}
                   className={cx('flex items-center gap-3 rounded-2xl border p-3 text-left transition',
                     on ? 'border-brand-500 bg-brand-50/60 ring-2 ring-brand-500/20' : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50')}>
-                  <span className={cx('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset', on ? m.chip : 'bg-slate-50 text-slate-400 ring-slate-200')}>
+                  <span className={cx('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset', on ? 'bg-brand-50 text-brand-700 ring-brand-200' : 'bg-slate-50 text-slate-400 ring-slate-200')}>
                     <Icon className="h-5 w-5" />
                   </span>
                   <span className="min-w-0 flex-1">
@@ -655,9 +649,9 @@ function WorkflowSwitch() {
 
   async function toggle() {
     const next = !on;
-    if (!confirm(next
+    if (!(await askConfirm(next
       ? 'เปิดขั้นตอน จป. อีกครั้ง? คำขอที่ HR อนุมัติหลังจากนี้ จะเข้าป้อม 2 ได้เมื่อ จป. อนุญาตแล้วเท่านั้น (ป้อม 1 เข้าได้ทันที)'
-      : 'ข้ามขั้นตอน จป.? คำขอที่ HR อนุมัติหลังจากนี้จะเข้าป้อม 2 ได้โดยไม่ต้องรอ จป. (ยังต้องอบรมผ่าน)')) return;
+      : 'ข้ามขั้นตอน จป.? คำขอที่ HR อนุมัติหลังจากนี้จะเข้าป้อม 2 ได้โดยไม่ต้องรอ จป. (ยังต้องอบรมผ่าน)'))) return;
     setBusy(true);
     setError(null);
     try {
@@ -733,14 +727,14 @@ function HeadsTab() {
       setBusy(null);
     }
   }
-  const removeHead = (d: Division, a: { id: number; fullName: string }) => {
+  const removeHead = async (d: Division, a: { id: number; fullName: string }) => {
     const rule = plainRule(d.id, a.id);
-    if (!rule || !confirm(`เอา ${a.fullName} ออกจากผู้จัดการของ${d.name}?`)) return;
+    if (!rule || !(await askConfirm(`เอา ${a.fullName} ออกจากผู้จัดการของ${d.name}?`))) return;
     void run(d.id, () => api(`/admin/approval-rules/${rule.id}`, { method: 'DELETE' }));
   };
 
-  const closeUnit = (d: Division) => {
-    if (!confirm(`ปิด "${d.name}"?\n\nฝ่ายนี้จะหายจากรายการในฟอร์มคำขอ (คำขอเก่าที่เลือกฝ่ายนี้ยังอยู่ครบ) — เพิ่มชื่อเดิมอีกครั้งเพื่อเปิดกลับได้`)) return;
+  const closeUnit = async (d: Division) => {
+    if (!(await askConfirm(`ปิด "${d.name}"?\n\nฝ่ายนี้จะหายจากรายการในฟอร์มคำขอ (คำขอเก่าที่เลือกฝ่ายนี้ยังอยู่ครบ) — เพิ่มชื่อเดิมอีกครั้งเพื่อเปิดกลับได้`))) return;
     void run(d.id, () => api(`/admin/units/${d.id}`, { method: 'DELETE' }));
   };
 
@@ -763,7 +757,7 @@ function HeadsTab() {
           </div>
           <button type="button" onClick={() => setOnlyMissing((v) => !v)} disabled={!missing.length}
             className={cx('rounded-2xl p-3 text-left ring-1 transition', missing.length ? 'bg-amber-50 ring-amber-200 hover:bg-amber-100' : 'bg-slate-50 ring-slate-200',
-              onlyMissing && 'ring-2 ring-amber-500')}>
+              onlyMissing && 'ring-2 ring-brand-500')}>
             <div className={cx('text-2xl font-extrabold', missing.length ? 'text-amber-700' : 'text-slate-400')}>{missing.length}</div>
             <div className={cx('text-sm', missing.length ? 'text-amber-800' : 'text-slate-500')}>
               ฝ่ายที่ยังไม่มีผู้จัดการ {missing.length > 0 && <span className="text-xs">({onlyMissing ? 'แสดงทั้งหมด' : 'กดเพื่อดู'})</span>}
@@ -844,7 +838,7 @@ function HeadsTab() {
                   <td className="px-3 py-2.5">{r.approver.fullName}</td>
                   <td className="px-3 py-2.5 text-right">
                     {isAdmin && (
-                      <button onClick={async () => { if (confirm('ลบกฎนี้?')) { await api(`/admin/approval-rules/${r.id}`, { method: 'DELETE' }); reloadAll(); } }}
+                      <button onClick={async () => { if (await askConfirm('ลบกฎนี้?')) { await api(`/admin/approval-rules/${r.id}`, { method: 'DELETE' }); reloadAll(); } }}
                         className="rounded p-1.5 text-red-500 hover:bg-red-50" aria-label="ลบ"><Trash2 className="h-4 w-4" /></button>
                     )}
                   </td>
@@ -1027,7 +1021,7 @@ function NewsTab() {
   }
 
   async function remove(n: NewsRow) {
-    if (!confirm(`ลบข่าว "${n.title}" ถาวร?\n(ถ้าแค่ไม่อยากให้แสดง ให้ปิด "แสดงบนหน้าหลัก" แทน)`)) return;
+    if (!(await askConfirm(`ลบข่าว "${n.title}" ถาวร?\n(ถ้าแค่ไม่อยากให้แสดง ให้ปิด "แสดงบนหน้าหลัก" แทน)`))) return;
     await api(`/news/${n.id}`, { method: 'DELETE' });
     setEditing(null);
     void reload();
@@ -1069,7 +1063,7 @@ function NewsTab() {
                 ))}
               </div>
             </div>
-            <Field label="วันที่ประกาศ"><input type="date" className="input" value={editing.publishedAt?.slice(0, 10) ?? ''} onChange={(e) => setEditing({ ...editing, publishedAt: e.target.value })} /></Field>
+            <Field label="วันที่ประกาศ"><DateInput className="input" value={editing.publishedAt?.slice(0, 10) ?? ''} onChange={(e) => setEditing({ ...editing, publishedAt: e.target.value })} /></Field>
             <Toggle on={editing.isActive ?? true} onChange={(isActive) => setEditing({ ...editing, isActive })} label="แสดงบนหน้าหลัก"
               onText="ทุกคนเห็นข่าวนี้" offText="ซ่อนไว้ ยังไม่ลบ" />
             {error && <Alert>{error}</Alert>}
@@ -1194,7 +1188,7 @@ function HrmImportModal({ open, onClose, onDone }: { open: boolean; onClose: () 
                   return (
                     <button key={r} type="button" onClick={() => toggle(emp, r)} aria-pressed={on}
                       className={cx('flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium ring-1 ring-inset transition',
-                        on ? ROLE_META[r].chip : 'bg-white text-slate-500 ring-slate-200 hover:bg-slate-50')}>
+                        on ? 'bg-brand-50 text-brand-700 ring-brand-200' : 'bg-white text-slate-500 ring-slate-200 hover:bg-slate-50')}>
                       {on ? <Check className="h-3.5 w-3.5" /> : <Icon className="h-3.5 w-3.5" />} {ROLE_META[r].short}
                     </button>
                   );
@@ -1246,7 +1240,7 @@ function HeadOfPicker({ divisions, selected, userId, onChange }: {
             const on = selected.includes(d.id);
             const others = d.approvers.filter((a) => a.id !== userId).map((a) => a.fullName);
             return (
-              <label key={d.id} className={cx('flex cursor-pointer items-start gap-2 rounded-xl px-2 py-1.5 text-sm transition', on ? 'bg-white ring-1 ring-violet-300' : 'hover:bg-white/70')}>
+              <label key={d.id} className={cx('flex cursor-pointer items-start gap-2 rounded-xl px-2 py-1.5 text-sm transition', on ? 'bg-white ring-1 ring-brand-300' : 'hover:bg-white/70')}>
                 <input type="checkbox" className="mt-0.5" checked={on} onChange={(e) => onChange(e.target.checked ? [...selected, d.id] : selected.filter((x) => x !== d.id))} />
                 <span>
                   <span className={cx(on && 'font-medium text-navy-800')}>{d.name}</span>
@@ -1271,7 +1265,7 @@ function TrackedUnitsPicker({ divisions, selected, roles, onChange }: {
   roles: RoleCode[];
   onChange: (ids: number[]) => void;
 }) {
-  const seesAll = roles.filter((r) => ['SAFETY', 'APPROVER', 'HR', 'CLERK', 'ADMIN'].includes(r));
+  const seesAll = roles.filter((r) => ['SAFETY', 'HR', 'CLERK', 'ADMIN'].includes(r));
   return (
     <div className="rounded-2xl border border-cyan-200 bg-cyan-50/50 p-3">
       <div className="mb-2 text-sm font-medium text-navy-800">ติดตามคำขอของหน่วยงาน <span className="text-red-500">*</span></div>
@@ -1282,7 +1276,7 @@ function TrackedUnitsPicker({ divisions, selected, roles, onChange }: {
           {divisions.map((d) => {
             const on = selected.includes(d.id);
             return (
-              <label key={d.id} className={cx('flex cursor-pointer items-center gap-2 rounded-xl px-2 py-1.5 text-sm transition', on ? 'bg-white font-medium text-navy-800 ring-1 ring-cyan-300' : 'hover:bg-white/70')}>
+              <label key={d.id} className={cx('flex cursor-pointer items-center gap-2 rounded-xl px-2 py-1.5 text-sm transition', on ? 'bg-white font-medium text-navy-800 ring-1 ring-brand-300' : 'hover:bg-white/70')}>
                 <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked ? [...selected, d.id] : selected.filter((x) => x !== d.id))} />
                 {d.name}
               </label>

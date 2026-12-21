@@ -6,8 +6,8 @@ import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtTime } from '@/lib/format';
 import type { Visitor } from '@/lib/types';
-import { GATE_KEY, GATE_NAME, GateButton, GateDetail, HoldTag, OverdueTag, QrScanner, type GateKind, type GateRequest, type InsideRow, type LogRow } from './gate-shared';
-import { Alert, Button, cx, Empty, Modal, Spinner } from './ui';
+import { carOf, GATE_KEY, GATE_NAME, GateButton, GateDetail, HoldTag, OverdueTag, QrScanner, type GateKind, type GateRequest, type InsideRow, type LogRow } from './gate-shared';
+import { Alert, Avatar, Button, cx, Empty, Modal, Spinner, HeroDecor, Tabs } from './ui';
 import { ZoneCardChip } from './zone-card';
 import { NewTag } from './new-tag';
 import { FactoryCarsPanel } from './factory-cars';
@@ -21,21 +21,21 @@ const thaiNow = (d: Date) =>
   new Intl.DateTimeFormat('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }).format(d);
 
 /** A count box; when it has onClick it is a button that opens the matching list (active = that list is showing). */
-function Kpi({ icon, label, value, tone, onClick, alert, active, hint }: {
-  icon: ReactNode; label: string; value: number | string; tone: string; onClick?: () => void; alert?: boolean; active?: boolean; hint?: string;
+function Kpi({ icon, label, value, tone, tint, onClick, alert, active, hint }: {
+  icon: ReactNode; label: string; value: number | string; tone?: string; tint?: string; onClick?: () => void; alert?: boolean; active?: boolean; hint?: string;
 }) {
   const body = (
     <>
-      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/80 shadow-sm">{icon}</span>
+      <span className={cx('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:h-12 sm:w-12', tint ?? 'bg-white/80')}>{icon}</span>
       <div className="min-w-0 flex-1">
-        <div className={cx('truncate text-xs font-medium', alert ? 'text-orange-50' : 'text-slate-600')}>{label}</div>
-        <div className={cx('text-3xl font-extrabold leading-tight', alert ? 'text-white' : 'text-navy-800')}>{value} <span className={cx('text-sm font-medium', alert ? 'text-orange-50' : 'text-slate-500')}>คน</span></div>
-        {hint && <div className={cx('truncate text-[11px]', alert ? 'text-orange-50' : 'text-slate-500')}>{hint}</div>}
+        <div className={cx('text-xs leading-snug sm:truncate font-medium', alert ? 'text-orange-50' : 'text-slate-600')}>{label}</div>
+        <div className={cx('whitespace-nowrap text-2xl sm:text-3xl font-extrabold leading-tight', alert ? 'text-white' : 'text-navy-800')}>{value} <span className={cx('text-sm font-medium', alert ? 'text-orange-50' : 'text-slate-500')}>คน</span></div>
+        {hint && <div className={cx('leading-snug sm:truncate text-[11px]', alert ? 'text-orange-50' : 'text-slate-500')}>{hint}</div>}
       </div>
-      {onClick && <ChevronRight className={cx('h-5 w-5 shrink-0 transition group-hover:translate-x-0.5', alert ? 'text-white/80' : 'text-slate-400')} />}
+      {onClick && <ChevronRight className={cx('h-5 w-5 shrink-0 max-sm:hidden transition group-hover:translate-x-0.5', alert ? 'text-white/80' : 'text-slate-400')} />}
     </>
   );
-  const cls = cx('group flex items-center gap-3 rounded-3xl p-4 text-left shadow-sm ring-1 transition', tone, active && 'ring-2 ring-brand-500 shadow-md');
+  const cls = cx('group flex items-center gap-2.5 rounded-3xl p-3.5 sm:gap-3 sm:p-4 text-left shadow-sm transition', active ? 'ring-2 ring-brand-500 shadow-md' : 'ring-1', !active && !alert && 'ring-slate-200', !alert && 'bg-white', tone);
   return onClick
     ? <button type="button" onClick={onClick} aria-pressed={active} className={cx(cls, 'hover:-translate-y-0.5 hover:shadow-md')}>{body}</button>
     : <div className={cls}>{body}</div>;
@@ -175,6 +175,11 @@ export function GuardConsole() {
   }
 
   const open = (req: GateRequest, highlight?: number) => setSelected({ request: req, highlight });
+  // Someone still inside from an earlier day (e.g. forgot to check out yesterday): their request is not in today's list — load it.
+  const openInside = async (requestId: number, highlight: number) => {
+    const req = today.data?.find((x) => x.id === requestId) ?? (await api<GateRequest>(`/gate/requests/${requestId}`).catch(() => null));
+    if (req) open(req, highlight);
+  };
 
   const plateMatches = plateQ.trim()
     ? rows.filter((r) => r.visitor.vehiclePlate?.toLowerCase().replace(/\s/g, '').includes(plateQ.trim().toLowerCase().replace(/\s/g, '')))
@@ -190,8 +195,7 @@ export function GuardConsole() {
     <div className="space-y-4 sm:space-y-5">
       {/* header strip */}
       <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-navy-900 via-navy-800 to-brand-600 p-5 text-white shadow-xl shadow-brand-600/20 sm:p-7">
-        <div className="absolute -right-10 -top-12 h-40 w-40 rounded-full bg-white/10" />
-        <div className="absolute -bottom-16 right-32 h-36 w-36 rounded-full bg-white/10" />
+        <HeroDecor />
         <div className="relative flex flex-wrap items-center gap-4">
           <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/30"><ShieldCheck className="h-8 w-8" /></span>
           <div className="min-w-[13rem] flex-1">
@@ -208,7 +212,7 @@ export function GuardConsole() {
               <span className="rounded-full bg-white px-3.5 py-1 font-semibold text-brand-700 shadow">{GATE_NAME[assigned]}</span>
             ) : (
               <select
-                className={cx('rounded-lg border-0 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 shadow', !gate && 'ring-2 ring-amber-300')}
+                className={cx('pick rounded-lg border-0 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 shadow', !gate && 'ring-2 ring-brand-300')}
                 value={gate ?? ''}
                 onChange={(e) => {
                   const v = (e.target.value || null) as GateKind | null;
@@ -232,7 +236,7 @@ export function GuardConsole() {
       <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm sm:hidden">
         <Button className="w-full py-4 text-lg" disabled={locked} onClick={() => setScanOpen(true)}><ScanLine className="h-6 w-6" /> สแกน QR Code</Button>
         <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); void lookup(token); }}>
-          <input className="input disabled:bg-slate-100" disabled={locked} placeholder="หรือพิมพ์เลขที่บนบัตร เช่น 0044" inputMode="numeric" value={token} onChange={(e) => setToken(e.target.value)} />
+          <input className="input disabled:bg-slate-100" disabled={locked} placeholder="หรือพิมพ์เลขตรวจสอบบนบัตร เช่น 44-2" inputMode="decimal" value={token} onChange={(e) => setToken(e.target.value)} />
           <Button type="submit" variant="outline" disabled={locked}>ตรวจสอบ</Button>
         </form>
       </section>
@@ -240,11 +244,11 @@ export function GuardConsole() {
       {/* KPIs */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         {/* colours follow the app's meaning: amber = waiting, blue = inside, green = done/left, orange = needs attention */}
-        <Kpi tone="bg-amber-50 ring-amber-200" icon={<UserCheck className="h-6 w-6 text-amber-600" />} label="รอเข้าพื้นที่" value={notArrived} onClick={() => openList('wait')} active={tab === 'wait'} />
-        <Kpi tone="bg-blue-50 ring-blue-200" icon={<Users className="h-6 w-6 text-blue-600" />} label="อยู่ในพื้นที่" value={insideAll.length} onClick={() => openList('inside')} active={tab === 'inside'} />
-        <Kpi tone="bg-green-50 ring-green-200" icon={<DoorOpen className="h-6 w-6 text-green-600" />} label="ออกจากพื้นที่วันนี้" value={leftToday} onClick={() => openList('left')} active={tab === 'left'} />
-        <Kpi tone="bg-slate-50 ring-slate-200" icon={<Users className="h-6 w-6 text-slate-600" />} label="รวมทั้งหมด" value={total} hint="รอเข้า + อยู่ใน + ออกแล้ว" />
-        <Kpi alert={overdueCount > 0} tone={overdueCount ? 'bg-orange-500 ring-orange-600 col-span-2 lg:col-span-1' : 'bg-white ring-slate-200 col-span-2 lg:col-span-1'} icon={<Clock className={cx('h-6 w-6', overdueCount ? 'text-orange-600' : 'text-slate-400')} />} label="อยู่เกินเวลา" value={overdueCount} onClick={overdueCount ? () => openList('inside') : undefined} />
+        <Kpi tint="bg-amber-50" icon={<UserCheck className="h-6 w-6 text-amber-600" />} label="รอเข้าพื้นที่" value={notArrived} onClick={() => openList('wait')} active={tab === 'wait'} />
+        <Kpi tint="bg-blue-50" icon={<Users className="h-6 w-6 text-blue-600" />} label="อยู่ในพื้นที่" value={insideAll.length} onClick={() => openList('inside')} active={tab === 'inside'} />
+        <Kpi tint="bg-green-50" icon={<DoorOpen className="h-6 w-6 text-green-600" />} label="ออกจากพื้นที่วันนี้" value={leftToday} onClick={() => openList('left')} active={tab === 'left'} />
+        <Kpi tint="bg-slate-100" icon={<Users className="h-6 w-6 text-slate-600" />} label="รวมทั้งหมด" value={total} hint="รอเข้า + อยู่ใน + ออกแล้ว" />
+        <Kpi alert={overdueCount > 0} tone={overdueCount ? 'bg-orange-500 ring-orange-500 col-span-2 lg:col-span-1' : 'col-span-2 lg:col-span-1'} icon={<Clock className={cx('h-6 w-6', overdueCount ? 'text-orange-600' : 'text-slate-400')} />} label="อยู่เกินเวลา" value={overdueCount} onClick={overdueCount ? () => openList('inside') : undefined} />
       </div>
 
       {message && <Alert>{message}</Alert>}
@@ -256,15 +260,9 @@ export function GuardConsole() {
         {/* main table */}
         <section ref={listRef} className="min-w-0 scroll-mt-20 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
           <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-3 sm:p-4">
-            <div className="flex gap-1 rounded-xl bg-slate-100 p-1 text-sm">
-              {tabs.map((t) => (
-                <button key={t.key} onClick={() => setTab(t.key)} className={cx('rounded-lg px-3 py-1.5 font-medium transition', tab === t.key ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-600 hover:text-slate-800')}>
-                  {t.label} <span className={cx('ml-0.5 rounded-full px-1.5 text-xs', tab === t.key ? 'bg-brand-50' : 'bg-white/70')}>{t.count}</span>
-                </button>
-              ))}
-            </div>
+            <Tabs value={tab} onChange={setTab} items={tabs} />
             <div className="relative min-w-48 flex-1">
-              <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input className="input pl-9" placeholder="ค้นหาชื่อ, บริษัท, ทะเบียนรถ, เลขบัตร" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
           </div>
@@ -298,25 +296,25 @@ export function GuardConsole() {
                       );
                     })}
                   </ul>
-                  <table className="hidden w-full text-sm sm:table">
-                    <thead><tr className="bg-slate-50 text-left text-slate-600">
-                      {["#","ชื่อ - สกุล","บริษัท / วัตถุประสงค์","เวลานัด","ทะเบียนรถ",""].map((h, i) => <th key={i} className="px-2.5 py-2.5 font-medium">{h}</th>)}
+                  <table className="tbl hidden sm:table">
+                    <thead><tr>
+                      {["#","ชื่อ - สกุล","บริษัท / วัตถุประสงค์","เวลานัด","ทะเบียนรถ",""].map((h, i) => <th key={i}>{h}</th>)}
                     </tr></thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody>
                       {list.map((r, i) => {
                         const blocked = factory && !(r.visitor.factoryAccess ?? r.req.factoryAccess);
                         return (
-                          <tr key={r.visitor.id} onClick={() => open(r.req, r.visitor.id)} className="cursor-pointer align-top hover:bg-brand-50/60">
-                            <td className="px-2.5 py-3 text-slate-500">{i + 1}</td>
-                            <td className="whitespace-nowrap px-2.5 py-3"><button className="text-left"><div className="font-medium text-brand-700 hover:underline">{r.visitor.fullName}<NewTag at={r.visitor.addedLateAt} /></div><div className="text-xs text-slate-500">{r.visitor.position}</div></button></td>
-                            <td className="px-2.5 py-3">
+                          <tr key={r.visitor.id} onClick={() => open(r.req, r.visitor.id)} className="cursor-pointer align-top">
+                            <td className="text-slate-500">{i + 1}</td>
+                            <td className="whitespace-nowrap"><button className="flex items-center gap-2.5 text-left"><Avatar name={r.visitor.fullName} className="max-lg:hidden" /><span><span className="block font-semibold text-navy-800 hover:text-brand-700 hover:underline">{r.visitor.fullName}<NewTag at={r.visitor.addedLateAt} /></span><span className="block text-xs text-slate-500">{r.visitor.position}</span></span></button></td>
+                            <td>
                               <div className="font-medium text-slate-800">{r.req.applicantOrg}</div>
                               <div className="text-xs text-slate-500"><span className="font-medium text-brand-700">{r.req.requestNo}</span> · {r.req.purpose}</div>
                               <ZoneCardChip factoryAccess={r.visitor.factoryAccess ?? r.req.factoryAccess} className="mt-1" />
                             </td>
-                            <td className="whitespace-nowrap px-2.5 py-3">{r.req.timeFrom}</td>
-                            <td className="px-2.5 py-3">{r.visitor.vehiclePlate ? <span className="inline-flex items-start gap-1"><Car className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />{r.visitor.vehiclePlate}</span> : <span className="text-slate-400">-</span>}</td>
-                            <td className="px-2.5 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                            <td className="whitespace-nowrap">{r.req.timeFrom}</td>
+                            <td>{r.visitor.vehiclePlate ? <span className="inline-flex items-start gap-1"><Car className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />{r.visitor.vehiclePlate}</span> : <span className="text-slate-400">-</span>}</td>
+                            <td className="text-right" onClick={(e) => e.stopPropagation()}>
                               {blocked
                                 ? <span className="inline-block rounded-lg bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 ring-1 ring-inset ring-red-200">ไม่ได้รับอนุญาตเข้าโรงงาน</span>
                                 : gate && <GateButton visitorId={r.visitor.id} direction="in" gate={gate} method="MANUAL" plate={r.visitor.vehiclePlate} who={r.visitor.fullName} handbookAt={r.visitor.handbookAt ?? null} onDone={refreshAll} />}
@@ -331,52 +329,55 @@ export function GuardConsole() {
               })()}
 
               {tab === 'inside' && (() => {
-                const list = insideHere.filter((v) => match(v.fullName, v.request.applicantOrg, v.request.requestNo, v.vehiclePlate));
+                const list = insideHere.filter((v) => match(v.fullName, v.request.applicantOrg, v.request.requestNo, carOf(v), v.vehiclePlate));
                 if (!list.length) return <Empty>ไม่มีบุคคลภายนอกอยู่ในพื้นที่</Empty>;
                 return (
                   <>
                   <ul className="divide-y divide-slate-100 sm:hidden">
                     {list.map((v) => {
-                      const req = today.data!.find((x) => x.id === v.request.id);
                       return (
-                        <li key={v.id} onClick={() => req && open(req, v.id)} className={cx('space-y-2 p-3.5', req && 'cursor-pointer hover:bg-slate-50')}>
+                        <li key={v.id} onClick={() => openInside(v.request.id, v.id)} className="cursor-pointer space-y-2 p-3.5 hover:bg-slate-50">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <div className="text-base font-bold">{req ? <span className="text-brand-700">{v.fullName}</span> : v.fullName}<NewTag at={v.addedLateAt} /></div>
+                              <div className="text-base font-bold"><span className="text-brand-700">{v.fullName}</span><NewTag at={v.addedLateAt} /></div>
                               <div className="text-sm text-slate-800">{v.request.applicantOrg}</div>
-                              <div className="text-xs text-slate-500">{v.request.requestNo} · เข้า {fmtTime(v.enteredAt)} · ออกภายใน {v.request.timeTo}</div>
+                              <div className="text-xs text-slate-500">{v.request.requestNo} · เข้า {fmtTime(v.enteredAt)} · ออกภายใน {v.request.timeTo === "23:59" ? "วันนี้" : v.request.timeTo}</div>
                               {!!v.overdueMin && <OverdueTag min={v.overdueMin} />}
                               {v.hold && <HoldTag />}
                             </div>
                             <span className={cx('shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', v.inFactory ? 'bg-violet-50 text-violet-700 ring-violet-200' : 'bg-blue-50 text-blue-700 ring-blue-200')}>{v.inFactory ? 'โซนโรงงาน' : 'โซนออฟฟิศ'}</span>
                           </div>
                           <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1 text-sm text-slate-700"><Car className="h-4 w-4 text-slate-400" />{v.vehiclePlate || 'ไม่มีรถ'}</span>
-                            <span onClick={(e) => e.stopPropagation()}>{gate && (gate === 'ENTRANCE' || v.inFactory) && <GateButton visitorId={v.id} direction="out" gate={gate} method="MANUAL" who={v.fullName} plate={v.vehiclePlate} hold={v.hold} onDone={refreshAll} />}</span>
+                            <span className="inline-flex items-center gap-1 text-sm text-slate-700"><Car className="h-4 w-4 text-slate-400" />{carOf(v) || 'ไม่มีรถ'}{v.cameWith?.changed && <span className="text-xs text-amber-700">(ในคำขอ: {v.cameWith.requested ?? 'ไม่มีรถ'})</span>}</span>
+                            <span onClick={(e) => e.stopPropagation()}>{gate && (gate === 'ENTRANCE' || v.inFactory) && <GateButton visitorId={v.id} direction="out" gate={gate} method="MANUAL" who={v.fullName} plate={carOf(v)} hold={v.hold} onDone={refreshAll} />}</span>
                           </div>
                         </li>
                       );
                     })}
                   </ul>
-                  <table className="hidden w-full text-sm sm:table">
-                    <thead><tr className="bg-slate-50 text-left text-slate-600">
-                      {["ชื่อ - สกุล","บริษัท / เลขที่คำขอ","ทะเบียนรถ","เข้า / กำหนดออก",""].map((h, i) => <th key={i} className="px-2.5 py-2.5 font-medium">{h}</th>)}
+                  <table className="tbl hidden sm:table">
+                    <thead><tr>
+                      {["ชื่อ - สกุล","บริษัท / เลขที่คำขอ","ทะเบียนรถ","เข้า / กำหนดออก",""].map((h, i) => <th key={i}>{h}</th>)}
                     </tr></thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody>
                       {list.map((v) => {
-                        const req = today.data!.find((x) => x.id === v.request.id);
                         return (
-                          <tr key={v.id} onClick={() => req && open(req, v.id)} className={cx('align-top', req && 'cursor-pointer hover:bg-brand-50/60')}>
-                            <td className="px-2.5 py-3">
-                              <div className="font-medium">{req ? <span className="text-brand-700">{v.fullName}</span> : v.fullName}<NewTag at={v.addedLateAt} /></div>
+                          <tr key={v.id} onClick={() => openInside(v.request.id, v.id)} className="cursor-pointer align-top">
+                            <td>
+                              <div className="flex items-start gap-2.5">
+                              <Avatar name={v.fullName} className="max-lg:hidden" />
+                              <div>
+                              <div className="font-semibold text-navy-800">{v.fullName}<NewTag at={v.addedLateAt} /></div>
                               <span className={cx('mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', v.inFactory ? 'bg-violet-50 text-violet-700 ring-violet-200' : 'bg-blue-50 text-blue-700 ring-blue-200')}>{v.inFactory ? 'โซนโรงงาน' : 'โซนออฟฟิศ'}</span>
                               {v.hold && <HoldTag />}
+                              </div>
+                              </div>
                             </td>
-                            <td className="px-2.5 py-3">{v.request.applicantOrg}<div className="text-xs text-slate-500">{v.request.requestNo}</div></td>
-                            <td className="px-2.5 py-3">{v.vehiclePlate ?? '-'}</td>
-                            <td className="whitespace-nowrap px-2.5 py-3">{fmtTime(v.enteredAt)}<div className={cx('text-xs', v.overdueMin ? 'font-bold text-orange-600' : 'text-slate-500')}>ออก {v.request.timeTo}</div>{!!v.overdueMin && <OverdueTag min={v.overdueMin} />}</td>
-                            <td className="px-2.5 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                              {gate && (gate === 'ENTRANCE' || v.inFactory) && <GateButton visitorId={v.id} direction="out" gate={gate} method="MANUAL" who={v.fullName} plate={v.vehiclePlate} hold={v.hold} onDone={refreshAll} />}
+                            <td>{v.request.applicantOrg}<div className="text-xs text-slate-500">{v.request.requestNo}</div></td>
+                            <td>{carOf(v) ?? '-'}{v.cameWith?.changed && <div className="text-xs text-amber-700">ในคำขอ: {v.cameWith.requested ?? 'ไม่มีรถ'}</div>}</td>
+                            <td className="whitespace-nowrap">{fmtTime(v.enteredAt)}<div className={cx('text-xs', v.overdueMin ? 'font-bold text-orange-600' : 'text-slate-500')}>ออก {v.request.timeTo === "23:59" ? "ภายในวันนี้" : v.request.timeTo}</div>{!!v.overdueMin && <OverdueTag min={v.overdueMin} />}</td>
+                            <td className="text-right" onClick={(e) => e.stopPropagation()}>
+                              {gate && (gate === 'ENTRANCE' || v.inFactory) && <GateButton visitorId={v.id} direction="out" gate={gate} method="MANUAL" who={v.fullName} plate={carOf(v)} hold={v.hold} onDone={refreshAll} />}
                             </td>
                           </tr>
                         );
@@ -409,18 +410,18 @@ export function GuardConsole() {
                       </li>
                     ))}
                   </ul>
-                  <table className="hidden w-full text-sm sm:table">
-                    <thead><tr className="bg-slate-50 text-left text-slate-600">
-                      {["เวลาออก","ชื่อ - สกุล","บริษัท / เลขที่คำขอ","ทะเบียนรถ","ป้อม / ผู้บันทึก"].map((h, i) => <th key={i} className="px-2.5 py-2.5 font-medium">{h}</th>)}
+                  <table className="tbl hidden sm:table">
+                    <thead><tr>
+                      {["เวลาออก","ชื่อ - สกุล","บริษัท / เลขที่คำขอ","ทะเบียนรถ","ป้อม / ผู้บันทึก"].map((h, i) => <th key={i}>{h}</th>)}
                     </tr></thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody>
                       {list.map((l) => (
-                        <tr key={l.id} className="align-top hover:bg-slate-50">
-                          <td className="whitespace-nowrap px-2.5 py-3">{fmtTime(l.loggedAt)}</td>
-                          <td className="px-2.5 py-3 font-medium text-slate-800">{l.visitor.fullName}</td>
-                          <td className="px-2.5 py-3">{l.request.applicantOrg}<div className="text-xs text-slate-500">{l.request.requestNo}</div></td>
-                          <td className="px-2.5 py-3">{l.visitor.vehiclePlate ?? '-'}</td>
-                          <td className="px-2.5 py-3">{l.gateName ?? '-'}<div className="text-xs text-slate-500">{l.guard.fullName}{l.geoChecked ? ` · ห่างป้อม ${l.geoDistanceM ?? '-'} ม.` : ''}</div></td>
+                        <tr key={l.id} className="align-top">
+                          <td className="whitespace-nowrap">{fmtTime(l.loggedAt)}</td>
+                          <td className="font-semibold text-navy-800"><span className="flex items-center gap-2.5"><Avatar name={l.visitor.fullName} className="max-lg:hidden" />{l.visitor.fullName}</span></td>
+                          <td>{l.request.applicantOrg}<div className="text-xs text-slate-500">{l.request.requestNo}</div></td>
+                          <td>{l.visitor.vehiclePlate ?? '-'}</td>
+                          <td>{l.gateName ?? '-'}<div className="text-xs text-slate-500">{l.guard.fullName}{l.geoChecked ? ` · ห่างป้อม ${l.geoDistanceM ?? '-'} ม.` : ''}</div></td>
                         </tr>
                       ))}
                     </tbody>
@@ -446,7 +447,7 @@ export function GuardConsole() {
             <Button className="mt-3 w-full py-3 text-base" disabled={locked} onClick={() => setScanOpen(true)}><Camera className="h-5 w-5" /> สแกน QR Code</Button>
             <div className="my-3 flex items-center gap-3 text-xs text-slate-400"><span className="h-px flex-1 bg-slate-200" />หรือ<span className="h-px flex-1 bg-slate-200" /></div>
             <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void lookup(token); }}>
-              <input className="input disabled:bg-slate-100" disabled={locked} placeholder="พิมพ์เลขที่บนบัตร เช่น 0044" inputMode="numeric" value={token} onChange={(e) => setToken(e.target.value)} />
+              <input className="input disabled:bg-slate-100" disabled={locked} placeholder="พิมพ์เลขตรวจสอบบนบัตร เช่น 44-2" inputMode="decimal" value={token} onChange={(e) => setToken(e.target.value)} />
               <Button type="submit" variant="outline" disabled={locked}>ตรวจสอบ</Button>
             </form>
           </section>

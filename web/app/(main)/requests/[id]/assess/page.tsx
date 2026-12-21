@@ -1,5 +1,6 @@
 'use client';
 
+import { askConfirm } from '@/components/confirm';
 import {
   AlertCircle,
   ArrowLeft,
@@ -23,14 +24,14 @@ import { fmtBirth } from '@/lib/person-key';
 import { useRouter } from 'next/navigation';
 import { use, useEffect, useState, type ReactNode } from 'react';
 import { StandingBadge, type Standing } from '@/components/people';
-import { Alert, Button, cx, LinkButton, Spinner } from '@/components/ui';
+import { Alert, Button, cx, LinkButton, Spinner, HeroDecor } from '@/components/ui';
 import { TrainingPanel } from '@/components/training';
 import { isAssessable } from '@/components/safety-state';
 import { ZoneCardInfo } from '@/components/zone-card';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { BehaviorLine, BehaviorTag, type BehaviorHit } from '@/components/behavior';
-import { fmtDate, fmtVisitDate, RISK_LABEL } from '@/lib/format';
+import { fmtDate, fmtVisitDate, fmtWindow, RISK_LABEL } from '@/lib/format';
 import { fmtIdCard } from '@/lib/idcard';
 import type { AssessmentResult, Master, RequestDetail, RiskItem, RiskLevel } from '@/lib/types';
 import { withBase } from '@/lib/base-path';
@@ -63,9 +64,9 @@ interface VisitorCheckRow {
 
 const ORDER: RiskLevel[] = ['LOW', 'MEDIUM', 'HIGH'];
 const LEVEL_STYLE: Record<RiskLevel, string> = {
-  LOW: 'border-green-300 bg-green-50 text-green-700',
-  MEDIUM: 'border-amber-300 bg-amber-50 text-amber-700',
-  HIGH: 'border-red-300 bg-red-50 text-red-700',
+  LOW: 'border-green-200 bg-green-50 text-green-700',
+  MEDIUM: 'border-amber-200 bg-amber-50 text-amber-700',
+  HIGH: 'border-red-200 bg-red-50 text-red-700',
 };
 /** Risk buttons: not chosen = white with a coloured label, chosen = solid colour. */
 const LEVEL_IDLE: Record<RiskLevel, string> = {
@@ -183,11 +184,11 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
       if (!result) return setMessage({ kind: 'error', text: 'กรุณาเลือกผลการประเมิน' });
       if (result === 'CONDITIONAL' && !conditions.trim()) return setMessage({ kind: 'error', text: 'กรุณาระบุเงื่อนไขในหมายเหตุเพิ่มเติม' });
       if (result === 'REJECT' && !conditions.trim() && !summary.trim()) return setMessage({ kind: 'error', text: 'กรุณาระบุเหตุผลที่ไม่อนุญาต' });
-      if (!confirm(`ยืนยันส่งผลการประเมิน: ${RESULTS.find((x) => x.value === result)?.label}?`)) return;
+      if (!(await askConfirm(`ยืนยันส่งผลการประเมิน: ${RESULTS.find((x) => x.value === result)?.label}?`))) return;
     }
     if (kind === 'return') {
       if (!conditions.trim() && !summary.trim()) return setMessage({ kind: 'error', text: 'กรุณาระบุสิ่งที่ต้องแก้ไขในหมายเหตุเพิ่มเติม' });
-      if (!confirm('ส่งคำขอกลับให้ผู้ยื่นแก้ไข? QR ที่ออกไปแล้วจะใช้ไม่ได้ และต้องผ่านผู้จัดการฝ่ายกับ HR ใหม่')) return;
+      if (!(await askConfirm('ส่งคำขอกลับให้ผู้ยื่นแก้ไข? QR ที่ออกไปแล้วจะใช้ไม่ได้ และต้องผ่านผู้จัดการฝ่ายกับ HR ใหม่'))) return;
     }
     setBusy(kind);
     try {
@@ -210,8 +211,7 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
   return (
     <div className="space-y-4">
       <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-navy-900 via-navy-800 to-brand-600 text-white shadow-xl shadow-brand-600/20 flex flex-wrap items-center gap-4 p-5 sm:p-6">
-        <div className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/10" />
-        <div className="absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-white/5" />
+        <HeroDecor />
         <div className="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-white/15 text-white ring-1 ring-white/30">
           <ShieldCheck className="h-8 w-8" />
         </div>
@@ -219,8 +219,8 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
           <h1 className="text-2xl font-extrabold sm:text-3xl">ประเมินความเสี่ยงก่อนเข้าโซนโรงงาน (ป้อม 2)</h1>
           <p className="mt-1 text-sm text-blue-100">หน่วยงานความปลอดภัยและอาชีวอนามัย (จป.)</p>
         </div>
-        <div className="relative hidden rounded-2xl border border-green-200 bg-green-50 px-5 py-3 text-sm font-medium text-green-800 lg:block">
-          <span className="mr-1 text-2xl leading-none text-green-600">“</span>
+        <div className="relative hidden rounded-2xl bg-white/10 px-5 py-3 text-sm font-medium text-white ring-1 ring-white/20 2xl:block">
+          <span className="mr-1 text-2xl leading-none text-accent-icon">“</span>
           ประเมินความเสี่ยงอย่างรอบด้าน เพื่อความปลอดภัยของทุกคน”
         </div>
       </div>
@@ -244,19 +244,23 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
                   ? <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 text-green-700"><CheckCircle2 className="h-4 w-4" /> {r.attachments.length} ไฟล์</span>
                   : <span className="text-slate-500">ไม่มี</span>}
               </Row>
-              <Row label="วันที่เข้าพื้นที่">{fmtVisitDate(r)} {r.timeFrom} – {r.timeTo} น.</Row>
+              <Row label="วันที่เข้าพื้นที่">{fmtVisitDate(r)} · {fmtWindow(r)}</Row>
               <div className="flex items-center md:justify-end">
                 <LinkButton href={`/requests/${r.id}`} variant="outline" size="sm">ดูรายละเอียดคำขอ</LinkButton>
               </div>
             </div>
           </Panel>
 
+          {r.selfSubmitted && (
+            <Alert kind="info"><b>บัตรยื่นเอง</b> — ถ้าอนุญาต คนที่อบรมผ่านจะใช้บัตรนี้เข้า-ออกโซนโรงงานได้ทุกวันจนการอบรมหมดอายุ โดยไม่ต้องประเมินใหม่ทุกครั้ง</Alert>
+          )}
+
           <TrainingPanel requestId={r.id} variant="assess" />
 
-          <Panel icon={GraduationCap} title="ตรวจประวัติผู้เข้าพื้นที่ (เคยมา / อบรม / ใบรับรอง)">
+          <Panel icon={GraduationCap} title="ตรวจประวัติผู้เข้าพื้นที่ (เคยมา / อบรม)">
             <p className="mb-3 text-sm text-slate-600">
               ถ้าเคยมาแล้วและทำงานประเภทเดิม <b>ไม่ต้องอบรมซ้ำ</b> — ตรวจประวัติด้านล่างแล้วติ๊ก “เคยมาแล้ว” ·
-              ถ้ายังไม่เคยอบรม ให้อบรมก่อนแล้วบันทึกอบรม/ใบรับรองที่หน้า “ค้นหาบุคคล” (กด “บันทึกอบรม/ใบรับรอง” ที่คนนั้น)
+              ถ้ายังไม่เคยอบรม ให้อบรมก่อนแล้วบันทึกอบรมที่หน้า “ค้นหาบุคคล” (กดชื่อคนนั้น → “เพิ่มรายการ”)
             </p>
             <div className="mb-3 flex flex-wrap gap-2">
               <a href={withBase('/people')} target="_blank" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
@@ -293,17 +297,17 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
           </Panel>
 
           <Panel icon={ShieldCheck} title="ประเมินความเสี่ยง">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+            <div className="tbl-box overflow-x-auto">
+              <table className="tbl">
                 <thead>
-                  <tr className="bg-slate-50 text-slate-600">
-                    <th className="w-14 px-3 py-2 font-medium">ลำดับ</th>
-                    <th className="px-3 py-2 text-left font-medium">หัวข้อประเมิน</th>
-                    <th className="w-64 px-3 py-2 font-medium">ระดับความเสี่ยง</th>
-                    <th className="px-3 py-2 text-left font-medium">หมายเหตุ</th>
+                  <tr>
+                    <th className="w-14 !text-center">ลำดับ</th>
+                    <th>หัวข้อประเมิน</th>
+                    <th className="w-64">ระดับความเสี่ยง</th>
+                    <th>หมายเหตุ</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody>
                   {criteria.map((c, i) => {
                     const it = items[c.key] ?? { note: '' };
                     return (
@@ -421,7 +425,7 @@ export default function AssessPage({ params }: { params: Promise<{ id: string }>
       <div className="sticky bottom-0 z-10 -mx-3 flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-white/95 px-3 py-3 backdrop-blur sm:-mx-6 sm:px-6">
         <Button variant="outline" onClick={() => router.push(`/requests/${id}`)}><ArrowLeft className="h-4 w-4" /> ย้อนกลับ</Button>
         {/* the QR is already out: once someone has come through ป้อม 1 the request can't go back */}
-        {r.status === 'APPROVED' && !r.gateLogs?.length && <Button variant="ghost" className="text-orange-600" loading={busy === 'return'} disabled={!!busy} onClick={() => send('return')}>
+        {r.status === 'APPROVED' && !r.selfSubmitted && !r.gateLogs?.length && <Button variant="ghost" className="text-orange-600" loading={busy === 'return'} disabled={!!busy} onClick={() => send('return')}>
           <RotateCcw className="h-4 w-4" /> ส่งกลับให้ผู้ยื่นแก้ไข
         </Button>}
         <Button variant="outline" loading={busy === 'draft'} disabled={!!busy} onClick={() => send('draft')}><Save className="h-4 w-4" /> บันทึกฉบับร่าง</Button>
@@ -455,7 +459,7 @@ function VisitorCheckCard({ v, onChanged, open, onToggle }: { v: VisitorCheckRow
 
   const trained = v.training === 'VALID' || v.training === 'EXPIRING';
   return (
-    <li className={cx('rounded-2xl border', v.priorVisitChecked ? 'border-blue-200 bg-blue-50/40' : 'border-slate-200')}>
+    <li className={cx('rounded-2xl border', v.priorVisitChecked ? 'border-brand-200 bg-brand-50/40' : 'border-slate-200')}>
       {/* Header = one tap to open/close; the chips keep the standing visible while closed. */}
       <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl p-3 text-left hover:bg-slate-50/70 sm:px-4">
         <span className="flex min-w-0 items-center gap-2">
@@ -467,7 +471,6 @@ function VisitorCheckCard({ v, onChanged, open, onToggle }: { v: VisitorCheckRow
             {v.previousVisits > 0 ? `เคยมา ${v.previousVisits} ครั้ง` : 'ไม่เคยมา'}
           </span>
           <span className="inline-flex items-center gap-1 text-slate-500">อบรม <StandingBadge value={v.training} /></span>
-          <span className="inline-flex items-center gap-1 text-slate-500">ใบรับรอง <StandingBadge value={v.certificate} /></span>
           <BehaviorTag count={v.behavior?.count ?? 0} />
           {v.priorVisitChecked && <span className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 font-semibold text-white"><Check className="h-3 w-3" /> ไม่ต้องอบรมซ้ำ</span>}
         </span>
@@ -480,7 +483,7 @@ function VisitorCheckCard({ v, onChanged, open, onToggle }: { v: VisitorCheckRow
         </div>
         {v.canOpen && (
           <a href={withBase(`/people/${v.visitorId}`)} target="_blank" className="inline-flex items-center gap-1 rounded-lg bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-100">
-            ดูประวัติ / บันทึกอบรม-ใบรับรอง <ExternalLink className="h-3.5 w-3.5" />
+            ดูประวัติ / บันทึกอบรม <ExternalLink className="h-3.5 w-3.5" />
           </a>
         )}
       </div>
@@ -496,18 +499,15 @@ function VisitorCheckCard({ v, onChanged, open, onToggle }: { v: VisitorCheckRow
         )}
       </div>
 
-      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+      {/* ใบรับรอง hidden (user, 18 ธ.ค. 2569) */}
+      <div className="mt-2">
         <div className="rounded-xl bg-slate-50 p-2.5 text-sm">
           <div className="flex items-center gap-2"><span className="text-slate-600">อบรม</span><StandingBadge value={v.training} /></div>
           <div className="mt-1 text-xs text-slate-500">{recordText(v.trainingRecord) ?? 'ยังไม่มีบันทึกการอบรม'}</div>
         </div>
-        <div className="rounded-xl bg-slate-50 p-2.5 text-sm">
-          <div className="flex items-center gap-2"><span className="text-slate-600">ใบรับรอง</span><StandingBadge value={v.certificate} /></div>
-          <div className="mt-1 text-xs text-slate-500">{recordText(v.certificateRecord) ?? 'ยังไม่มีบันทึกใบรับรอง'}</div>
-        </div>
       </div>
 
-      <label className={cx('mt-3 flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2 text-sm', v.priorVisitChecked ? 'border-blue-300 bg-white' : 'border-slate-200')}>
+      <label className={cx('mt-3 flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2 text-sm', v.priorVisitChecked ? 'border-brand-300 bg-white' : 'border-slate-200')}>
         <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-600" checked={v.priorVisitChecked} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
         <span>
           <b>เคยมาแล้ว ทำงานประเภทเดิม — ไม่ต้องอบรมซ้ำ</b>

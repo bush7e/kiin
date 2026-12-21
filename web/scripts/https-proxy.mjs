@@ -15,7 +15,13 @@ const server = https.createServer(opts, (req, res) => {
     res.writeHead(r.statusCode ?? 502, r.headers);
     r.pipe(res);
   });
-  up.on('error', () => { res.writeHead(502); res.end('web server is not running on port 3000'); });
+  // the dev server may restart mid-answer (e.g. its memory restart): never crash the proxy for that
+  up.on('error', () => {
+    if (res.headersSent) res.destroy();
+    else { res.writeHead(502); res.end('web server is not running on port 3000'); }
+  });
+  req.on('error', () => up.destroy());
+  res.on('error', () => up.destroy());
   req.pipe(up);
 });
 

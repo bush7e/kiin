@@ -1,14 +1,15 @@
 'use client';
 
-import { AlertTriangle, Building2, Camera, Car, CheckCircle2, ClipboardPen, Clock, CreditCard, ExternalLink, Eye, Phone, Search } from 'lucide-react';
+import { DateInput } from '@/components/date-input';
+import { AlertTriangle, Building2, Camera, Car, CheckCircle2, ClipboardPen, Clock, CreditCard, ExternalLink, Eye, Phone, Search, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ThaiPlate } from '@/components/gate-shared';
 import { PhotoLink } from '@/components/photo-viewer';
-import { Alert, Button, Card, cx, Empty, Modal, PageHeader, Spinner } from '@/components/ui';
+import { Alert, Button, Card, cx, Empty, Modal, PageHeader, Spinner, HeroDecor, Tabs } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { fmtDateTime, fmtVisitDate } from '@/lib/format';
+import { fmtDateTime, fmtVisitDate, fmtWindow } from '@/lib/format';
 import { fmtIdCard } from '@/lib/idcard';
 import { withBase } from '@/lib/base-path';
 
@@ -71,24 +72,22 @@ export default function GateIssuesPage() {
 
   return (
     <>
-      <PageHeader title="ปัญหาขาออก" subtitle="รายชื่อบุคคลภายนอกที่ รปภ. ตรวจขาออกแล้วพบปัญหา (เช่น พบของบริษัทในรถ) — ยังไม่ให้ออกจนกว่า รปภ. ตรวจซ้ำแล้วปกติ" />
+      <PageHeader icon={ShieldAlert} title="ปัญหาขาออก" subtitle="รายชื่อบุคคลภายนอกที่ รปภ. ตรวจขาออกแล้วพบปัญหา (เช่น พบของบริษัทในรถ) — ยังไม่ให้ออกจนกว่า รปภ. ตรวจซ้ำแล้วปกติ" />
       {flash && <div className="mb-4"><Alert kind="success">{flash}</Alert></div>}
       <Card>
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          {([['open', `รอตรวจสอบ (${openCount})`], ['all', 'ประวัติทั้งหมด']] as const).map(([k, label]) => (
-            <button key={k} onClick={() => setTab(k)}
-              className={cx('rounded-full px-4 py-2 text-sm font-semibold', tab === k ? (k === 'open' ? 'bg-red-600 text-white' : 'bg-brand-600 text-white') : 'bg-slate-100 text-slate-600 hover:bg-slate-200')}>
-              {label}
-            </button>
-          ))}
+          <Tabs value={tab} onChange={setTab} items={[
+            { key: 'open', label: 'รอตรวจสอบ', count: openCount, alert: 'red' },
+            { key: 'all', label: 'ประวัติทั้งหมด' },
+          ]} />
           <div className="relative ml-auto w-full sm:w-72">
-            <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input className="input pl-9" placeholder="ชื่อ, ทะเบียนรถ, บริษัท, เลขที่คำขอ" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           {tab === 'all' && (
             <div className="flex w-full flex-wrap items-center gap-2 text-sm text-slate-600">
-              ตั้งแต่ <input type="date" className="input !w-auto" value={from} onChange={(e) => setFrom(e.target.value)} />
-              ถึง <input type="date" className="input !w-auto" value={to} onChange={(e) => setTo(e.target.value)} />
+              ตั้งแต่ <DateInput className="input !w-auto" value={from} onChange={(e) => setFrom(e.target.value)} />
+              ถึง <DateInput className="input !w-auto" value={to} onChange={(e) => setTo(e.target.value)} />
               {(from || to) && <button className="text-brand-700 underline" onClick={() => { setFrom(''); setTo(''); }}>ล้างวันที่</button>}
             </div>
           )}
@@ -102,7 +101,7 @@ export default function GateIssuesPage() {
             {rows.map((i) => {
               const hr = i.hrResult ? HR_RESULT[i.hrResult] : null;
               return (
-                <li key={i.id} className={cx('rounded-2xl p-4 ring-1', i.releasedAt ? 'bg-white ring-slate-200' : 'bg-red-50 ring-red-300')}>
+                <li key={i.id} className={cx('rounded-2xl p-4 ring-1', i.releasedAt ? 'bg-white ring-slate-200' : 'bg-red-50 ring-red-100')}>
                   <div className="flex flex-wrap items-start gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -121,13 +120,13 @@ export default function GateIssuesPage() {
                     </div>
                   </div>
 
-                  <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-white px-3 py-2 ring-1 ring-red-200">
+                  <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-white px-3 py-2 ring-1 ring-slate-200">
                     <AlertTriangle className="h-5 w-5 shrink-0 text-red-600" />
                     <span className="font-semibold text-red-800">{i.reason}</span>
                     {i.note && <span className="text-red-800">— {i.note}</span>}
                     {i.hasPhoto && (
                       <PhotoLink src={withBase(`/api/gate/issues/${i.id}/photo`)} title="รูปที่ รปภ. ถ่าย" icon={<Camera className="h-5 w-5" />}
-                        className="group relative ml-auto shrink-0 overflow-hidden rounded-lg ring-2 ring-red-200 transition hover:ring-red-400">
+                        className="group relative ml-auto shrink-0 overflow-hidden rounded-lg ring-1 ring-slate-200 transition hover:ring-brand-400">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={withBase(`/api/gate/issues/${i.id}/photo`)} alt="รูปที่ รปภ. ถ่าย" className="h-20 w-28 object-cover" />
                         <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-black/60 py-0.5 text-xs font-medium text-white"><Camera className="h-3.5 w-3.5" /> ดูรูป</span>
@@ -232,7 +231,7 @@ function IssueDetail({ issue: i, onClose, onEdit }: { issue: Issue; onClose: () 
       <div className="space-y-4">
         {/* 1. status header */}
         <div className={cx('relative overflow-hidden rounded-3xl p-4 text-white shadow-lg sm:p-5', open ? 'bg-gradient-to-br from-red-500 to-red-700 shadow-red-700/20' : 'bg-gradient-to-br from-green-500 to-green-700 shadow-green-700/20')}>
-          <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/10" />
+          <HeroDecor status />
           <div className="relative flex flex-wrap items-center gap-4">
             <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white/20 ring-1 ring-white/40">
               {open ? <AlertTriangle className="h-8 w-8" /> : <CheckCircle2 className="h-8 w-8" />}
@@ -288,7 +287,7 @@ function IssueDetail({ issue: i, onClose, onEdit }: { issue: Issue; onClose: () 
             </Info>
             <Info icon={<Clock className="h-5 w-5" />} label="วันเวลาที่อนุญาต">
               <div className="font-bold text-navy-800">{fmtVisitDate(i.request)}</div>
-              <div className="text-xs text-slate-500">เวลา {i.request.timeFrom}–{i.request.timeTo} น.</div>
+              <div className="text-xs text-slate-500">เวลา {fmtWindow(i.request)}</div>
             </Info>
             <Info icon={<span className="text-sm font-bold">{initial(i.request.requester.fullName)}</span>} label="พนักงานผู้พาเข้า" dark>
               <div className="font-bold leading-snug text-navy-800">{i.request.requester.fullName}</div>

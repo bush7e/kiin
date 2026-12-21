@@ -1,5 +1,6 @@
 'use client';
 
+import { forgetLists } from './remember';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api } from './api';
 import type { Me, RoleCode } from './types';
@@ -46,6 +47,7 @@ export function AuthProvider({ children, fallback }: { children: ReactNode; fall
 
   const hasRole = (...roles: RoleCode[]) => user.roles.includes('ADMIN') || roles.some((r) => user.roles.includes(r));
   const logout = async () => {
+    forgetLists();
     await api('/auth/logout', { method: 'POST' });
     location.href = withBase('/login');
   };

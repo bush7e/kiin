@@ -1,5 +1,7 @@
 'use client';
 
+import { DateInput } from '@/components/date-input';
+import { askConfirm } from '@/components/confirm';
 import { AlertOctagon, Pencil, Plus, ShieldAlert, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Alert, Button, Card, cx, Field, Modal } from './ui';
@@ -72,13 +74,13 @@ export function BehaviorCard({ notes, personRef, fullName, canEdit, onChanged }:
 }) {
   const [editing, setEditing] = useState<BehaviorNote | 'new' | null>(null);
   async function remove(n: BehaviorNote) {
-    if (!confirm(`ลบบันทึก "${n.category}"${n.incidentAt ? ` (${fmtDate(n.incidentAt)})` : ''}?\nการลบไม่สามารถกู้คืนได้`)) return;
+    if (!(await askConfirm(`ลบบันทึก "${n.category}"${n.incidentAt ? ` (${fmtDate(n.incidentAt)})` : ''}?\nการลบไม่สามารถกู้คืนได้`))) return;
     await api(`/people/behaviors/${n.id}`, { method: 'DELETE' });
     onChanged();
   }
   return (
     <Card
-      className={cx('mb-5', notes.length > 0 && 'ring-2 ring-red-300')}
+      className={cx('mb-5', notes.length > 0 && 'ring-1 ring-red-100')}
       title={`บันทึกประวัติพฤติกรรม${notes.length ? ` (${notes.length} ครั้ง)` : ''}`}
       icon={<ShieldAlert className={notes.length ? 'text-red-600' : undefined} />}
       actions={canEdit && <Button size="sm" variant={notes.length ? 'danger' : 'primary'} onClick={() => setEditing('new')}><Plus className="h-4 w-4" /> บันทึกเหตุการณ์</Button>}
@@ -163,7 +165,7 @@ function BehaviorModal({ note, personRef, fullName, onClose, onDone }: {
           <span className="mb-1.5 block text-sm font-medium text-slate-700">เรื่องที่เกิดขึ้น <span className="text-red-500">*</span></span>
           <div className="grid gap-1.5 sm:grid-cols-2">
             {[...BEHAVIOR_CATEGORIES, OTHER].map((c) => (
-              <label key={c} className={cx('flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-sm', pick === c ? 'border-red-500 bg-red-50 ring-1 ring-red-500' : 'border-slate-200 hover:bg-slate-50')}>
+              <label key={c} className={cx('flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-sm', pick === c ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-slate-200 hover:bg-slate-50')}>
                 <input type="radio" name="category" checked={pick === c} onChange={() => setPick(c)} /> {c}
               </label>
             ))}
@@ -171,7 +173,7 @@ function BehaviorModal({ note, personRef, fullName, onClose, onDone }: {
           {pick === OTHER && <input className="input mt-2" placeholder="พิมพ์เรื่องที่เกิดขึ้น" value={other} onChange={(e) => setOther(e.target.value)} maxLength={120} autoFocus />}
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="วันที่เกิดเหตุ"><input type="date" className="input" value={incidentAt} onChange={(e) => setIncidentAt(e.target.value)} /></Field>
+          <Field label="วันที่เกิดเหตุ"><DateInput className="input" value={incidentAt} onChange={(e) => setIncidentAt(e.target.value)} /></Field>
           <Field label="เลขที่คำขอ (ถ้ารู้)" hint="เช่น 2569/0045"><input className="input" value={requestNo} onChange={(e) => setRequestNo(e.target.value)} maxLength={30} /></Field>
         </div>
         <Field label="รายละเอียด" hint="เกิดอะไรขึ้น ที่ไหน ใครเป็นผู้พบ ผลการดำเนินการ">

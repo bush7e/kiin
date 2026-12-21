@@ -7,7 +7,7 @@ import { originalName, storedPath } from '../common/files';
 import { PrismaService } from '../common/prisma.service';
 import { SAFETY_QUEUE, safetyStepOn } from '../common/settings';
 import { NotificationsService } from '../notifications/notifications';
-import { TrainingService } from '../training/training';
+import { officeOnly, TrainingService } from '../training/training';
 import { WorkflowService } from './workflow.service';
 import { entranceInLog, overMinutes, stayDeadline } from '../gate/overtime';
 import { AddVisitorDto, AttachmentMetaDto, ListQuery, RequestDto } from './dto';
@@ -17,7 +17,9 @@ import { readIdCard } from '../common/idcard-ocr';
 import { ageFrom, newTrainingCode, passKeys, personKey, nameKey } from '../common/person-key';
 import { type ResolvedType, typeResolver } from '../common/visitor-type';
 import { behaviorFor, behaviorText } from '../people/behavior';
-import { canTrack, trackedRequests, trackedUnitIds } from '../common/tracker';
+import { canTrack, trackedUnitIds } from '../common/tracker';
+import { reviewsRequest, visibleRequests } from '../common/visibility';
+import { cameWith, entranceInPlates } from '../common/plates';
 import { pastOverstays, plateKeyOf, orgKeyOf } from '../gate/factory-timer';
 
 const EDITABLE: RequestStatus[] = ['DRAFT', 'RETURNED'];
@@ -42,7 +44,7 @@ export const requestDetailInclude = {
   trainingSet: { select: { id: true, name: true, isActive: true } },
   areas: { include: { area: true } },
   // type + training set are per person since 16 ธ.ค. 2569
-  visitors: { orderBy: { seq: 'asc' }, include: { visitorType: { select: { id: true, name: true, requiresOtherText: true, requiresBirthDate: true } }, trainingSet: { select: { id: true, name: true, isActive: true } } } },
+  visitors: { orderBy: { seq: 'asc' }, include: { visitorType: { select: { id: true, name: true, requiresOtherText: true, requiresBirthDate: true } }, trainingSet: { select: { id: true, name: true, isActive: true } }, gateLogs: entranceInPlates } },
   vehicles: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, plate: true, factoryAccess: true, passToken: true, addedLateAt: true, factoryInAt: true } },
   attachments: { orderBy: { uploadedAt: 'asc' } },
   // Problems รปภ. found on the way out (anti-theft check); open ones = the person is being held at the gate.
@@ -70,7 +72,8 @@ export const requestListInclude = {
 /** List page only: + training set and ID numbers to count passes (dropped again in withTraining — never sent). */
 const requestListWithTraining = {
   ...requestListInclude,
-  visitors: { select: { id: true, idCardNo: true, fullName: true, birthDate: true, trainingSetId: true, trainingSet: { select: { name: true } } } },
+  visitors: { select: { id: true, idCardNo: true, fullName: true, birthDate: true, factoryAccess: true, trainingSetId: true, trainingSet: { select: { name: true } } } },
+  vehicles: { select: { plate: true }, orderBy: { seq: 'asc' } },
 } satisfies Prisma.RequestInclude;
 
 @Injectable()
@@ -82,25 +85,17 @@ export class RequestsService {
     private readonly workflow: WorkflowService,
   ) {}
 
-  /** Staff who review requests may see every request; everyone else only their own. */
-  canViewAll(user: AuthUser) {
-    // ธุรการ reads the form data of the cars coming in (read-only; no approval step)
-    return hasRole(user, 'SAFETY', 'APPROVER', 'HR', 'CLERK');
-  }
-
   async list(user: AuthUser, q: ListQuery) {
-    const viewAll = this.canViewAll(user);
-    // ผู้ติดตามคำขอ: only the units chosen for them
-    const units = viewAll || q.scope === 'mine' ? [] : await trackedUnitIds(this.prisma, user);
-    const mineOnly = q.scope === 'mine' || (!viewAll && !units.length);
+    const mineOnly = q.scope === 'mine' || !(hasRole(user, 'SAFETY', 'APPROVER', 'HR', 'CLERK') || (await trackedUnitIds(this.prisma, user)).length);
     const where: Prisma.RequestWhereInput = {
       ...(mineOnly && { requesterId: user.id }),
       ...(q.status && { status: { in: q.status.split(',') as RequestStatus[] } }),
       ...(q.safety === 'wait' && SAFETY_QUEUE),
       ...(q.safety === 'done' && { assessments: { some: { isDraft: false } }, NOT: SAFETY_QUEUE }),
+      ...(q.self && { selfSubmitted: q.self === 'yes' }),
       ...(!mineOnly && !q.status && !q.safety && { status: { not: 'DRAFT' } }),
       AND: [
-        ...(units.length ? [trackedRequests(units)] : []),
+        ...(mineOnly ? [] : [await visibleRequests(this.prisma, user)]),
         ...(q.approver === 'me' && !user.roles.includes('ADMIN') ? [{ OR: [{ approverIds: { has: user.id } }, { approverIds: { isEmpty: true } }, { approverId: user.id }] }] : []),
       ],
       ...((q.from || q.to) && {
@@ -125,7 +120,7 @@ export class RequestsService {
       this.prisma.request.findMany({
         where,
         include: requestListWithTraining,
-        orderBy: { createdAt: 'desc' },
+        orderBy: { createdAt: q.order === 'asc' ? 'asc' : 'desc' },
         skip: (page - 1) * PAGE_SIZE,
         take: PAGE_SIZE,
       }),
@@ -140,12 +135,14 @@ export class RequestsService {
    * Each request's safety-training standing for the lists (จป. queue): which test set(s) and how many of the people who need one hold a valid pass.
    * One query for the whole page; the ID numbers themselves are dropped from the response.
    */
-  private async withTraining<T extends { visitors: { id: number; idCardNo: string | null; fullName: string; birthDate: Date | null; trainingSetId: number | null; trainingSet: { name: string } | null }[] }>(items: T[]) {
+  private async withTraining<T extends { factoryAccess: boolean | null; visitors: { factoryAccess: boolean | null; id: number; idCardNo: string | null; fullName: string; birthDate: Date | null; trainingSetId: number | null; trainingSet: { name: string } | null }[] }>(items: T[]) {
     const passes = await this.training.passesFor(items.flatMap((r) => r.visitors));
     return items.map(({ visitors, ...r }) => {
-      const need = visitors.filter((v) => v.trainingSet);
+      const need = visitors.filter((v) => v.trainingSet && !officeOnly(v, r));
       return {
         ...r,
+        // ยื่นเองที่ป้อม box of the จป. queue: who and which car
+        people: visitors.map((v) => v.fullName),
         training: need.length
           ? { setName: [...new Set(need.map((v) => v.trainingSet!.name))].join(' + '), passed: need.filter((v) => passes.has(v.id)).length, total: need.length }
           : null,
@@ -156,7 +153,7 @@ export class RequestsService {
   async get(user: AuthUser, id: number) {
     const req = await this.prisma.request.findUnique({ where: { id }, include: requestDetailInclude });
     if (!req) throw new NotFoundException('ไม่พบคำขอ');
-    const tracking = req.requesterId !== user.id && !this.canViewAll(user);
+    const tracking = req.requesterId !== user.id && !(await reviewsRequest(this.prisma, user, id));
     if (tracking && !(await canTrack(this.prisma, user, req))) {
       throw new ForbiddenException('คุณไม่มีสิทธิ์ดูคำขอนี้');
     }
@@ -177,11 +174,13 @@ export class RequestsService {
     // ID numbers are personal data — user, 12 ธ.ค. 2569: only HR (who keeps the records) sees them in full (ADMIN passes every role check);
     // everyone else, the host included, gets them masked. The birth date (typed by the host) stays visible to the people in the workflow.
     const fullId = hasRole(user, 'HR');
-    const seeBirth = req.requesterId === user.id || hasRole(user, 'SECURITY', 'HR', 'SAFETY', 'APPROVER');
+    const seeBirth = req.requesterId === user.id || hasRole(user, 'SECURITY', 'HR', 'SAFETY') || (!tracking && hasRole(user, 'APPROVER'));
     // Training codes let someone sit the quiz as that person: only the host (who sends them) and admin see them.
-    const showCode = req.requesterId === user.id || hasRole(user, 'HR');
-    const visitors = req.visitors.map((v) => ({
+    const showCode = req.requesterId === user.id || hasRole(user, 'HR') || (req.selfSubmitted && hasRole(user, 'SAFETY'));
+    const visitors = req.visitors.map(({ gateLogs: plateLogs, ...v }) => ({
       ...v,
+      // the car the guard saw at ป้อม 1 when it is not the one on the request (user, 18 ธ.ค. 2569)
+      cameWith: cameWith(v.vehiclePlate, plateLogs),
       ...(!fullId && { idCardNo: maskIdCard(v.idCardNo), idCardCopyId: null }),
       ...(!seeBirth && { birthDate: null }),
       trainingCode: showCode ? v.trainingCode : null,
@@ -206,7 +205,7 @@ export class RequestsService {
       where: { requestId: id },
       orderBy: { loggedAt: 'asc' },
       select: {
-        id: true, direction: true, loggedAt: true, gate: true, gateName: true, method: true, note: true, exitChecked: true,
+        id: true, direction: true, loggedAt: true, gate: true, gateName: true, method: true, note: true, exitChecked: true, vehiclePlateChecked: true,
         geoChecked: true, geoDistanceM: true, geoAccuracyM: true,
         visitor: { select: { fullName: true } }, guard: { select: { fullName: true } },
       },
@@ -214,7 +213,7 @@ export class RequestsService {
     const over = await pastOverstays(this.prisma, req.vehicles.map((c) => c.plate), [req.applicantOrg], id);
     const factoryRepeat = { plates: req.vehicles.filter((c) => over.byPlate.get(plateKeyOf(c.plate))).map((c) => ({ plate: c.plate, count: over.byPlate.get(plateKeyOf(c.plate))! })), org: over.byOrg.get(orgKeyOf(req.applicantOrg)) ?? 0 };
     // ประวัติพฤติกรรมที่ HR บันทึก: staff in the workflow see who has notes and what kind (user, 14 ธ.ค. 2569).
-    const behavior = hasRole(user, 'HR', 'SAFETY', 'APPROVER', 'SECURITY')
+    const behavior = hasRole(user, 'HR', 'SAFETY', 'SECURITY') || (!tracking && hasRole(user, 'APPROVER'))
       ? (await behaviorFor(this.prisma, req.visitors)).map((h, i) => ({ visitorId: req.visitors[i].id, fullName: req.visitors[i].fullName, ...h })).filter((h) => h.count > 0)
       : [];
     return { ...req, ...(tracking && { vehicles: req.vehicles.map((c) => ({ ...c, passToken: null })) }), groupToken: tracking ? null : groupToken, visitors, pendingApprovers, canApprove, overtime, gateLogs, factoryRepeat, behavior };
@@ -240,6 +239,50 @@ export class RequestsService {
         data: { requestId: req.id, step: 'REQUESTER', action: 'CREATE', toStatus: 'DRAFT', actorId: user.id },
       });
       return req;
+    });
+  }
+
+  /**
+   * ยื่นเองที่ป้อม (user, 18 ธ.ค. 2569): saved straight as APPROVED with its QR — no host, no manager, no HR. ป้อม 1 lets the
+   * people in after the guard records their card; ป้อม 2 waits for จป. and each person's training like any factory-zone request.
+   * `requesterId` is the system account "บุคคลภายนอก (ยื่นเองที่ป้อม)" (see self.ts). Called only by SelfService.
+   */
+  async createSelf(systemUserId: number, dto: RequestDto) {
+    const types = await this.resolveTypes(dto);
+    return this.prisma.$transaction(async (tx) => {
+      const requestNo = await this.nextRequestNo(tx);
+      const token = () => randomBytes(18).toString('base64url');
+      const req = await tx.request.create({
+        data: {
+          ...this.fields(dto, types[0]),
+          requestNo,
+          requesterId: systemUserId,
+          departmentId: null,
+          status: 'APPROVED',
+          submittedAt: new Date(),
+          approvedAt: new Date(),
+          groupToken: token(),
+          trainingLinkToken: token(),
+          trainingLinkAt: new Date(),
+          selfSubmitted: true,
+          selfToken: token(),
+        },
+      });
+      await this.saveCarsAndVisitors(tx, req.id, dto, types, []);
+      // QR per person and per car, like HR's approval (WorkflowService.issuePasses)
+      for (const v of await tx.requestVisitor.findMany({ where: { requestId: req.id }, select: { id: true } })) {
+        await tx.requestVisitor.update({ where: { id: v.id }, data: { qrToken: token() } });
+      }
+      for (const c of await tx.requestVehicle.findMany({ where: { requestId: req.id }, select: { id: true } })) {
+        await tx.requestVehicle.update({ where: { id: c.id }, data: { passToken: token() } });
+      }
+      const fresh = await tx.request.findUniqueOrThrow({ where: { id: req.id } });
+      const safetyState = await this.workflow.safetyNeed(tx, fresh);
+      await tx.request.update({ where: { id: req.id }, data: { safetyState } });
+      await tx.requestAction.create({
+        data: { requestId: req.id, step: 'REQUESTER', action: 'SUBMIT', fromStatus: 'DRAFT', toStatus: 'APPROVED', actorId: systemUserId, comment: 'บุคคลภายนอกยื่นเองที่ป้อม — ได้ QR ทันที (ไม่ผ่านผู้จัดการฝ่ายและ HR)' },
+      });
+      return { ...fresh, safetyState };
     });
   }
 

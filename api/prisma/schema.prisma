@@ -291,6 +291,10 @@ model Request {
   /// ลิงก์อบรมที่พนักงานส่งให้ผู้เข้าพื้นที่ทำเองบนมือถือ (/t/<token>); ใช้ได้เฉพาะก่อนส่งคำขอ (DRAFT/RETURNED) และไม่เกินวันเข้างาน
   trainingLinkToken String?      @unique
   trainingLinkAt    DateTime?
+  /// ยื่นเองที่ป้อม: บุคคลภายนอกกรอกเอง ไม่มีพนักงานพาเข้า ไม่ผ่านผู้จัดการ/HR — ได้ QR ทันที ป้อม 2 รอ จป. (user, 18 ธ.ค. 2569)
+  selfSubmitted     Boolean      @default(false)
+  /// หน้าติดตามสถานะ + QR ของผู้ยื่นเอง (/self/<token>)
+  selfToken         String?      @unique
 
   // Workflow
   status       RequestStatus @default(DRAFT)
@@ -687,6 +691,8 @@ model TrainingSet {
   validDays   Int               @default(365)
   /// true = ผลผ่านใช้ได้ถึงวันสุดท้ายที่ขอเข้า (visitDateTo) ของคำขอนั้น เช่น VISITOR
   validUntilVisitEnd Boolean    @default(false)
+  /// เลือกได้ในแบบยื่นเองที่ป้อม (ส่งของ / น้ำตาล-โมลาส-ไม้สับ / น้ำมัน-สารเคมี)
+  selfService Boolean           @default(false)
   /// ปิด = ไม่แสดงให้เลือกในแบบคำขอ และคำขอที่เลือกชุดนี้ไว้ส่งได้โดยไม่ต้องอบรม
   isActive    Boolean           @default(false)
   sortOrder   Int               @default(0)

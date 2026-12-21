@@ -46,6 +46,7 @@ import { dateOnly, parseDateOnly, todayBkk } from '../common/dates';
 import { cleanKey, nameOnlyKey, newTrainingCode, passKeys, personKey, personKeyOf } from '../common/person-key';
 import { PrismaService } from '../common/prisma.service';
 import { canTrack } from '../common/tracker';
+import { reviewsRequest } from '../common/visibility';
 
 /** A clip / rules reading counts for quizzes taken within this long (one sitting with the visitors). */
 const VIEW_VALID_MS = 12 * 60 * 60 * 1000;
@@ -64,7 +65,7 @@ const LINK_OPEN_STATUSES = ['DRAFT', 'RETURNED', 'PENDING_APPROVAL', 'PENDING_HR
  * Public address for links and QR codes: PUBLIC_URL (set by IT for the real site), else the temporary Cloudflare tunnel's
  * address written to api/.public-url by web/scripts/public-tunnel.mjs, else null (= the employee's browser address).
  */
-function publicUrl() {
+export function publicUrl() {
   let url = process.env.PUBLIC_URL?.trim();
   if (!url) {
     try {
@@ -76,6 +77,12 @@ function publicUrl() {
   // may include a sub-path when the site shares a domain, e.g. https://app.surinsugar.com/enter
   return url && /^https?:\/\/[\w.-]+(:\d+)?(\/[\w.~-]+)*\/?$/.test(url) ? url.replace(/\/+$/, '') : null;
 }
+
+/**
+ * Training is checked at ป้อม 2 only, so someone who stays in the office zone (บัตรเขียว) does not need it (user, 19 ธ.ค. 2569).
+ * A zone not chosen yet counts as needing it. The set stays stored on the visitor, in case the zone changes.
+ */
+export const officeOnly = (v: { factoryAccess?: boolean | null }, req?: { factoryAccess?: boolean | null }) => (v.factoryAccess ?? req?.factoryAccess) === false;
 
 /** This PC's office-network address (dev / LAN use only): lets a link made on localhost still open on other phones. */
 function lanUrl() {
@@ -212,6 +219,43 @@ export class TrainingService {
       return parseDateOnly(end < today ? today : end);
     }
     return addDays(today, set.validDays);
+  }
+
+  /**
+   * บัตรยื่นเอง (ส่งของ / น้ำตาล-โมลาส-ไม้สับ / น้ำมัน-สารเคมี) = usable for as long as the training (user, 19 ธ.ค. 2569).
+   * It starts as a card for the day it was made. Once somebody on it holds a valid pass, its last day moves to the day that pass ends
+   * (the latest one in the car; ป้อม 2 still checks each person), at any hour, and never later than `validDays` after the request was made —
+   * so จป. looks at each driver again at least once per training period. จป. "ไม่อนุญาต" puts it back to a one-day card.
+   * Called after a pass is recorded, after จป.'s result and when the request is made; only open requests are touched.
+   */
+  async syncSelfCards(where: { requestId: number } | { setId: number }) {
+    const today = todayBkk();
+    const reqs = await this.prisma.request.findMany({
+      where: {
+        selfSubmitted: true,
+        status: { in: ['APPROVED', 'IN_PROGRESS'] },
+        visitDateTo: { gte: parseDateOnly(today) },
+        ...('requestId' in where ? { id: where.requestId } : { visitors: { some: { trainingSetId: where.setId } } }),
+      },
+      include: { visitors: { include: { trainingSet: { select: { validDays: true } } } } },
+    });
+    for (const r of reqs) {
+      const passes = await this.passesFor(r.visitors);
+      const from = dateOnly(r.visitDateFrom);
+      let end = today > from ? today : from;
+      if (r.safetyState !== 'REJECT') {
+        for (const v of r.visitors) {
+          const pass = passes.get(v.id);
+          if (!pass?.expiresAt) continue;
+          const cap = dateOnly(addDays(from, v.trainingSet?.validDays ?? 0));
+          const until = dateOnly(pass.expiresAt) < cap ? dateOnly(pass.expiresAt) : cap;
+          if (until > end) end = until;
+        }
+      }
+      if (end === dateOnly(r.visitDateTo)) continue;
+      // Cards made before 21 ธ.ค. 2569 carry a leaving time typed in the form, meant for the first day only.
+      await this.prisma.request.update({ where: { id: r.id }, data: { visitDateTo: parseDateOnly(end), ...(end > from && r.safetyState !== 'REJECT' && { timeFrom: '00:00', timeTo: '23:59' }) } });
+    }
   }
 
   /** The pass that still counts today for each ID number (latest first). */
@@ -376,6 +420,7 @@ export class TrainingService {
       }
       return r;
     });
+    if (passed) await this.syncSelfCards({ setId: set.id });
     return {
       id: row.id,
       score,
@@ -388,18 +433,18 @@ export class TrainingService {
   }
 
   /** Why a self-service link no longer works (null = it works). */
-  linkClosedReason(req: { status: string; visitDateTo: Date; visitors: { trainingSet: { isActive: boolean } | null }[] }) {
+  linkClosedReason(req: { status: string; visitDateTo: Date; factoryAccess: boolean | null; visitors: { factoryAccess: boolean | null; trainingSet: { isActive: boolean } | null }[] }) {
     if (!LINK_OPEN_STATUSES.includes(req.status)) return 'คำขอนี้ปิดแล้ว (ไม่อนุมัติ / ยกเลิก / เสร็จสิ้น) ลิงก์อบรมจึงใช้ไม่ได้';
-    if (!req.visitors.some((v) => v.trainingSet?.isActive)) return 'คำขอนี้ไม่มีผู้เข้าพื้นที่ที่ต้องอบรม (ชุดอบรมปิดอยู่ หรือไม่มีชุดอบรมสำหรับงานนี้)';
+    if (!req.visitors.some((v) => v.trainingSet?.isActive && !officeOnly(v, req))) return 'คำขอนี้ไม่มีผู้เข้าพื้นที่ที่ต้องอบรม (เข้าเฉพาะโซนออฟฟิศ ชุดอบรมปิดอยู่ หรือไม่มีชุดอบรมสำหรับงานนี้)';
     if (dateOnly(req.visitDateTo) < todayBkk()) return 'เลยวันเข้าพื้นที่ของคำขอนี้แล้ว ลิงก์อบรมจึงหมดอายุ';
     return null;
   }
 
-  linkInfo(req: { status: string; visitDateTo: Date; trainingLinkToken: string | null; trainingLinkAt: Date | null; visitors: { fullName: string; trainingCode: string | null; trainingSet: { name: string; isActive: boolean } | null }[] }) {
+  linkInfo(req: { status: string; visitDateTo: Date; trainingLinkToken: string | null; trainingLinkAt: Date | null; factoryAccess: boolean | null; visitors: { factoryAccess: boolean | null; fullName: string; trainingCode: string | null; trainingSet: { name: string; isActive: boolean } | null }[] }) {
     const closed = this.linkClosedReason(req);
     return {
       /** each visitor's own code: the host sends it with the link, one person at a time */
-      people: req.visitors.filter((v) => v.trainingSet?.isActive).map((v) => ({ fullName: v.fullName, code: v.trainingCode, setName: v.trainingSet!.name })),
+      people: req.visitors.filter((v) => v.trainingSet?.isActive && !officeOnly(v, req)).map((v) => ({ fullName: v.fullName, code: v.trainingCode, setName: v.trainingSet!.name })),
       token: req.trainingLinkToken,
       createdAt: req.trainingLinkAt,
       expiresOn: dateOnly(req.visitDateTo),
@@ -552,9 +597,9 @@ export class TrainingController {
       include: { visitors: { orderBy: { seq: 'asc' }, include: { trainingSet: true } }, trainingViews: { include: { user: { select: { fullName: true } } }, orderBy: { createdAt: 'asc' } } },
     });
     if (!req) throw new NotFoundException('ไม่พบคำขอ');
-    if (req.requesterId !== user.id && !hasRole(user, 'SAFETY', 'APPROVER', 'HR', 'SECURITY') && !(await canTrack(this.prisma, user, req))) throw new ForbiddenException('คุณไม่มีสิทธิ์ดูคำขอนี้');
+    if (req.requesterId !== user.id && !hasRole(user, 'SECURITY') && !(await reviewsRequest(this.prisma, user, id)) && !(await canTrack(this.prisma, user, req))) throw new ForbiddenException('คุณไม่มีสิทธิ์ดูคำขอนี้');
     // Each person has the set of their own visitor type (user, 16 ธ.ค. 2569); [] = nobody on this request has one.
-    const sets = [...new Map(req.visitors.flatMap((v) => (v.trainingSet ? [[v.trainingSet.id, v.trainingSet] as const] : []))).values()];
+    const sets = [...new Map(req.visitors.flatMap((v) => (v.trainingSet && !officeOnly(v, req) ? [[v.trainingSet.id, v.trainingSet] as const] : []))).values()];
     if (!sets.length) return { sets: [], views: [], visitors: [], canSeeAnswers: false, link: null };
 
     const canSeeAnswers = hasRole(user, 'SAFETY');
@@ -589,7 +634,8 @@ export class TrainingController {
       views: req.trainingViews.map((v) => ({ id: v.id, setId: v.setId, by: v.user.fullName, viaLink: v.viaLink, createdAt: v.createdAt, rulesAckAt: v.rulesAckAt, videoEndedAt: v.videoEndedAt })),
       canSeeAnswers,
       /** The host (or admin) can send / resend the self-service link while it is open. */
-      link: req.requesterId === user.id || hasRole(user, 'HR') ? { open: !this.training.linkClosedReason(req) } : null,
+      // ยื่นเองที่ป้อม: no host — จป. runs the training on site with this link (user, 18 ธ.ค. 2569)
+      link: req.requesterId === user.id || hasRole(user, 'HR') || (req.selfSubmitted && hasRole(user, 'SAFETY')) ? { open: !this.training.linkClosedReason(req) } : null,
       visitors: req.visitors.map((v) => {
         const keys = passKeys(v);
         const p = passes.get(v.id);
@@ -597,7 +643,8 @@ export class TrainingController {
         return {
           visitorId: v.id,
           fullName: v.fullName,
-          set: v.trainingSet ? { id: v.trainingSet.id, name: v.trainingSet.name, isActive: v.trainingSet.isActive } : null,
+          officeOnly: officeOnly(v, req),
+          set: v.trainingSet && !officeOnly(v, req) ? { id: v.trainingSet.id, name: v.trainingSet.name, isActive: v.trainingSet.isActive } : null,
           pass: pr
             ? {
                 method: pr.method,
@@ -622,7 +669,7 @@ export class TrainingController {
   private async ownRequestForLink(user: AuthUser, id: number) {
     const req = await this.prisma.request.findUnique({ where: { id }, include: { visitors: { orderBy: { seq: 'asc' }, include: { trainingSet: true } } } });
     if (!req) throw new NotFoundException('ไม่พบคำขอ');
-    if (req.requesterId !== user.id && !hasRole(user, 'HR')) throw new ForbiddenException('ส่งลิงก์อบรมได้เฉพาะพนักงานเจ้าของคำขอ หรือ HR');
+    if (req.requesterId !== user.id && !hasRole(user, 'HR') && !(req.selfSubmitted && hasRole(user, 'SAFETY'))) throw new ForbiddenException('ส่งลิงก์อบรมได้เฉพาะพนักงานเจ้าของคำขอ หรือ HR');
     // Requests saved before codes existed get them now.
     const missing = req.visitors.filter((v) => !v.trainingCode);
     if (missing.length) {
@@ -770,6 +817,7 @@ export class TrainingController {
       await this.training.personRecord(tx, { idCardNo, setName: set.name, expiresAt, userId: user.id, note: `จป. บันทึกผลอบรมหน้างาน: ${dto.note}` });
       return a;
     });
+    await this.training.syncSelfCards({ setId: set.id });
     await this.audit(user, String(row.id), 'MANUAL_PASS', { setId: set.id, fullName: dto.fullName });
     return { id: row.id, expiresAt: dateOnly(expiresAt) };
   }
