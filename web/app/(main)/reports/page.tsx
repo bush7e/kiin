@@ -3,6 +3,9 @@
 import { DateInput } from '@/components/date-input';
 import {
   Award,
+  CalendarDays,
+  LogIn,
+  UserX,
   BarChart3,
   Building2,
   CheckCircle2,
@@ -28,6 +31,7 @@ import { Alert, cx, Empty, Spinner, HeroDecor } from '@/components/ui';
 import { useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { withBase } from '@/lib/base-path';
+import { todayIso } from '@/lib/format';
 
 interface Month { month: string; total: number; approved: number; rejected: number }
 interface Summary {
@@ -60,8 +64,9 @@ const RISK = {
 const monthLabel = (m: string) =>
   new Intl.DateTimeFormat('th-TH', { month: 'short', year: '2-digit', timeZone: 'UTC' }).format(new Date(`${m}-01T00:00:00Z`));
 const duration = (h: number | null) => (h === null ? '-' : h < 1 ? `${Math.round(h * 60)} นาที` : h < 48 ? `${h.toFixed(1)} ชม.` : `${(h / 24).toFixed(1)} วัน`);
-const thaiToday = () =>
-  new Intl.DateTimeFormat('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Bangkok' }).format(new Date());
+const thaiDay = (iso?: string) =>
+  new Intl.DateTimeFormat('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Bangkok' })
+    .format(iso ? new Date(`${iso}T12:00:00+07:00`) : new Date());
 
 /** Card with a coloured icon chip in the header. */
 function Panel({ title, icon: Icon, tone = 'bg-brand-50 text-brand-600', right, className, children }: {
@@ -146,6 +151,11 @@ export default function ReportsPage() {
   const monthly = useApi<Month[]>('/dashboard/monthly');
   const byType = useApi<Row[]>('/dashboard/by-type');
   const gate = useApi<{ waiting: number; inside: number; left: number; total: number }>('/dashboard/gate-today');
+  // ดูย้อนหลัง: '' = today (live), else a past day at ป้อม 1 (user, 22 ธ.ค. 2569)
+  const [day, setDay] = useState('');
+  const today = todayIso();
+  const past = !!day && day < today;
+  const gateDay = useApi<{ expected: number; came: number; left: number; noShow: number }>(past ? `/dashboard/gate-day?date=${day}` : null);
   const reloadGate = gate.reload;
   useEffect(() => {
     const t = setInterval(() => void reloadGate(), 30_000);
@@ -159,24 +169,31 @@ export default function ReportsPage() {
   const s = summary.data;
   const b = breakdown.data;
   const g = gate.data;
+  const pd = past ? gateDay.data : null;
   const types = byType.data?.filter((t) => t.count > 0) ?? [];
   const typeTotal = types.reduce((n, t) => n + t.count, 0);
   const decided = s ? s.approved + s.rejected : 0;
   const approvalRate = decided ? Math.round((s!.approved / decided) * 100) : null;
   const diff = s ? s.thisMonth - s.lastMonth : 0;
   const riskTotal = b?.byRisk.reduce((n, r) => n + r.count, 0) ?? 0;
-  const gateTotal = g ? g.waiting + g.inside + g.left : 0;
+  const gateTotal = past ? (pd ? pd.came + pd.noShow : 0) : g ? g.waiting + g.inside + g.left : 0;
   // Reports are for HR and the department heads (จป. does not use them).
   if (!hasRole('HR')) return <Alert>หน้านี้สำหรับ HR และผู้ดูแลระบบเท่านั้น</Alert>;
   const unitOnly = !hasRole('SAFETY', 'HR', 'CLERK');
   const chartData = (monthly.data ?? []).slice(-range).map((m) => ({ ...m, label: monthLabel(m.month) }));
 
-  const gateStats = [
-    { label: 'รอเข้าพื้นที่', n: g?.waiting, icon: UserCheck, dot: 'bg-emerald-300', bar: '#34d399' },
-    { label: 'อยู่ในพื้นที่', n: g?.inside, icon: Users, dot: 'bg-sky-300', bar: '#7dd3fc' },
-    { label: 'ออกจากพื้นที่วันนี้', n: g?.left, icon: DoorOpen, dot: 'bg-rose-300', bar: '#fda4af' },
-    { label: 'ทั้งหมดวันนี้', n: g?.total, icon: Users, dot: 'bg-white/70', bar: '' },
+  const gateStats = past ? [
+    { label: 'เข้าพื้นที่', n: pd?.came, icon: LogIn, dot: 'bg-emerald-300', bar: '#34d399', inBar: true },
+    { label: 'ไม่ได้มา', n: pd?.noShow, icon: UserX, dot: 'bg-rose-300', bar: '#fda4af', inBar: true },
+    { label: 'ออกจากพื้นที่', n: pd?.left, icon: DoorOpen, dot: 'bg-sky-300', bar: '', inBar: false },
+    { label: 'คาดว่าจะมา', n: pd?.expected, icon: Users, dot: 'bg-white/70', bar: '', inBar: false },
+  ] : [
+    { label: 'รอเข้าพื้นที่', n: g?.waiting, icon: UserCheck, dot: 'bg-emerald-300', bar: '#34d399', inBar: true },
+    { label: 'อยู่ในพื้นที่', n: g?.inside, icon: Users, dot: 'bg-sky-300', bar: '#7dd3fc', inBar: true },
+    { label: 'ออกจากพื้นที่วันนี้', n: g?.left, icon: DoorOpen, dot: 'bg-rose-300', bar: '#fda4af', inBar: true },
+    { label: 'ทั้งหมดวันนี้', n: g?.total, icon: Users, dot: 'bg-white/70', bar: '', inBar: false },
   ];
+  const barStats = gateStats.filter((k) => k.inBar);
 
   return (
     <div className="space-y-5 sm:space-y-6">
@@ -187,12 +204,22 @@ export default function ReportsPage() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h1 className="text-2xl font-extrabold sm:text-3xl">รายงาน / Dashboard</h1>
-              <p className="mt-1 text-sm text-blue-100">{thaiToday()} · ภาพรวมการเข้าพื้นที่ของบุคคลภายนอก{unitOnly && ' · เฉพาะคำขอของฝ่ายคุณ'}</p>
+              <p className="mt-1 text-sm text-blue-100">{past ? <><b className="text-white">ดูย้อนหลัง {thaiDay(day)}</b> · ป้อม 1</> : <>{thaiDay()} · ภาพรวมการเข้าพื้นที่ของบุคคลภายนอก</>}{unitOnly && ' · เฉพาะคำขอของฝ่ายคุณ'}</p>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium ring-1 ring-white/25">
-                <Radio className="h-3.5 w-3.5 animate-pulse text-emerald-300" /> อัปเดตอัตโนมัติ
-              </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-2 rounded-full bg-white/15 py-1 pl-3 pr-1 text-xs font-medium ring-1 ring-white/25">
+                <CalendarDays className="h-3.5 w-3.5 shrink-0" /> <span className="whitespace-nowrap">ดูวันที่</span>
+                <DateInput value={day || today} max={today} clearable={false} aria-label="ดูวันที่"
+                  onChange={(e) => setDay(e.target.value && e.target.value < today ? e.target.value : '')}
+                  className="h-7 w-36 rounded-full border-0 bg-white px-3 text-xs text-navy-800" />
+              </label>
+              {past ? (
+                <button onClick={() => setDay('')} className="rounded-full bg-white/15 px-3 py-1 text-xs font-medium ring-1 ring-white/25 hover:bg-white/25">กลับวันนี้</button>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium ring-1 ring-white/25">
+                  <Radio className="h-3.5 w-3.5 animate-pulse text-emerald-300" /> อัปเดตอัตโนมัติ
+                </span>
+              )}
               {hasRole('HR') && (
                 <a href="#export" className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-brand-700 shadow hover:bg-blue-50">
                   <Download className="h-4 w-4" /> ส่งออกข้อมูล
@@ -215,12 +242,12 @@ export default function ReportsPage() {
           {/* proportion of today's people */}
           <div className="mt-5">
             <div className="flex h-3 overflow-hidden rounded-full bg-white/15">
-              {g && gateTotal > 0 && gateStats.slice(0, 3).map((k) => (
+              {gateTotal > 0 && barStats.map((k) => (
                 <div key={k.label} className="h-full transition-all" style={{ width: `${((k.n ?? 0) / gateTotal) * 100}%`, backgroundColor: k.bar }} />
               ))}
             </div>
             <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-blue-100">
-              {gateStats.slice(0, 3).map((k) => (
+              {barStats.map((k) => (
                 <span key={k.label} className="inline-flex items-center gap-1.5"><span className={cx('h-2.5 w-2.5 rounded-full', k.dot)} />{k.label} {gateTotal ? Math.round(((k.n ?? 0) / gateTotal) * 100) : 0}%</span>
               ))}
             </div>

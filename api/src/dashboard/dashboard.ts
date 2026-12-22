@@ -1,4 +1,4 @@
-import { Controller, Get, Injectable, Query, Res } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Injectable, Query, Res } from '@nestjs/common';
 import { Prisma, RequestStatus } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { cameWith, entranceInPlates } from '../common/plates';
@@ -151,6 +151,34 @@ export class DashboardService {
       this.prisma.visitorType.findMany({ orderBy: { sortOrder: 'asc' } }),
     ]);
     return types.map((t) => ({ name: t.name, count: groups.find((g) => g.visitorTypeId === t.id)?._count ?? 0 }));
+  }
+
+  /** A past day at ป้อม 1: expected that day, came in, went out, and who never came. */
+  async gateDay(user: AuthUser, date: string) {
+    const scope = await this.gateScope(user);
+    const day = parseDateOnly(date);
+    const start = new Date(`${date}T00:00:00+07:00`);
+    const end = new Date(start.getTime() + 24 * 3600 * 1000);
+    const logs = (direction: 'IN' | 'OUT') =>
+      this.prisma.gateLog.findMany({
+        where: { direction, loggedAt: { gte: start, lt: end }, NOT: { gate: 'FACTORY' }, visitor: { request: scope } },
+        select: { visitorId: true },
+        distinct: ['visitorId'],
+      });
+    const [expected, came, left] = await Promise.all([
+      this.prisma.requestVisitor.findMany({
+        where: {
+          request: { AND: [scope], status: { in: ['APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'] }, visitDateFrom: { lte: day }, visitDateTo: { gte: day },
+            NOT: { selfSubmitted: true, visitDateFrom: { lt: day } } },
+        },
+        select: { id: true },
+      }),
+      logs('IN'),
+      logs('OUT'),
+    ]);
+    const cameIds = new Set(came.map((c) => c.visitorId));
+    const noShow = expected.filter((v) => !cameIds.has(v.id)).length;
+    return { date, expected: expected.length, came: came.length, left: left.length, noShow };
   }
 
   /** People at the gates today: still expected, inside now, already left (ป้อม 1 exits), and the total. */
@@ -486,6 +514,15 @@ export class DashboardController {
   @Roles('HR') // รายงาน: HR + ADMIN only (user, 18 ธ.ค. 2569)
   gateToday(@CurrentUser() user: AuthUser) {
     return this.dashboard.gateToday(user);
+  }
+
+  /** ดูย้อนหลัง: one past day at ป้อม 1 (user, 22 ธ.ค. 2569) */
+  @Get('gate-day')
+  @Roles('HR')
+  gateDay(@CurrentUser() user: AuthUser, @Query('date') date: string | undefined) {
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) throw new BadRequestException('วันที่ไม่ถูกต้อง');
+    if (date > todayBkk()) throw new BadRequestException('เลือกได้แค่วันนี้หรือย้อนหลัง');
+    return this.dashboard.gateDay(user, date);
   }
 
   @Get('breakdown')

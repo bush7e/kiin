@@ -12,3 +12,5 @@ User: งานวันเดียวทำไม่ทัน อยากใ�
 - Notifications type `EXTENDED`: every HR user, the approving manager (`approverId`) and the host when HR did it; ผู้ติดตามคำขอ via `track`.
 - Everything that reads the visit window (gate deny/time warning, overstay deadline, passes, training link, hourly close job) simply uses the new values.
 - Tested 22 ธ.ค. 2569 on demo 2569/0084: 403 for another requester, 400 for past date / end ≤ start / self-submit / no change, EXPIRED → APPROVED, browser dialog on mobile width.
+
+**ผลอบรมขยายตาม (user, 22 ธ.ค. 2569):** ชุดอบรมที่ใช้ได้ "ถึงวันสุดท้ายที่ขอเข้า" (`validUntilVisitEnd`, ผู้มาเยือน 4 กลุ่ม) — `extend()` เลื่อน `trainingAttempt.expiresAt` ของผลผ่านที่ผูกกับคำขอนี้ไปเป็นวันสุดท้ายใหม่ (เลื่อนออกเท่านั้น) ไม่งั้นป้อม 2 จะขึ้น "ยังไม่อบรม" ในวันที่ขยาย. ผู้รับเหมา (365 วัน) / ชุด 30 วัน ไม่เกี่ยว. ทดสอบ: ผลอบรมทดสอบบน 2569/0084 เลื่อน 24→26 ธ.ค. แล้วลบทิ้ง (คำขอเดโมนี้ตอนนี้ถึง 26 ธ.ค.).

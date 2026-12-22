@@ -40,6 +40,7 @@
 | [features/self-submit.md](features/self-submit.md) | ยื่นเองที่ป้อม: รถส่งของ / น้ำตาล-โมลาส-ไม้สับ / น้ำมัน-สารเคมี กรอกเองไม่ต้อง login ได้ QR ทันที, ป้อม 2 รอ จป. + อบรม, หน้าประเมินแยก 2 กล่อง |
 | [features/late-visitors.md](features/late-visitors.md) | เพิ่มผู้เข้าพื้นที่หน้างาน (NEW) |
 | [features/extend-visit.md](features/extend-visit.md) | ผู้พาเข้าขยายวัน/เวลาเข้าพื้นที่เอง ไม่ต้องอนุมัติ |
+| [features/report-past-day.md](features/report-past-day.md) | หน้ารายงานเลือกดูวันย้อนหลังที่ป้อม 1 |
 | [features/safety-training.md](features/safety-training.md) | อบรมความปลอดภัย: ชุดอบรม, แบบทดสอบ, ลิงก์ให้ทำเอง, Cloudflare tunnel |
 | [features/people-search.md](features/people-search.md) | ค้นหาบุคคล, ประวัติอบรม/ใบรับรอง, Excel |
 | [features/behaviour-notes.md](features/behaviour-notes.md) | ประวัติพฤติกรรม (HR บันทึก, เตือนอย่างเดียว) |

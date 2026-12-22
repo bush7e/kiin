@@ -662,6 +662,16 @@ export class RequestsService {
         comment: `ขยายถึง ${now} (เดิม ${was})${reason ? ` · ${reason}` : ''}`,
         data: { visitDateTo: parseDateOnly(dto.visitDateTo), timeFrom: dto.timeFrom, timeTo: dto.timeTo },
       });
+      // Passes that last "until the last day of the visit" follow the new last day, or ป้อม 2 would refuse
+      // the visitors on the added days (user, 22 ธ.ค. 2569). Only ever lengthened here.
+      const newEnd = parseDateOnly(dto.visitDateTo);
+      const visitEndSets = await tx.trainingSet.findMany({ where: { validUntilVisitEnd: true }, select: { id: true } });
+      if (visitEndSets.length) {
+        await tx.trainingAttempt.updateMany({
+          where: { requestId: id, passed: true, setId: { in: visitEndSets.map((s) => s.id) }, expiresAt: { lt: newEnd } },
+          data: { expiresAt: newEnd },
+        });
+      }
       await tx.auditLog.create({
         data: {
           userId: user.id, entity: 'request', entityId: String(id), action: 'EXTEND',
