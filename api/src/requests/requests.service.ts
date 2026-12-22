@@ -10,7 +10,7 @@ import { NotificationsService } from '../notifications/notifications';
 import { officeOnly, inviteVisitors, TrainingService } from '../training/training';
 import { WorkflowService } from './workflow.service';
 import { entranceInLog, overMinutes, stayDeadline } from '../gate/overtime';
-import { AddVisitorDto, AttachmentMetaDto, ListQuery, RequestDto } from './dto';
+import { AddVisitorDto, AttachmentMetaDto, ExtendDto, ListQuery, RequestDto } from './dto';
 import { randomBytes } from 'node:crypto';
 import { maskIdCard, normalizeIdCard, validIdCard } from '../common/idcard';
 import { readIdCard } from '../common/idcard-ocr';
@@ -629,6 +629,56 @@ export class RequestsService {
       });
     }
     return { id: v.id, fullName: v.fullName, trainingCode: v.trainingCode };
+  }
+
+  /**
+   * ขยายวัน/เวลา (user, 22 ธ.ค. 2569): the host (or HR) moves the last day and/or the daily hours. No approval, no limit;
+   * a closed request (เสร็จสิ้น / หมดอายุ) opens again with the same QR. HR, the approving manager and the trackers are told.
+   */
+  async extend(user: AuthUser, id: number, dto: ExtendDto) {
+    const today = todayBkk();
+    const th = (d: string) => { const [y, m, dd] = d.split('-').map(Number); return `${dd}/${m}/${y + 543}`; };
+    const out = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM requests WHERE id = ${id} FOR UPDATE`;
+      const req = await tx.request.findUnique({ where: { id } });
+      if (!req) throw new NotFoundException('ไม่พบคำขอ');
+      if (req.requesterId !== user.id && !hasRole(user, 'HR')) throw new ForbiddenException('ขยายวัน/เวลาได้เฉพาะพนักงานผู้พาเข้าของคำขอนี้ หรือ HR');
+      if (req.selfSubmitted) throw new BadRequestException('คำขอที่ยื่นเองที่ป้อมขยายไม่ได้ — กรุณายื่นใหม่');
+      if (!['APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'].includes(req.status)) throw new BadRequestException('ขยายได้เฉพาะคำขอที่อนุมัติแล้ว');
+      const oldTo = dateOnly(req.visitDateTo);
+      if (isNaN(parseDateOnly(dto.visitDateTo).getTime())) throw new BadRequestException('วันที่ไม่ถูกต้อง');
+      if (dto.visitDateTo < oldTo) throw new BadRequestException('วันสิ้นสุดใหม่ต้องไม่ก่อนวันสิ้นสุดเดิม');
+      if (dto.visitDateTo < today) throw new BadRequestException('วันสิ้นสุดใหม่ต้องไม่ก่อนวันนี้');
+      if (dto.timeTo <= dto.timeFrom) throw new BadRequestException('เวลาสิ้นสุดต้องหลังเวลาเริ่ม');
+      if (dto.visitDateTo === oldTo && dto.timeFrom === req.timeFrom && dto.timeTo === req.timeTo) throw new BadRequestException('วันและเวลาเหมือนเดิม — ยังไม่ได้เปลี่ยนอะไร');
+      // A closed request opens again: someone came before → กำลังเข้าพื้นที่, nobody came → อนุมัติแล้ว.
+      const came = await tx.gateLog.count({ where: { visitor: { requestId: id } } });
+      const to: RequestStatus = ['COMPLETED', 'EXPIRED'].includes(req.status) ? (came ? 'IN_PROGRESS' : 'APPROVED') : req.status;
+      const was = `${th(oldTo)} ${req.timeFrom}-${req.timeTo} น.`;
+      const now = `${th(dto.visitDateTo)} ${dto.timeFrom}-${dto.timeTo} น.`;
+      const reason = dto.reason?.trim() || null;
+      await this.workflow.transition(tx, req, {
+        to, step: 'REQUESTER', action: 'EXTEND', actorId: user.id,
+        comment: `ขยายถึง ${now} (เดิม ${was})${reason ? ` · ${reason}` : ''}`,
+        data: { visitDateTo: parseDateOnly(dto.visitDateTo), timeFrom: dto.timeFrom, timeTo: dto.timeTo },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: user.id, entity: 'request', entityId: String(id), action: 'EXTEND',
+          oldData: { visitDateTo: oldTo, timeFrom: req.timeFrom, timeTo: req.timeTo, status: req.status },
+          newData: { visitDateTo: dto.visitDateTo, timeFrom: dto.timeFrom, timeTo: dto.timeTo, status: to, reason },
+        },
+      });
+      return { req, now, was, reason, to };
+    });
+    const { req, now, was, reason } = out;
+    const title = `ขยายวัน/เวลาเข้าพื้นที่ · ${req.requestNo}`;
+    const message = `${user.fullName} ขยายถึง ${now} (เดิม ${was}) — ${req.applicantOrg}${reason ? ` · ${reason}` : ''}`;
+    await this.notify.toRole('HR', { requestId: id, type: 'EXTENDED', title, message });
+    const others = [...new Set([req.approverId, req.requesterId])].filter((x): x is number => !!x && x !== user.id);
+    if (others.length) await this.notify.toUsers(others, { requestId: id, type: 'EXTENDED', title, message });
+    await this.workflow.track(req, 'EXTENDED', 'ขยายวัน/เวลาเข้าพื้นที่', `ขยายถึง ${now} (เดิม ${was})`);
+    return { status: out.to };
   }
 
   private async ownedEditable(user: AuthUser, id: number) {

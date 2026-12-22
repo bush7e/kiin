@@ -183,3 +183,11 @@ export class HistoryPersonDto {
   @IsString() @MaxLength(200) fullName: string;
   @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) birthDate: string;
 }
+
+/** The host extends the visit (user, 22 ธ.ค. 2569): no approval, takes effect at once. */
+export class ExtendDto {
+  @Matches(DATE, { message: 'วันที่ไม่ถูกต้อง' }) visitDateTo: string;
+  @Matches(TIME, { message: 'เวลาไม่ถูกต้อง' }) timeFrom: string;
+  @Matches(TIME, { message: 'เวลาไม่ถูกต้อง' }) timeTo: string;
+  @IsOptional() @IsString() @MaxLength(500) reason?: string;
+}

@@ -12,6 +12,7 @@
   no set / set switched off = no check; จป.'s tick "เคยมาแล้ว" counts as trained). The same QR is used; nothing is reissued.
 - จป.'s result never changes the request status: PASS / CONDITIONAL → `PASS`; ไม่อนุญาต → `REJECT` (ป้อม 1 keeps working, จป. may assess again);
   ส่งกลับแก้ไข → only while nobody has come through a gate: RETURNED, all QR tokens cleared, the whole chain runs again (our choice, not asked).
+- **ขยายวัน/เวลา (user, 22 ธ.ค. 2569):** host/HR extends an approved or closed request with no approval; see [extend-visit](features/extend-visit.md).
 - **ผู้มาเยือนกรอกเองผ่านลิงก์ (user, 21 ธ.ค. 2569):** optional step before the request; the employee accepts and completes it, then the chain is the same. See [visitor-invites](features/visitor-invites.md).
 - **ยื่นเองที่ป้อม (user, 18 ธ.ค. 2569):** ส่งของ / น้ำตาล-โมลาส-ไม้สับ / น้ำมัน-สารเคมี skip host, manager and HR — APPROVED + QR at submit, WAIT for จป.; no RETURN. See [features/self-submit.md](features/self-submit.md).
 - Switch `workflow.safetyStep` off: `safetyState` stays null, so ป้อม 2 needs training only.

@@ -17,7 +17,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
 import { idCardCopyOptions, uploadOptions } from '../common/files';
-import { AddVisitorDto, ApproveDto, HistoryCheckDto, AssessDto, AttachmentMetaDto, CancelDto, HrReviewDto, ListQuery, RequestDto, SubmitDto } from './dto';
+import { AddVisitorDto, ApproveDto, HistoryCheckDto, AssessDto, AttachmentMetaDto, CancelDto, ExtendDto, HrReviewDto, ListQuery, RequestDto, SubmitDto } from './dto';
 import { buildFormPdf, FormData } from './form-pdf';
 import { RequestsService } from './requests.service';
 import { WorkflowService } from './workflow.service';
@@ -94,6 +94,12 @@ export class RequestsController {
   @Post(':id/visitors')
   addVisitor(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: AddVisitorDto) {
     return this.requests.addVisitor(user, id, dto);
+  }
+
+  /** ขยายวัน/เวลา — the host or HR, no approval (user, 22 ธ.ค. 2569). */
+  @Post(':id/extend')
+  extend(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: ExtendDto) {
+    return this.requests.extend(user, id, dto);
   }
 
   @Post(':id/submit')

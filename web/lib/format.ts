@@ -65,6 +65,7 @@ export const ACTION_LABEL: Record<string, string> = {
   ENTER: 'เริ่มเข้าพื้นที่',
   EXPIRE: 'หมดอายุ',
   COMPLETE: 'ปิดคำขอ',
+  EXTEND: 'ขยายวัน/เวลา',
 };
 
 export const STEP_LABEL = { REQUESTER: 'ผู้ขออนุญาต', SAFETY: 'จป.', APPROVER: 'ผู้จัดการฝ่าย', HR: 'ผู้จัดการฝ่าย HR', SYSTEM: 'ระบบ' };

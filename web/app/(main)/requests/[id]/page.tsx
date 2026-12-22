@@ -26,6 +26,7 @@ import { use, useState, type ReactNode } from 'react';
 import { Alert, Button, Card, cx, LinkButton, Modal, RiskBadge, Spinner, StatusBadge, Table, HeroDecor } from '@/components/ui';
 import { TrainingPanel } from '@/components/training';
 import { AddVisitorButton, NewTag } from '@/components/add-visitor';
+import { ExtendVisitButton } from '@/components/extend-visit';
 import { canDeleteRequest, DeleteRequestModal } from '@/components/delete-request';
 import { isAssessable, SafetyChip } from '@/components/safety-state';
 import { ZoneCardChip, ZoneCardInfo } from '@/components/zone-card';
@@ -78,6 +79,8 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
   // มาเพิ่มหน้างาน (user, 14 ธ.ค. 2569): host/admin, approved and not yet over, only when the request has a training set that is on.
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
   const canAddLate = (isOwner || hasRole('HR')) && ['APPROVED', 'IN_PROGRESS'].includes(r.status) && today <= r.visitDateTo.slice(0, 10);
+  // ขยายวัน/เวลา (user, 22 ธ.ค. 2569): host/HR, approved or already closed, no approval, no limit.
+  const canExtend = (isOwner || hasRole('HR')) && !r.selfSubmitted && ['APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'].includes(r.status);
   const assessment = r.assessments[0];
   const anyFactory = r.visitors.some((v) => v.factoryAccess ?? r.factoryAccess);
   const criteria = master.data?.riskCriteria;
@@ -180,7 +183,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
 
       <div className="grid gap-5 xl:grid-cols-[1fr_360px]">
         <div className="min-w-0 space-y-5">
-          <Card title="ส่วนที่ 1: ข้อมูลทั่วไป">
+          <Card title="ส่วนที่ 1: ข้อมูลทั่วไป" actions={canExtend && <ExtendVisitButton r={r} onDone={() => void reload()} />}>
             <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
               <Info label="วันที่เข้าพื้นที่">{fmtVisitDate(r)}</Info>
               <Info label="เวลา">{fmtWindow(r)}</Info>

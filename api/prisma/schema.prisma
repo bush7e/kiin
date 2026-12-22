@@ -61,6 +61,7 @@ enum ActionType {
   ENTER
   EXPIRE
   COMPLETE
+  EXTEND // ผู้พาเข้าขยายวัน/เวลา (ไม่ต้องอนุมัติ)
 }
 
 enum AssessmentResult {
