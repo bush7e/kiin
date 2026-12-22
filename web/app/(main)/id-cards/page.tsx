@@ -1,6 +1,7 @@
 'use client';
 
 import { DateInput } from '@/components/date-input';
+import { IdNumber } from '@/components/id-number';
 import { Check, CheckCircle2, Copy, IdCard, RotateCcw, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -11,7 +12,7 @@ import { useRemembered } from '@/lib/remember';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtDateTime } from '@/lib/format';
-import { cardDocName, fmtIdCard } from '@/lib/idcard';
+import { cardDocName } from '@/lib/idcard';
 import { fmtBirth } from '@/lib/person-key';
 
 interface Row {
@@ -90,7 +91,7 @@ function CardTable({ rows, busy, mark, offset }: { rows: Row[]; busy: number | n
               </td>
               <td><Copyable v={r.idCardName || r.fullName} copy={r.idCardName || r.fullName} /></td>
               <td>
-                <Copyable v={fmtIdCard(r.idCardNo)} copy={r.idCardNo} className="font-mono text-xs" />
+                <Copyable v={r.idCardNo && <IdNumber value={r.idCardNo} />} copy={r.idCardNo} className="text-xs" />
                 {r.idCardDocType === 'driving_licence' && <div className="mt-0.5"><span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-800 ring-1 ring-violet-200">ใบขับขี่แทนบัตร</span></div>}
                 {r.idCardCopyId && <div className="mt-0.5"><IdCardCopyLink copyId={r.idCardCopyId} className="inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline"><IdCard className="h-3.5 w-3.5" /> ดูรูปบัตร</IdCardCopyLink></div>}
               </td>
@@ -230,7 +231,7 @@ export default function IdCardsPage() {
 
                 <div className="mt-3 grid gap-3 rounded-xl bg-white p-3 ring-1 ring-slate-200 sm:grid-cols-2 lg:grid-cols-5">
                   <Field label="ชื่อตามบัตร" value={r.idCardName || r.fullName} copy={r.idCardName || r.fullName} />
-                  <Field label="เลขบัตรประชาชน / พาสปอร์ต" value={fmtIdCard(r.idCardNo)} copy={r.idCardNo} className="font-mono" />
+                  <Field label="เลขบัตรประชาชน / พาสปอร์ต" value={r.idCardNo && <IdNumber value={r.idCardNo} />} copy={r.idCardNo} />
                   <Field label="วันเกิด" value={r.birthDate ? fmtBirth(r.birthDate) : null} copy={r.birthDate ? fmtBirth(r.birthDate) : null} />
                   <Field label="อายุ" value={r.age != null ? `${r.age} ปี` : null} />
                   <Field label={`วัน${cardDocName(r.idCardDocType)}หมดอายุ`} value={r.idCardExpiry ? `${fmtBirth(r.idCardExpiry)}${r.expired ? ' (หมดอายุแล้ว)' : ''}` : null}

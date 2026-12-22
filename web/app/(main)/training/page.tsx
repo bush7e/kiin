@@ -25,7 +25,7 @@ import { Alert, Button, Card, cx, Field, Modal, PageHeader, Spinner } from '@/co
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtDate, fmtDateTime } from '@/lib/format';
-import { fmtIdCard } from '@/lib/idcard';
+import { IdNumber } from '@/components/id-number';
 import { fmtBirth } from '@/lib/person-key';
 import { BirthDateInput } from '@/components/BirthDateInput';
 
@@ -515,7 +515,7 @@ function ManualCard({ sets, rows, onSaved }: { sets: TSet[]; rows: ManualRow[]; 
             {rows.map((r) => (
               <li key={r.id} className="flex flex-wrap items-baseline gap-x-2 rounded-xl bg-slate-50 px-3 py-2">
                 <b className="text-slate-800">{r.fullName}</b>
-                <span className="font-mono text-xs text-slate-500">{r.idCardNo.startsWith('N:') ? 'ชื่ออย่างเดียว' : r.idCardNo.startsWith('P:') ? `เกิด ${fmtBirth(r.idCardNo.split('|')[1])}` : fmtIdCard(r.idCardNo)}</span>
+                <span className="font-mono text-xs text-slate-500">{r.idCardNo.startsWith('N:') ? 'ชื่ออย่างเดียว' : r.idCardNo.startsWith('P:') ? `เกิด ${fmtBirth(r.idCardNo.split('|')[1])}` : <IdNumber value={r.idCardNo} />}</span>
                 <span className="text-xs text-slate-600">· {r.setName} · โดย {r.by} {fmtDateTime(r.finishedAt)}{r.expiresAt && ` · ถึง ${fmtDate(r.expiresAt)}`}</span>
                 {r.note && <span className="w-full text-xs text-slate-500">{r.note}</span>}
               </li>

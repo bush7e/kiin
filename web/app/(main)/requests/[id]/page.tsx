@@ -1,6 +1,7 @@
 'use client';
 
 import { askConfirm, showBringId, showMessage } from '@/components/confirm';
+import { IdNumber } from '@/components/id-number';
 import {
   ArrowLeft,
   Ban,
@@ -34,7 +35,6 @@ import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtBirth, nameKey } from '@/lib/person-key';
 import { ACTION_LABEL, fileSize, fmtDate, fmtDateTime, fmtVisitDate, fmtWindow, RESULT_LABEL, STEP_LABEL } from '@/lib/format';
-import { fmtIdCard } from '@/lib/idcard';
 import { GATE_SHORT } from '@/lib/geo';
 import { IdCardCopyLink } from '@/components/idcard-copy';
 import { PhotoLink } from '@/components/photo-viewer';
@@ -215,7 +215,7 @@ export default function RequestDetailPage({ params }: { params: Promise<{ id: st
                   </td>
                   <td className="min-w-36 px-3 py-2 text-[13px]">{visitorTypeText(v) ?? '-'}</td>
                   <td className="whitespace-nowrap px-3 py-2">{v.birthDate ? <>{fmtBirth(v.birthDate)}<div className="text-xs text-slate-500">{v.age != null && `${v.age} ปี`}</div></> : v.age != null ? `${v.age} ปี` : '-'}</td>
-                  {showId && <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px]">{fmtIdCard(v.idCardNo) || <span className="font-sans text-xs text-slate-400">รปภ. บันทึกตอนเข้า</span>}</td>}
+                  {showId && <td className="whitespace-nowrap px-3 py-2 text-[13px]"><IdNumber value={v.idCardNo} empty={<span className="text-xs text-slate-400">รปภ. บันทึกตอนเข้า</span>} /></td>}
                   {hasCopies && <td className="whitespace-nowrap px-3 py-2">
                     {v.idCardCopyId ? (
                       <IdCardCopyLink copyId={v.idCardCopyId} className="inline-flex items-center gap-1 text-brand-700 hover:underline">

@@ -1,6 +1,7 @@
 'use client';
 
 import { DateInput } from '@/components/date-input';
+import { IdNumber } from '@/components/id-number';
 import { Car, ChevronRight, FileSpreadsheet, Search, Truck, X, UserSearch } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -11,7 +12,7 @@ import { Alert, Avatar, Card, Empty, PageHeader, Pager, Spinner } from '@/compon
 import { useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtDate } from '@/lib/format';
-import { cardDocName, fmtIdCard } from '@/lib/idcard';
+import { cardDocName } from '@/lib/idcard';
 import { fmtBirth } from '@/lib/person-key';
 import { cx } from '@/components/ui';
 import { withBase } from '@/lib/base-path';
@@ -156,7 +157,7 @@ export default function PeoplePage() {
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <span className="font-semibold text-navy-800">{p.fullName}</span>
                       <SelfTag p={p} />
-                      {p.idCardNo ? <span className="font-mono text-xs text-slate-500">{fmtIdCard(p.idCardNo)}</span> : <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-700">ยังไม่มีเลขบัตร</span>}
+                      {p.idCardNo ? <IdNumber value={p.idCardNo} className="text-xs text-slate-500" /> : <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-700">ยังไม่มีเลขบัตร</span>}
                       {p.birthDate && <span className="text-xs text-slate-500">เกิด {fmtBirth(p.birthDate)}</span>}
                       {p.age != null && <span className="text-xs text-slate-500">อายุ {p.age} ปี</span>}
                       {p.cardExpiry && <span className={cx('text-xs', p.cardExpiry < new Date().toISOString().slice(0, 10) ? 'font-semibold text-red-600' : 'text-slate-500')}>{cardDocName(p.cardDoc)}หมดอายุ {fmtBirth(p.cardExpiry)}</span>}
@@ -224,7 +225,7 @@ function PeopleTable({ people, offset }: { people: Person[]; offset: number }) {
                 </div>
               </td>
               <td className="whitespace-nowrap">
-                {p.idCardNo ? <span className="font-mono text-xs">{fmtIdCard(p.idCardNo)}</span> : <span className="text-xs text-slate-400">ยังไม่มี</span>}
+                {p.idCardNo ? <IdNumber value={p.idCardNo} className="text-xs" /> : <span className="text-xs text-slate-400">ยังไม่มี</span>}
                 {p.cardExpiry && <div className={cx('text-xs', p.cardExpiry < today ? 'font-semibold text-red-600' : 'text-slate-500')}>หมดอายุ {fmtBirth(p.cardExpiry)}</div>}
               </td>
               <td className="whitespace-nowrap text-xs">{p.birthDate ? fmtBirth(p.birthDate) : '-'}{p.age != null && <div className="text-slate-500">{p.age} ปี</div>}</td>

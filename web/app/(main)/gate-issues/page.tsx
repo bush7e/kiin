@@ -1,6 +1,7 @@
 'use client';
 
 import { DateInput } from '@/components/date-input';
+import { IdNumber } from '@/components/id-number';
 import { AlertTriangle, Building2, Camera, Car, CheckCircle2, ClipboardPen, Clock, CreditCard, ExternalLink, Eye, Phone, Search, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -10,7 +11,6 @@ import { Alert, Button, Card, cx, Empty, Modal, PageHeader, Spinner, HeroDecor, 
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtDateTime, fmtVisitDate, fmtWindow } from '@/lib/format';
-import { fmtIdCard } from '@/lib/idcard';
 import { withBase } from '@/lib/base-path';
 
 /** ผลการตรวจสอบของ HR — HR records what they found; letting the person out stays with the guard ("ปกติ — ให้ออก"). */
@@ -276,7 +276,7 @@ function IssueDetail({ issue: i, onClose, onEdit }: { issue: Issue; onClose: () 
             </div>
             <div className="rounded-xl bg-slate-50 px-3 py-1.5">
               <div className="flex items-center gap-1 text-[11px] text-slate-500"><CreditCard className="h-3.5 w-3.5" /> เลขบัตรประชาชน</div>
-              <div className="font-mono text-sm font-semibold text-slate-800">{fmtIdCard(i.visitor.idCardNo) || '-'}</div>
+              <div className="text-sm font-semibold text-slate-800"><IdNumber value={i.visitor.idCardNo} empty="-" /></div>
             </div>
             {i.visitor.vehiclePlate ? <ThaiPlate plate={i.visitor.vehiclePlate} /> : <span className="inline-flex items-center gap-1 rounded-xl bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-500"><Car className="h-4 w-4" /> ไม่มีรถ</span>}
           </div>

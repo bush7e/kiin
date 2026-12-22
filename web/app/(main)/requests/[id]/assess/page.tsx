@@ -1,6 +1,7 @@
 'use client';
 
 import { askConfirm } from '@/components/confirm';
+import { IdNumber } from '@/components/id-number';
 import {
   AlertCircle,
   ArrowLeft,
@@ -32,7 +33,6 @@ import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { BehaviorLine, BehaviorTag, type BehaviorHit } from '@/components/behavior';
 import { fmtDate, fmtVisitDate, fmtWindow, RISK_LABEL } from '@/lib/format';
-import { fmtIdCard } from '@/lib/idcard';
 import type { AssessmentResult, Master, RequestDetail, RiskItem, RiskLevel } from '@/lib/types';
 import { withBase } from '@/lib/base-path';
 
@@ -479,7 +479,7 @@ function VisitorCheckCard({ v, onChanged, open, onToggle }: { v: VisitorCheckRow
       <div className="px-3 pb-3 sm:px-4 sm:pb-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-xs text-slate-500">{v.birthDate && <>เกิด {fmtBirth(v.birthDate)} · </>}<span className="font-mono">{fmtIdCard(v.idCardNo) || 'ยังไม่มีเลขบัตร (รปภ. กรอกที่ป้อม 1)'}</span></div>
+          <div className="text-xs text-slate-500">{v.birthDate && <>เกิด {fmtBirth(v.birthDate)} · </>}<IdNumber value={v.idCardNo} empty="ยังไม่มีเลขบัตร (รปภ. กรอกที่ป้อม 1)" /></div>
         </div>
         {v.canOpen && (
           <a href={withBase(`/people/${v.visitorId}`)} target="_blank" className="inline-flex items-center gap-1 rounded-lg bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-100">

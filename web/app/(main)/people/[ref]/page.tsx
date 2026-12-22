@@ -1,6 +1,7 @@
 'use client';
 
 import { DateInput } from '@/components/date-input';
+import { IdNumber } from '@/components/id-number';
 import { askConfirm } from '@/components/confirm';
 import { AlertTriangle, ArrowLeft, Car, CheckCircle2, FileText, GraduationCap, HelpCircle, History, IdCard, Pencil, Plus, Trash2, UserRound, XCircle, UserSearch } from 'lucide-react';
 import Link from 'next/link';
@@ -13,7 +14,7 @@ import { Alert, Button, Card, cx, Empty, Field, LinkButton, Modal, PageHeader, S
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtDate, fmtDateTime } from '@/lib/format';
-import { cardDocName, fmtIdCard } from '@/lib/idcard';
+import { cardDocName } from '@/lib/idcard';
 import type { CameWith, RequestStatus } from '@/lib/types';
 import { fmtBirth } from '@/lib/person-key';
 import { withBase } from '@/lib/base-path';
@@ -115,7 +116,7 @@ export default function PersonPage() {
               )}
             </div>
             <dl className="mt-2 grid grid-cols-1 gap-x-8 gap-y-1.5 text-sm sm:grid-cols-2">
-              <Info label="เลขบัตรประชาชน / พาสปอร์ต" value={fmtIdCard(data.idCardNo) || 'ยังไม่มี — รปภ. กรอกที่ป้อม 1'} mono={!!data.idCardNo} />
+              <Info label="เลขบัตรประชาชน / พาสปอร์ต" value={data.idCardNo ? <IdNumber value={data.idCardNo} /> : 'ยังไม่มี — รปภ. กรอกที่ป้อม 1'} />
               {data.card?.name && <Info label="ชื่อตามบัตร" value={data.card.name} />}
               <Info label="วันเกิด / อายุ" value={data.card?.birthDate ? `${fmtBirth(data.card.birthDate)}${data.card.age != null ? ` (${data.card.age} ปี)` : ''}` : data.card?.age != null ? `${data.card.age} ปี` : '-'} />
               {data.card?.docType && <Info label="เอกสารที่ใช้" value={cardDocName(data.card.docType)} />}
@@ -262,7 +263,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub: string
   );
 }
 
-function Info({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function Info({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
   return (
     <div className="min-w-0">
       <dt className="text-xs text-slate-500">{label}</dt>

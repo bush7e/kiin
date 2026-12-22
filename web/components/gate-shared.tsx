@@ -1,6 +1,7 @@
 'use client';
 
 import { DateInput } from '@/components/date-input';
+import { IdNumber } from '@/components/id-number';
 import { showMessage } from '@/components/confirm';
 import { AlertTriangle, BadgeCheck, Ban, BookOpen, Briefcase, MoreHorizontal, Package, Camera, Car, CheckCircle2, ClipboardCheck, Clock, CreditCard, IdCard, LogIn, LogOut, Pencil, Phone, ShieldAlert, Users, XCircle } from 'lucide-react';
 import dynamic from 'next/dynamic';
@@ -488,7 +489,7 @@ function IdCardCell({ v, canEdit, onDone }: { v: Visitor; canEdit: boolean; onDo
   return (
     <span className="inline-flex flex-col gap-0.5">
       <span className="inline-flex items-center gap-1.5">
-        <span className="font-mono text-[13px] font-semibold tracking-wide text-navy-800">{fmtIdCard(v.idCardNo)}</span>
+        <IdNumber value={v.idCardNo} className="text-[13px] font-semibold tracking-wide text-navy-800" />
         {canEdit && <button type="button" onClick={() => { setValue(v.idCardNo && !/x/i.test(v.idCardNo) ? v.idCardNo : ''); setPassport(!/^[\dx]{13}$/i.test(v.idCardNo ?? '')); setEditing(true); }} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-brand-600" aria-label="แก้ไขเลขบัตร"><Pencil className="h-3.5 w-3.5" /></button>}
       </span>
       {v.idCardExpiry && <span className={cx('text-xs', expired ? 'font-semibold text-red-600' : 'text-slate-500')}>{cardDocName(v.idCardDocType)}หมดอายุ {fmtBirth(v.idCardExpiry)}{expired && ' — หมดอายุแล้ว'}</span>}
