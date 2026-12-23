@@ -299,7 +299,7 @@ function Passes({ r, untrained }: { r: Pass; untrained: number }) {
         {passes.map((p) => (
           <div key={p.id} className="flex w-full flex-col items-center gap-2">
             <PassCard cardId={p.id} requestNo={r.requestNo} checkNo={p.checkNo} passLabel={p.passLabel} org={r.applicantOrg} note={p.note} token={p.token} zone={p.zone} plate={p.plate}
-              people={p.people.map((v) => ({ key: v.id, fullName: v.fullName, position: v.position }))} photoRequested={r.photoRequested} risk={r.risk}
+              people={p.people.map((v) => ({ key: v.id, fullName: v.fullName, position: v.position, code: v.trainingCode }))} photoRequested={r.photoRequested} risk={r.risk}
               rows={<>
                 <PassRow label="วัน-เวลา">{fmtVisitDate(r)} · {fmtWindow(r)}</PassRow>
                 <PassRow label="ผู้พาเข้า">{r.requester.fullName}{r.requester.phone && <span className="font-normal text-slate-500"> · โทร {r.requester.phone}</span>}</PassRow>

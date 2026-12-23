@@ -12,6 +12,7 @@ import { NotificationsService } from '../notifications/notifications';
 import { publicUrl, TrainingService } from '../training/training';
 import { RequestDto } from './dto';
 import { RequestsService } from './requests.service';
+import { plateDigits } from './self-repeat';
 
 /**
  * ยื่นเองที่ป้อม (user, 18 ธ.ค. 2569) — ส่งของ / พัสดุ, รับ-ส่งน้ำตาล / โมลาส / ไม้สับ, ส่งน้ำมันและสารเคมี.
@@ -129,6 +130,20 @@ export class SelfService {
     });
     const card = cards.find((c) => sameNames(c.visitors.map((v) => v.fullName)) && c.vehicles.some((x) => plateKey(x.plate) === plateKey(dto.plate)));
     if (card?.selfToken) return { token: card.selfToken, existing: true };
+    // Same car (plate digits) and the same people (birth dates), still good today — even if the name, plate or phone is typed
+    // differently this time (user, 23 ธ.ค. 2569: one driver made 5 requests in a day) → the card they already have.
+    const digits = plateDigits(dto.plate);
+    if (digits) {
+      const births = people.map((p) => p.birthDate);
+      const mates = await this.prisma.request.findMany({
+        where: { selfSubmitted: true, status: { in: ['APPROVED', 'IN_PROGRESS'] }, visitDateTo: { gte: parseDateOnly(today) }, trainingSetId: set.id, visitors: { some: { birthDate: { in: births.map(parseDateOnly) } } } },
+        select: { selfToken: true, visitors: { select: { birthDate: true } }, vehicles: { select: { plate: true } } },
+        orderBy: { id: 'desc' },
+      });
+      const same = mates.find((c) => c.vehicles.some((x) => plateDigits(x.plate) === digits) && c.visitors.length === people.length
+        && births.every((b) => c.visitors.some((v) => v.birthDate && dateOnly(v.birthDate) === b)));
+      if (same?.selfToken) return { token: same.selfToken, existing: true };
+    }
     const [byPhone, all] = await Promise.all([
       this.prisma.request.count({ where: { selfSubmitted: true, applicantPhone: dto.phone, createdAt: { gte: start } } }),
       this.prisma.request.count({ where: { selfSubmitted: true, createdAt: { gte: start } } }),

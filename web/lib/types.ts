@@ -108,6 +108,8 @@ export interface Visitor {
   pastIssues?: number;
   /** ที่ป้อม: เหตุผลที่ยังเข้าป้อม 2 ไม่ได้ (รอ จป. / ยังอบรมไม่ผ่าน); null = เข้าได้ */
   factoryBlock?: string | null;
+  /** ที่ป้อม: ยังไม่ผ่านการอบรม (ป้อม 2 แสดง QR อบรมของคนนี้ พร้อม trainingCode) */
+  untrained?: boolean;
   /** ประวัติพฤติกรรมที่ HR บันทึก (ที่ป้อม) — null = ไม่มี */
   behavior?: { count: number; categories: string[]; last: string | null } | null;
 }
@@ -155,6 +157,8 @@ export interface RequestSummary {
   /** /requests list: names and car plates (จป. queue, self-submitted box) */
   people?: string[];
   vehicles?: { plate: string }[];
+  /** จป. queue, self-submitted box: other requests the same day with the same plate digits / birth date (อาจยื่นซ้ำ) */
+  repeats?: { id: number; requestNo: string }[];
 }
 
 export interface Person {

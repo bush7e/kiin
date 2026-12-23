@@ -14,6 +14,7 @@ import { DONT_FORGET_ID } from '@/components/confirm';
 import { zoneCard } from '@/components/zone-card';
 import { Button, cx } from '@/components/ui';
 import { RISK_LABEL } from '@/lib/format';
+import { passUrl, usePublicBase } from '@/lib/public-base';
 
 const RISK_CHIP = {
   LOW: 'bg-green-50 text-green-700 ring-green-200',
@@ -101,7 +102,8 @@ export interface PassCardProps {
   /** true = บัตรเหลือง (โซนโรงงาน), false = บัตรเขียว, null = no zone chosen (plain blue) */
   zone: boolean | null;
   plate: string | null;
-  people: { key: string | number; fullName: string; position?: string | null }[];
+  /** code = เลขเข้าอบรม 6 หลัก, printed on บัตรเหลือง only (user, 23 ธ.ค. 2569) */
+  people: { key: string | number; fullName: string; position?: string | null; code?: string | null }[];
   /** the label/value rows under the people (วัน-เวลา, ผู้พาเข้า, พื้นที่ …) */
   rows: ReactNode;
   photoRequested: boolean;
@@ -123,6 +125,12 @@ const PASS_SHOWN_NAMES = 8;
 
 export function PassCard({ cardId, requestNo, checkNo, passLabel, org, note, token, zone, plate, people, rows, photoRequested, risk, status }: PassCardProps) {
   const card = zoneCard(zone);
+  // บัตรเหลือง: the QR is a link — the guard's scanner reads it as before, a phone camera opens the training (user, 23 ธ.ค. 2569)
+  const base = usePublicBase();
+  const qr = zone ? (base ? passUrl(base, token) : null) : token;
+  // เลขเข้าอบรม: typed on the login page → "เข้าอบรมและสอบ" (only the yellow pass needs training)
+  const codeOf = (v: { code?: string | null }) => (zone && v.code ? v.code : null);
+  const anyCode = people.some((v) => codeOf(v));
   return (
     <article id={cardId} className={cx('flex w-full max-w-sm flex-1 flex-col overflow-hidden rounded-3xl bg-white text-left print:shadow-none', card ? card.frame : 'shadow-lg ring-1 ring-slate-200 print:ring-slate-400')}>
       {/* web style (user, 19 ธ.ค. 2569): dark indigo header with the neon glow, the zone colour on a big panel over its edge.
@@ -183,7 +191,7 @@ export function PassCard({ cardId, requestNo, checkNo, passLabel, org, note, tok
               <span key={c} className={cx('absolute h-9 w-9', c, card?.corner ?? 'border-brand-500')} />
             ))}
             <div className="bg-white p-1">
-              <QRCodeSVG value={token} size={152} level="M" fgColor="#120c3a" />
+              {qr ? <QRCodeSVG value={qr} size={152} level="M" fgColor="#120c3a" /> : <div className="h-[152px] w-[152px] animate-pulse rounded bg-slate-100" />}
             </div>
           </div>
         </div>
@@ -227,7 +235,7 @@ export function PassCard({ cardId, requestNo, checkNo, passLabel, org, note, tok
               {(people.length > PASS_MAX_NAMES ? people.slice(0, PASS_SHOWN_NAMES) : people).map((v, i) => (
                 <li key={v.key} className="flex items-start gap-1.5 border-b border-slate-100 py-1" title={v.position ?? undefined}>
                   <span className="w-4 shrink-0 pt-px text-[11px] text-slate-400">{i + 1}</span>
-                  <span className="min-w-0 flex-1 text-[12px] font-medium leading-tight text-slate-800">{v.fullName}</span>
+                  <span className="min-w-0 flex-1 text-[12px] font-medium leading-tight text-slate-800">{v.fullName}{codeOf(v) && <span className="mt-0.5 block font-mono text-[11px] font-bold tracking-wider text-brand-700">อบรม {codeOf(v)}</span>}</span>
                 </li>
               ))}
             </ol>
@@ -245,12 +253,24 @@ export function PassCard({ cardId, requestNo, checkNo, passLabel, org, note, tok
                   <span className="min-w-0 flex-1">
                     <span className="block text-[13px] font-medium leading-tight text-slate-800">{v.fullName}{v.position && <span className="text-[11px] font-normal text-slate-500"> · {v.position}</span>}</span>
                   </span>
+                  {codeOf(v) && (
+                    <span className="shrink-0 text-right leading-tight">
+                      <span className="block text-[10px] text-slate-500">เลขเข้าอบรม</span>
+                      <span className="font-mono text-[15px] font-bold tracking-widest text-brand-700">{codeOf(v)}</span>
+                    </span>
+                  )}
                 </li>
               ))}
             </ol>
           )}
         </div>
 
+        {anyCode && (
+          <p className="mt-1.5 rounded-lg bg-brand-50 px-2.5 py-1.5 text-[11.5px] leading-snug text-brand-800 ring-1 ring-inset ring-brand-100">
+            {/* the address itself, so the driver knows where to go (user, 23 ธ.ค. 2569) */}
+            <b>อบรมก่อนเข้าโซนโรงงาน:</b> เปิด <b className="whitespace-nowrap font-mono">{base ? `${base.replace(/^https?:\/\//, '')}/train` : 'หน้าเว็บระบบ'}</b> แล้วใส่เลขเข้าอบรมของคุณ (หรือสแกน QR ด้วยกล้องมือถือ)
+          </p>
+        )}
         <dl className="mt-1 divide-y divide-slate-100 border-t border-slate-100">{rows}</dl>
       </div>
 

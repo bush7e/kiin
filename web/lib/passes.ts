@@ -4,7 +4,7 @@ interface PassSource {
   requestNo: string;
   factoryAccess: boolean | null;
   vehicles?: (PassCar & { plate: string; factoryAccess: boolean | null })[];
-  visitors: (PassPerson & { fullName: string; position?: string | null; factoryAccess?: boolean | null })[];
+  visitors: (PassPerson & { fullName: string; position?: string | null; factoryAccess?: boolean | null; trainingCode?: string | null })[];
 }
 
 /**

@@ -38,7 +38,7 @@ import { AuthUser, CurrentUser, Roles, hasRole } from '../common/auth';
 import { dateOnly, parseDateOnly, timeBkk, todayBkk } from '../common/dates';
 import { PrismaService } from '../common/prisma.service';
 import { WorkflowService } from '../requests/workflow.service';
-import { TrainingService } from '../training/training';
+import { publicUrl, TrainingService } from '../training/training';
 import { nameOnlyKey } from '../common/person-key';
 import { cameWith, entranceInPlates } from '../common/plates';
 import { typeLabel, typeLabels } from '../common/visitor-type';
@@ -150,7 +150,7 @@ const gateRequestInclude = {
   approver: { select: { fullName: true, position: true } },
   approvalDepartment: { select: { name: true } },
   areas: { include: { area: { select: { name: true } } } },
-  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, visitorType: { select: { name: true } }, visitorTypeOther: true, vehiclePlate: true, gateStatus: true, inFactory: true, handbookAt: true, addedLateAt: true, factoryAccess: true, vehicleId: true, trainingSetId: true, priorVisitChecked: true, trainingSet: { select: { isActive: true } }, idCardNo: true, age: true, birthDate: true, idCardName: true, idCardExpiry: true, idCardDocType: true, idCardCopyId: true, gateIssues: { where: { releasedAt: null }, ...openIssueSelect }, gateLogs: entranceInPlates } },
+  visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, visitorType: { select: { name: true } }, visitorTypeOther: true, vehiclePlate: true, gateStatus: true, inFactory: true, handbookAt: true, addedLateAt: true, factoryAccess: true, vehicleId: true, trainingSetId: true, priorVisitChecked: true, trainingSet: { select: { isActive: true } }, trainingCode: true, idCardNo: true, age: true, birthDate: true, idCardName: true, idCardExpiry: true, idCardDocType: true, idCardCopyId: true, gateIssues: { where: { releasedAt: null }, ...openIssueSelect }, gateLogs: entranceInPlates } },
   vehicles: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, plate: true, factoryAccess: true, factoryInAt: true, addedLateAt: true } },
   assessments: {
     where: { isCurrent: true },
@@ -988,6 +988,12 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
     // ป้อม 2 only: จป.'s result for the request, then each person's own training (user, 16 ธ.ค. 2569).
     const safetyBlock = r.visitors.some((v) => zoneOf(v)) ? this.safetyBlock(r) : null;
     const untrained = await this.untrainedReasons(r.visitors.filter((v) => zoneOf(v)));
+    // ป้อม 2 shows a QR for each untrained person: they scan it and train on their own phone right there (user, 23 ธ.ค. 2569)
+    // The list at the gate calls this for every request on each refresh: use the link and codes already loaded, and make them only when missing.
+    const codes = new Map(r.visitors.flatMap((v) => (v.trainingCode ? [[v.id, v.trainingCode] as const] : [])));
+    const link = !untrained.size ? null
+      : r.trainingLinkToken && [...untrained.keys()].every((id) => codes.has(id)) ? { token: r.trainingLinkToken, codes, base: publicUrl() }
+      : await this.training.ensureLink(r.id);
     return {
       id: r.id,
       requestNo: r.requestNo,
@@ -1020,6 +1026,7 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       factoryDenyReason: r.visitors.some((v) => zoneOf(v)) ? null : FACTORY_DENIED,
       safetyState: r.safetyState,
       safetyBlock,
+      trainingLink: link ? { token: link.token, base: link.base } : null,
       approval: r.approver ? { by: r.approver.fullName, position: r.approver.position, at: r.approvedAt } : null,
       assessment: r.assessments[0]
         ? { result: r.assessments[0].result, by: r.assessments[0].assessor.fullName, at: r.assessments[0].assessedAt }
@@ -1028,10 +1035,12 @@ export class GateService implements OnModuleInit, OnModuleDestroy {
       riskLevel: r.assessments[0]?.riskLevel ?? null,
       measures: r.assessments[0]?.measures.map((m) => m.measure.name) ?? [],
       riskConditions: r.assessments[0]?.result === 'CONDITIONAL' ? r.assessments[0].conditions : null,
-      visitors: r.visitors.map(({ gateIssues, gateLogs, trainingSet: _set, ...v }, i) => ({
+      visitors: r.visitors.map(({ gateIssues, gateLogs, trainingSet: _set, trainingCode: _code, ...v }, i) => ({
         ...v,
         cameWith: cameWith(v.vehiclePlate, gateLogs),
         factoryBlock: zoneOf(v) ? safetyBlock ?? untrained.get(v.id) ?? null : null,
+        untrained: untrained.has(v.id),
+        trainingCode: untrained.has(v.id) ? link?.codes.get(v.id) ?? null : null,
         visitorType: typeLabel(v),
         behavior: behavior[i].count ? behavior[i] : null,
         factoryAccess: zoneOf(v),

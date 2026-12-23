@@ -52,7 +52,7 @@ export default function PassesPage({ params }: { params: Promise<{ id: string }>
         {passes.map((p) => (
         <div key={p.id} className="flex w-full flex-col items-center gap-2 break-inside-avoid lg:[zoom:0.6] print:[zoom:1]">
           <PassCard cardId={p.id} requestNo={r.requestNo} checkNo={p.checkNo} passLabel={p.passLabel} org={r.applicantOrg} note={p.note} token={p.token} zone={p.zone} plate={p.plate}
-            people={p.people.map((v) => ({ key: v.id, fullName: v.fullName, position: v.position }))}
+            people={p.people.map((v) => ({ key: v.id, fullName: v.fullName, position: v.position, code: v.trainingCode }))}
             photoRequested={r.photoRequested} risk={r.assessments[0]?.riskLevel}
             rows={<>
               <PassRow label="วัน-เวลา">{fmtVisitDate(r)} · {fmtWindow(r)}</PassRow>

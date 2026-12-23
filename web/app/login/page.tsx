@@ -1,6 +1,6 @@
 'use client';
 
-import { Eye, EyeOff, Lock, ShieldCheck, Truck, User } from 'lucide-react';
+import { Eye, EyeOff, GraduationCap, Lock, ShieldCheck, Truck, User } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState, type FormEvent } from 'react';
@@ -80,21 +80,27 @@ export default function LoginPage() {
           <p className="mt-4 text-lg text-white/90 drop-shadow-[0_1px_6px_rgb(18_12_58/0.6)]">ปลอดภัย เป็นระบบ สนับสนุนการทำงาน ร่วมสร้างสภาพแวดล้อมที่ดี</p>
           <p className="mt-8 inline-flex items-center gap-3 text-lg font-semibold drop-shadow-[0_1px_6px_rgb(18_12_58/0.6)]"><span className="h-1 w-10 rounded-full bg-gradient-to-r from-fuchsia-500 to-pink-500" />ความปลอดภัย เริ่มต้นจากเรา</p>
         </div>
-        <div className="rounded-[1.75rem] bg-white p-7 shadow-[0_30px_80px_-20px_rgb(18_12_58/0.55)] sm:p-9">
-          <Brand className="h-24" />
-          <h1 className="mt-8 text-xl font-bold text-navy-800">เข้าสู่ระบบ</h1>
-          <p className="mb-6 mt-1 text-sm text-slate-500">ใช้รหัสพนักงานและรหัสผ่านเดียวกับระบบ HR (CyberHRM)</p>
+        <div className="rounded-[1.75rem] bg-white p-5 shadow-[0_30px_80px_-20px_rgb(18_12_58/0.55)] sm:p-8">
+          <Brand className="h-16 sm:h-20" />
+          <h1 className="mt-5 text-xl font-bold text-navy-800">เข้าสู่ระบบ</h1>
+          <p className="mb-4 mt-1 text-sm text-slate-500">ใช้รหัสพนักงานและรหัสผ่านเดียวกับระบบ HR (CyberHRM)</p>
           <Suspense>
             <LoginForm />
           </Suspense>
           {/* บุคคลภายนอกยื่นเองที่ป้อม 1 (user, 18 ธ.ค. 2569) — no account needed */}
-          <div className="mt-6 border-t border-slate-200 pt-5">
-            <p className="mb-2 text-center text-sm text-slate-500">บุคคลภายนอก (รถส่งของ · น้ำตาล/โมลาส/ไม้สับ · น้ำมัน/สารเคมี)</p>
-            <Link href="/self" className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-pink-600 px-4 py-3 text-base font-bold text-white shadow-md shadow-pink-600/25 transition hover:brightness-110">
+          <div className="mt-4 border-t border-slate-200 pt-4">
+            <p className="mb-1 text-center text-sm font-semibold text-slate-600">สำหรับบุคคลภายนอก</p>
+            <p className="mb-1 text-center text-xs text-slate-500">รถส่งของ · น้ำตาล/โมลาส/ไม้สับ · น้ำมัน/สารเคมี</p>
+            <Link href="/self" className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-pink-600 px-4 py-2.5 text-base font-bold text-white shadow-md shadow-pink-600/25 transition hover:brightness-110">
               <Truck className="h-5 w-5" /> ยื่นขอเข้าพื้นที่
             </Link>
+            {/* อบรมด้วยเลขเข้าอบรมบนบัตร (user, 23 ธ.ค. 2569) */}
+            <p className="mb-1 mt-2.5 text-center text-xs text-slate-500">ทุกคนที่ได้บัตรเหลือง — ใช้เลขเข้าอบรมบนบัตร</p>
+            <Link href="/train" className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-brand-600 bg-white px-4 py-2 text-base font-bold text-brand-700 transition hover:bg-brand-50">
+              <GraduationCap className="h-5 w-5" /> เข้าอบรมและสอบ
+            </Link>
           </div>
-          <p className="mt-8 text-center text-xs text-slate-400">© 2026 บริษัท น้ำตาลสุรินทร์ จำกัด</p>
+          <p className="mt-5 text-center text-xs text-slate-400">© 2026 บริษัท น้ำตาลสุรินทร์ จำกัด</p>
         </div>
       </div>
     </main>

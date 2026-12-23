@@ -103,7 +103,7 @@ export default function SelfStatusPage() {
               <div className="flex flex-col items-center gap-2">
                 <PassCard cardId="self-pass" requestNo={data.requestNo} org={data.org} token={data.groupToken} zone plate={data.plate}
                   note={`ยื่นเองที่ป้อม 1 · ${data.plate ? 'คนในรถ' : 'ผู้เข้าพื้นที่'} ${data.people.length} คน`}
-                  people={data.people.map((p, i) => ({ key: i, fullName: p.fullName }))}
+                  people={data.people.map((p, i) => ({ key: i, fullName: p.fullName, code: p.trainingCode }))}
                   photoRequested={false}
                   rows={<>
                     {monthCard

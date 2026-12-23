@@ -162,7 +162,7 @@ export class InvitesService implements OnModuleInit, OnModuleDestroy {
         areas: { select: { area: { select: { id: true, name: true } } } },
         assessments: { where: { isCurrent: true }, orderBy: { id: 'desc' }, take: 1, select: { riskLevel: true } },
         vehicles: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, plate: true, factoryAccess: true, passToken: true, addedLateAt: true } },
-        visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, factoryAccess: true, vehicleId: true, qrToken: true, addedLateAt: true } },
+        visitors: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, fullName: true, position: true, factoryAccess: true, vehicleId: true, qrToken: true, addedLateAt: true, trainingCode: true } },
       },
     });
     if (!r) return null;

@@ -23,7 +23,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { diskStorage } from 'multer';
-import { Prisma, TrainingAttempt, TrainingSet, TrainingView } from '@prisma/client';
+import { Prisma, RequestStatus, TrainingAttempt, TrainingSet, TrainingView } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -173,6 +173,13 @@ class AttemptDto {
   @IsOptional() @IsInt() requestId?: number;
 }
 
+class FindCodeDto {
+  /** เลขเข้าอบรม 6 หลัก printed on the pass */
+  @IsString() @MaxLength(30) code: string;
+  /** เลขตรวจสอบ on the pass ("2569/0091" or "2569/0091-2"), asked only when the code is on more than one open request */
+  @IsOptional() @IsString() @MaxLength(30) checkNo?: string;
+}
+
 class LinkIdDto {
   /** the visitor's 6-digit training code (field name kept from the ID-number days) */
   @IsString() @MaxLength(30) idCardNo: string;
@@ -216,6 +223,30 @@ const addDays = (day: string, n: number) => new Date(parseDateOnly(day).getTime(
 @Injectable()
 export class TrainingService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * The request's training link and every visitor's 6-digit code, made on first use — for the QR on the ป้อม 2 screen and the
+   * QR on the pass (user, 23 ธ.ค. 2569: make it easier to reach the training). An existing link is kept (links already sent go on working).
+   */
+  async ensureLink(requestId: number) {
+    const req = await this.prisma.request.findUniqueOrThrow({ where: { id: requestId }, select: { trainingLinkToken: true, visitors: { select: { id: true, trainingCode: true } } } });
+    const taken = new Set(req.visitors.map((v) => v.trainingCode).filter((x): x is string => !!x));
+    const codes = new Map<number, string>();
+    for (const v of req.visitors) {
+      let code = v.trainingCode;
+      if (!code) {
+        code = newTrainingCode(taken);
+        await this.prisma.requestVisitor.update({ where: { id: v.id }, data: { trainingCode: code } });
+      }
+      codes.set(v.id, code);
+    }
+    let token = req.trainingLinkToken;
+    if (!token) {
+      token = randomBytes(18).toString('base64url');
+      await this.prisma.request.update({ where: { id: requestId }, data: { trainingLinkToken: token, trainingLinkAt: new Date() } });
+    }
+    return { token, codes, base: publicUrl() };
+  }
 
   /**
    * Last day a pass counts (user, 14 ธ.ค. 2569): VISITOR-type sets (`validUntilVisitEnd`) until the last day of the visit,
@@ -494,6 +525,54 @@ export class TrainingController {
 
   private audit(user: AuthUser, entityId: string, action: string, data?: Prisma.InputJsonValue) {
     return this.prisma.auditLog.create({ data: { userId: user.id, entity: 'training', entityId, action, newData: data } }).catch(() => undefined);
+  }
+
+  /** Address for QR codes printed on passes (PUBLIC_URL / tunnel; null = the page's own address). No login: the visitor's pages need it. */
+  @Public()
+  @Get('base')
+  base() {
+    return { baseUrl: publicUrl() };
+  }
+
+  /**
+   * The QR on a pass, opened with a phone's own camera (user, 23 ธ.ค. 2569): who this pass is for and, for anyone still
+   * untrained, their code so the page can open the training straight away. The guards' scanner reads the same QR as before.
+   * Shows only what the pass itself shows (names) — no birth dates, no ID numbers.
+   */
+  @Public()
+  @Get('pass/:token')
+  async pass(@Param('token') raw: string) {
+    const token = String(raw ?? '').trim();
+    const notFound = new NotFoundException('ไม่พบบัตรนี้ในระบบ หรือบัตรถูกยกเลิกแล้ว');
+    if (!token || token.length > 64) throw notFound;
+    let requestId: number | null = null;
+    let only: number[] | null = null;
+    const person = await this.prisma.requestVisitor.findUnique({ where: { qrToken: token }, select: { id: true, requestId: true } });
+    if (person) [requestId, only] = [person.requestId, [person.id]];
+    else {
+      const car = await this.prisma.requestVehicle.findUnique({ where: { passToken: token }, select: { id: true, requestId: true, visitors: { select: { id: true } } } });
+      if (car) [requestId, only] = [car.requestId, car.visitors.map((v) => v.id)];
+      else requestId = (await this.prisma.request.findUnique({ where: { groupToken: token }, select: { id: true } }))?.id ?? null;
+    }
+    if (!requestId) throw notFound;
+    const req = await this.prisma.request.findUniqueOrThrow({ where: { id: requestId }, include: { visitors: { orderBy: { seq: 'asc' }, include: { trainingSet: true } } } });
+    if (!req.approvedAt || ['CANCELLED', 'REJECTED'].includes(req.status)) throw notFound;
+    const people = req.visitors.filter((v) => !only || only.includes(v.id));
+    const need = people.filter((v) => v.trainingSet?.isActive && !officeOnly(v, req) && !v.priorVisitChecked);
+    const passes = need.length ? await this.training.passesFor(need) : new Map<number, unknown>();
+    const closed = this.training.linkClosedReason(req);
+    const link = !closed && need.some((v) => !passes.has(v.id)) ? await this.training.ensureLink(req.id) : null;
+    return {
+      requestNo: req.requestNo,
+      org: req.applicantOrg,
+      closed: need.some((v) => !passes.has(v.id)) ? closed : null,
+      link: link?.token ?? null,
+      people: people.map((v) => {
+        const needs = need.includes(v);
+        const passed = passes.has(v.id);
+        return { fullName: v.fullName, setName: needs ? v.trainingSet!.name : null, needs, passed, code: needs && !passed && link ? link.codes.get(v.id) ?? null : null };
+      }),
+    };
   }
 
   // ---------- for the request form ----------
@@ -966,6 +1045,36 @@ export class TrainingLinkController {
   async info(@Param('token') token: string) {
     const req = await this.open(token);
     return { org: req.org, visitDateFrom: req.from, visitDateTo: req.to, open: !req.closed, closedReason: req.closed, self: req.self };
+  }
+
+  /**
+   * "เข้าอบรมและสอบ" on the login page (user, 23 ธ.ค. 2569): the visitor types the เลขเข้าอบรม printed on their pass and goes to
+   * their training. Codes are unique per request only, so when one is on two open requests the เลขตรวจสอบ on the pass is asked too.
+   * Wrong codes count towards the same per-address lock as the link page. Returns only the link and the code — no name.
+   */
+  @Post('find')
+  @Public()
+  @HttpCode(200)
+  async find(@Body() dto: FindCodeDto, @Req() r: ExpressRequest) {
+    const key = `ip:${clientIp(r)}`;
+    const wait = lockedFor(key);
+    if (wait) throw new BadRequestException(`ใส่เลขไม่ตรงหลายครั้งเกินไป กรุณาลองใหม่ในอีก ${wait} นาที`);
+    const code = String(dto.code ?? '').replace(/\D/g, '');
+    if (!/^\d{6}$/.test(code)) throw new BadRequestException('กรอกเลขเข้าอบรม 6 หลักที่อยู่บนบัตร');
+    let rows = await this.prisma.requestVisitor.findMany({
+      where: { trainingCode: code, request: { status: { in: LINK_OPEN_STATUSES as RequestStatus[] }, visitDateTo: { gte: parseDateOnly(todayBkk()) } } },
+      select: { requestId: true, request: { select: { requestNo: true } } },
+    });
+    const m = dto.checkNo?.match(/(\d{4})\D*(\d{1,4})/);
+    if (m) rows = rows.filter((x) => x.request.requestNo === `${m[1]}/${m[2].padStart(4, '0')}`);
+    if (!rows.length) {
+      wrongTries.set(key, [...(wrongTries.get(key) ?? []), Date.now()]);
+      const left = limitOf(key) - wrongTries.get(key)!.length;
+      throw new BadRequestException(`ไม่พบเลขนี้ — ตรวจ${m ? 'เลขเข้าอบรมและเลขตรวจสอบ' : 'เลขเข้าอบรม 6 หลัก'}บนบัตรอีกครั้ง${left > 0 ? ` (เหลือ ${left} ครั้ง)` : ''}`);
+    }
+    if (new Set(rows.map((x) => x.requestId)).size > 1) return { needCheckNo: true as const };
+    const link = await this.training.ensureLink(rows[0].requestId);
+    return { token: link.token, code };
   }
 
   /** "Who are you?" — the code must be on this request; returns only that person's name, training set (no answer key) and standing. */

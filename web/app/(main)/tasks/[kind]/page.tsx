@@ -1,13 +1,14 @@
 'use client';
 
-import { Truck, Users, ShieldCheck, ClipboardCheck } from 'lucide-react';
+import { Truck, Users, ShieldCheck, ClipboardCheck, Copy, XCircle } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { use, useState, type ReactNode } from 'react';
 import { ACTION_BTN, VIEW_BTN, RequestTable, TrainingCell } from '@/components/RequestTable';
 import { Alert, Card, PageHeader, Spinner, StatusBadge, Table, Tabs } from '@/components/ui';
 import { SafetyChip } from '@/components/safety-state';
-import { useApi } from '@/lib/api';
+import { askConfirm, showMessage } from '@/components/confirm';
+import { api, useApi } from '@/lib/api';
 import { fmtDateTime } from '@/lib/format';
 import type { Paged, RequestSummary } from '@/lib/types';
 
@@ -65,7 +66,7 @@ export default function TasksPage({ params }: { params: Promise<{ kind: string }
             </Box>
             <Box tone="orange" icon={<Truck className="h-5 w-5" />} title="ยื่นเข้าเอง (หน้าป้อม)" count={own.data?.total}
               hint={tab === 'todo' ? 'รถส่งของ / น้ำตาล-โมลาส-ไม้สับ / น้ำมัน-สารเคมี ที่กรอกเองที่ป้อม 1 — ไม่มีพนักงานพาเข้า รออยู่หน้าป้อม เรียงจากรอนานสุด' : undefined}>
-              {own.loading && !own.data ? <Spinner /> : own.data && <SelfList items={own.data.items} todo={tab === 'todo'} />}
+              {own.loading && !own.data ? <Spinner /> : own.data && <SelfList items={own.data.items} todo={tab === 'todo'} onChange={own.reload} />}
             </Box>
           </div>
         ) : loading && !data ? <Spinner /> : data && (
@@ -95,7 +96,7 @@ function Box({ tone, icon, title, count, hint, children }: { tone: 'orange' | 'b
 }
 
 /** One row per driver: name · job · plate · time submitted · training · [ประเมิน] */
-function SelfList({ items, todo }: { items: RequestSummary[]; todo: boolean }) {
+function SelfList({ items, todo, onChange }: { items: RequestSummary[]; todo: boolean; onChange: () => void }) {
   if (!items.length) return <p className="py-6 text-center text-sm text-slate-500">ไม่มีรายการ</p>;
   return (
     <>
@@ -105,7 +106,7 @@ function SelfList({ items, todo }: { items: RequestSummary[]; todo: boolean }) {
         {items.map((r, i) => (
           <tr key={r.id}>
             <td className="px-3 py-2.5 text-slate-500">{i + 1}</td>
-            <td className="whitespace-nowrap px-3 py-2.5 font-medium text-brand-700">{r.requestNo}</td>
+            <td className="whitespace-nowrap px-3 py-2.5 font-medium text-brand-700">{r.requestNo}<Repeats r={r} todo={todo} onChange={onChange} /></td>
             <td className="whitespace-nowrap px-3 py-2.5">{fmtDateTime(r.createdAt)}</td>
             <td className="px-3 py-2.5">{(r.people ?? [r.applicantName]).map((n) => <div key={n} className="whitespace-nowrap">{n}</div>)}</td>
             <td className="px-3 py-2.5">{r.applicantOrg}</td>
@@ -136,6 +137,7 @@ function SelfList({ items, todo }: { items: RequestSummary[]; todo: boolean }) {
                 <span>{r.applicantOrg}</span>
               </div>
               <div className="mt-0.5 text-xs text-slate-500">ยื่นที่ป้อม {fmtDateTime(r.createdAt)} · {r.requestNo}</div>
+              <Repeats r={r} todo={todo} onChange={onChange} />
             </div>
             <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${ok ? 'bg-green-50 text-green-800 ring-green-200' : 'bg-amber-50 text-amber-800 ring-amber-200'}`}>
               {!t ? 'ไม่มีชุดอบรม' : ok ? `อบรมผ่าน ${t.passed}/${t.total}` : `ยังไม่อบรม / ไม่ผ่าน ${t.passed}/${t.total}`}
@@ -149,5 +151,42 @@ function SelfList({ items, todo }: { items: RequestSummary[]; todo: boolean }) {
       })}
     </ul>
     </>
+  );
+}
+
+/**
+ * The same driver submitting again and again at ป้อม 1 with the name / plate typed differently (user, 23 ธ.ค. 2569):
+ * same day + same plate digits or birth date → "อาจยื่นซ้ำ" with the other numbers, and จป. can cancel this one.
+ */
+function Repeats({ r, todo, onChange }: { r: RequestSummary; todo: boolean; onChange: () => void }) {
+  const [busy, setBusy] = useState(false);
+  if (!r.repeats?.length) return null;
+  const others = r.repeats.map((x) => x.requestNo).join(', ');
+  const cancel = async () => {
+    if (!(await askConfirm(`ยกเลิกคำขอ ${r.requestNo}?\nอาจเป็นการยื่นซ้ำกับ ${others} — QR ของใบนี้จะใช้ไม่ได้อีก`, { danger: true, ok: 'ยกเลิกใบนี้', cancel: 'ไม่ยกเลิก' }))) return;
+    setBusy(true);
+    try {
+      await api(`/requests/${r.id}/cancel`, { body: { reason: `ยื่นซ้ำกับ ${others} (จป. ยกเลิก)` } });
+      onChange();
+    } catch (e) {
+      await showMessage((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-1 flex flex-col items-start gap-1">
+      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">
+        <Copy className="h-3 w-3 shrink-0" />อาจซ้ำกับ {r.repeats.map((x, i) => (
+          <span key={x.id}>{i > 0 && ', '}<Link href={`/requests/${x.id}`} className="underline">{x.requestNo.slice(5)}</Link></span>
+        ))}
+      </span>
+      {todo && r.status === 'APPROVED' && (
+        <button type="button" disabled={busy} onClick={cancel}
+          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">
+          <XCircle className="h-3.5 w-3.5" />{busy ? 'กำลังยกเลิก…' : 'ยกเลิกใบนี้'}
+        </button>
+      )}
+    </div>
   );
 }

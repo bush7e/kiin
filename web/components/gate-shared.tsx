@@ -21,7 +21,8 @@ import { PhotoLink } from './photo-viewer';
 import { NewTag } from './new-tag';
 import { BehaviorLine } from './behavior';
 import { type CameWith, type GateHold, type RiskLevel, type Visitor, visitorTypeText } from '@/lib/types';
-import { withBase } from '@/lib/base-path';
+import { BASE_PATH, withBase } from '@/lib/base-path';
+import { QRCodeSVG } from 'qrcode.react';
 
 /** Pieces shared by the gate page layouts (guard console and the general view). */
 export const QrScanner = dynamic(() => import('@/components/QrScanner').then((m) => m.QrScanner), { ssr: false });
@@ -48,6 +49,8 @@ export interface GateRequest {
   factoryDenyReason: string | null;
   /** ป้อม 2 shut for the whole request: จป. has not allowed it (yet) */
   safetyBlock?: string | null;
+  /** ป้อม 2: the request's training link, when someone in it has not passed yet (base null = this site's address) */
+  trainingLink?: { token: string; base: string | null } | null;
   approval: { by: string; position: string | null; at: string | null } | null;
   assessment: { result: keyof typeof RESULT_LABEL; by: string; at: string } | null;
   timeWarning: string | null;
@@ -303,6 +306,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
                     </div>
                   )}
                   {blocked(v) && <div className="flex basis-full items-center gap-2 rounded-xl bg-red-50 px-3 py-2 font-bold text-red-700"><XCircle className="h-5 w-5 shrink-0" /> ห้ามเข้า — {blockText(v)}</div>}
+                  {gate === 'FACTORY' && zoneOf(v) && !v.inFactory && v.untrained && v.trainingCode && r.trainingLink && <TrainingQr link={r.trainingLink} code={v.trainingCode} name={v.fullName} />}
                   {/* always open (user, 19 ธ.ค. 2569) */}
                   <div className="flex basis-full flex-wrap items-center gap-x-2.5 gap-y-1.5 text-sm text-slate-600">
                     <ZoneCardChip factoryAccess={zoneOf(v)} />
@@ -1195,6 +1199,23 @@ function CarsBox({ r, cars, timer, contacts }: { /** phone numbers for a car pas
           })}
         </ul>
       )}
+    </div>
+  );
+}
+
+/**
+ * ป้อม 2: the person has not passed the training → their own QR on the guard's screen. They scan it with their phone and the
+ * training opens with their code already filled in; after passing, the guard scans the pass again (user, 23 ธ.ค. 2569).
+ */
+function TrainingQr({ link, code, name }: { link: { token: string; base: string | null }; code: string; name: string }) {
+  const url = `${link.base ?? window.location.origin + BASE_PATH}/t/${encodeURIComponent(link.token)}?code=${code}`;
+  return (
+    <div className="flex basis-full flex-wrap items-center gap-3 rounded-xl bg-amber-50 p-2.5 ring-1 ring-inset ring-amber-200">
+      <div className="rounded-lg bg-white p-1 ring-1 ring-amber-200"><QRCodeSVG value={url} size={96} level="M" fgColor="#120c3a" /></div>
+      <div className="min-w-0 flex-1 basis-40 text-xs text-amber-900">
+        <p className="text-sm font-bold">ให้ {name} สแกนเพื่ออบรม</p>
+        <p className="mt-1">รหัสอบรม <b className="font-mono text-sm tracking-widest">{code}</b></p>
+      </div>
     </div>
   );
 }

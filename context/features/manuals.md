@@ -24,3 +24,14 @@ User asked for picture manuals ("ขอแบบดูแล้วรู้"), o
 - Drivers open their manual from `/self` and `/self/<token>` with `ManualLink` (user, same day: the page had no way to it); page 3 of that manual shows the computer layout (`sfpc.cjs` takes the pictures from the running dev site).
 - Checked against the code the same day (user: "เช็คคู่มือ ทุกอันที"): `quotes.cjs` lists every quoted button/menu name that is not in the source (only 4 Android system words are left). `final-dev.cjs` takes pictures from the running dev web with the trial API behind it, so no web copy has to be built.
 - Old set: `handover/old/คู่มือเดิม-ก่อน-21-ธค-2569/`.
+
+## แก้ 23 ธ.ค. 2569 (user: "แก้ไข้คู่มือ" — ตามงานวันเดียวกัน)
+
+- บุคคลภายนอก อบรม ขั้น 1 = หน้า `/train` (ภาพ `tr1`): หน้าเข้าสู่ระบบ → "เข้าอบรมและสอบ" → เลข 6 หลักข้างชื่อบนบัตรเหลือง.
+- ผู้ขออนุญาต (บัตร), คนขับรถ ขั้น 5, กรอบสีบัตร, ตารางติดปัญหา: บอกเลขเข้าอบรมบนบัตร.
+- จป. ขั้น 1: ภาพ `s1` มีป้าย "อาจซ้ำกับ" (เครื่องหมาย ค) + ปุ่ม "ยกเลิกใบนี้".
+- รปภ. ป้อม 2 ขั้น 2: ภาพ `q5` ใช้คำขอ 0013 ของข้อมูลทดลอง (เข้าป้อม 1 แล้ว, จป. อนุญาต, ยังไม่อบรม) เพื่อให้เห็นกล่อง QR อบรม.
+- ถ่ายใหม่: `login`, `sf0`, `sf1`–`sf7`, `r5`–`r10`, `s1`–`s6`, `q1`–`q5`, `tr1`. ภาพอื่นยังเป็นของ 21 ธ.ค. (วันที่ในภาพเป็น 21 ธ.ค.).
+- ข้อมูลทดลองวันนี้: วันที่ใน seed เปลี่ยนเป็น 2026-12-23; ก่อนถ่าย `k`/`s` ต้องให้ 0013 เข้าป้อม 1, ตั้ง safetyState PASS และยื่นซ้ำ 1 ใบด้วยทะเบียนพิมพ์ต่างกัน.
+- `put.cjs` ล้มที่โฟลเดอร์ `andpg` (ไม่มีแล้ว): ภาพหน้า Android ในโฟลเดอร์ LINE คัดลอกจากชุดเดิมแทน (คู่มือ Android ไม่ได้แก้).
+- 23 ธ.ค. รอบ 2: ถ่าย `q1`–`q5` ใหม่หลังย่อกล่อง QR อบรม. อย่า `nest build` ระหว่างที่ `npm run api` (watch) รันอยู่ — มันลบ `dist` แล้ว API dev ล้ม; `dist/main.js` ที่ระบบทดลองใช้ถูก build จาก watch อยู่แล้ว.

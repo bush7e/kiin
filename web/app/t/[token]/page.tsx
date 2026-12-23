@@ -53,6 +53,7 @@ export default function LinkTrainingPage() {
   const [result, setResult] = useState<AttemptResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [autoGo, setAutoGo] = useState(false);
 
   useEffect(() => {
     api<LinkInfo>(base).then(setInfo).catch((e: Error) => setLoadError(e.message));
@@ -61,7 +62,10 @@ export default function LinkTrainingPage() {
   // ?code=123456 — opened from the ยื่นเองที่ป้อม page, which shows each person's code
   useEffect(() => {
     const c = new URLSearchParams(window.location.search).get('code');
-    if (c && /^\d{6}$/.test(c)) setIdInput(c);
+    if (c && /^\d{6}$/.test(c)) {
+      setIdInput(c);
+      setAutoGo(true);
+    }
   }, []);
 
   // &from=i — opened from the party's own list (/i/<token>, same token): offer the way back to it
@@ -119,6 +123,13 @@ export default function LinkTrainingPage() {
       else if (r.set.videoUrl) setStep('video');
       else startQuiz(r.set);
     });
+  // the code came with the link (pass page, ป้อม 2 QR, เข้าอบรมและสอบ): start at once instead of asking for it again (user, 23 ธ.ค. 2569)
+  useEffect(() => {
+    if (!autoGo || !info?.open || !idInput) return;
+    setAutoGo(false);
+    identify();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoGo, info, idInput]);
 
   const markView = (patch: { rulesAck?: boolean; videoEnded?: boolean }) =>
     run(async () => {

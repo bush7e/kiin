@@ -25,7 +25,7 @@ const URL_FILE = path.resolve(here, '../../api/.public-url');
 const EXE = process.env.CLOUDFLARED ?? (existsSync('C:/Users/ASUS/cloudflared/cloudflared.exe') ? 'C:/Users/ASUS/cloudflared/cloudflared.exe' : 'cloudflared');
 
 /** The only paths reachable from outside: the training page, its API, quiz pictures and the page's own files. */
-const ALLOWED = [/^\/t\/[\w-]+\/?$/, /^\/api\/training\/link\/[\w-]+(\/(identify|views|attempts)|\/views\/\d+)?$/, /^\/api\/training\/images\/[\w.-]+$/, /^\/_next\//, /^\/logo\.png$/, /^\/favicon\.ico$/];
+const ALLOWED = [/^\/t\/[\w-]+\/?$/, /^\/p\/[\w-]+\/?$/, /^\/train\/?$/, /^\/api\/training\/(base|pass\/[\w-]+)$/, /^\/api\/training\/link\/[\w-]+(\/(identify|views|attempts)|\/views\/\d+)?$/, /^\/api\/training\/images\/[\w.-]+$/, /^\/_next\//, /^\/logo\.png$/, /^\/favicon\.ico$/];
 
 function allowed(rawUrl) {
   const raw = rawUrl.split('?')[0];

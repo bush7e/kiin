@@ -5,6 +5,7 @@ import { AuthUser, hasRole } from '../common/auth';
 import { dateOnly, parseDateOnly, todayBkk, yearBe } from '../common/dates';
 import { originalName, storedPath } from '../common/files';
 import { PrismaService } from '../common/prisma.service';
+import { selfRepeats } from './self-repeat';
 import { SAFETY_QUEUE, safetyStepOn } from '../common/settings';
 import { NotificationsService } from '../notifications/notifications';
 import { officeOnly, inviteVisitors, TrainingService } from '../training/training';
@@ -128,7 +129,10 @@ export class RequestsService {
       // How many people those requests bring in (e.g. "ธ.ค. 100 คน") — shown above the list.
       this.prisma.requestVisitor.count({ where: { request: where } }),
     ]);
-    return { items: await this.withTraining(items), total, visitors, page, pageSize: PAGE_SIZE };
+    // ยื่นเองที่ป้อม: other requests the same day with the same plate digits / birth date → "อาจยื่นซ้ำ" in the จป. queue
+    const repeats = q.self === 'yes' ? await selfRepeats(this.prisma, items) : null;
+    const rows = await this.withTraining(items);
+    return { items: repeats ? rows.map((r) => ({ ...r, repeats: repeats.get(r.id) ?? [] })) : rows, total, visitors, page, pageSize: PAGE_SIZE };
   }
 
   /**
@@ -421,14 +425,16 @@ export class RequestsService {
   async cancel(user: AuthUser, id: number, reason: string) {
     const req = await this.prisma.request.findUnique({ where: { id } });
     if (!req) throw new NotFoundException('ไม่พบคำขอ');
-    if (req.requesterId !== user.id && !hasRole(user, 'HR')) throw new ForbiddenException('คุณไม่มีสิทธิ์ยกเลิกคำขอนี้');
+    // จป. may cancel a repeat of a driver's own submission at ป้อม 1 (user, 23 ธ.ค. 2569)
+    const safetySelf = req.selfSubmitted && hasRole(user, 'SAFETY');
+    if (req.requesterId !== user.id && !hasRole(user, 'HR') && !safetySelf) throw new ForbiddenException('คุณไม่มีสิทธิ์ยกเลิกคำขอนี้');
     if (!CANCELLABLE.includes(req.status)) throw new BadRequestException('คำขอนี้ยกเลิกไม่ได้แล้ว');
     await this.prisma.$transaction([
       this.prisma.request.update({ where: { id }, data: { status: 'CANCELLED', cancelReason: reason } }),
       this.prisma.requestAction.create({
         data: {
           requestId: id,
-          step: req.requesterId === user.id ? 'REQUESTER' : 'HR',
+          step: req.requesterId === user.id ? 'REQUESTER' : hasRole(user, 'HR') ? 'HR' : 'SAFETY',
           action: 'CANCEL',
           fromStatus: req.status,
           toStatus: 'CANCELLED',
