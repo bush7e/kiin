@@ -656,7 +656,7 @@ export function TrainingLinkDialog({ requestId, onClose }: { requestId: number; 
   const [info, setInfo] = useState<LinkInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Which copy button was pressed last ('link' = the address only, 'message' = text + address), for its "copied" tick.
+  // Which copy button was pressed last ('message' = text + address, p<i> = one person), for its "copied" tick.
   const [copied, setCopied] = useState<string | null>(null);
 
   const make = useCallback(
@@ -678,14 +678,16 @@ export function TrainingLinkDialog({ requestId, onClose }: { requestId: number; 
   // On localhost nobody else can open the link, so use this PC's office-network address instead (when known).
   const here = typeof window !== 'undefined' && /^(localhost|127.)/.test(window.location.hostname) ? (info?.lanUrl ? info.lanUrl + BASE_PATH : null) : null;
   const url = info?.token ? `${info.baseUrl ?? here ?? window.location.origin + BASE_PATH}/t/${info.token}` : '';
-  const message = `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด\nเปิดลิงก์แล้วกรอกรหัส 6 หลักของคุณ ดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}\nวันที่เข้าพื้นที่ ${DONT_FORGET_ID}`;
+  // The whole party's message lists everyone's own code (user, 24 ธ.ค. 2569: the code did not come along with "คัดลอกข้อความ + ลิงก์").
+  const codes = (info?.people ?? []).filter((p) => p.code).map((p) => `- ${p.fullName}: ${p.code}`).join('\n');
+  const message = `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด\nเปิดลิงก์แล้วกรอกรหัส 6 หลักของคุณ ดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}${codes ? `\n\nรหัสของแต่ละคน:\n${codes}` : ''}\n\nวันที่เข้าพื้นที่ ${DONT_FORGET_ID}`;
   // One message per person: the link + that person's own code.
   const personMessage = (p: { fullName: string; code: string | null; setName: string }) =>
     `อบรมความปลอดภัยก่อนเข้าพื้นที่ บริษัท น้ำตาลสุรินทร์ จำกัด (${p.setName})\nคุณ ${p.fullName}\nรหัสของคุณ: ${p.code}\nเปิดลิงก์ กรอกรหัสนี้ แล้วดูคลิปและทำแบบทดสอบให้ผ่าน:\n${url}\nวันที่เข้าพื้นที่ ${DONT_FORGET_ID}`;
   const lan = /^http:\/\/(localhost|127\.|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url);
 
   const copy = async (what: string, text?: string) => {
-    if (await copyText(text ?? (what === 'link' ? url : message))) {
+    if (await copyText(text ?? message)) {
       setCopied(what);
       setTimeout(() => setCopied(null), 2000);
     }
@@ -737,22 +739,13 @@ export function TrainingLinkDialog({ requestId, onClose }: { requestId: number; 
                     <Button type="button" size="sm" variant={copied === `p${i}` ? 'success' : 'outline'} onClick={() => void copy(`p${i}`, personMessage(p))}>
                       {copied === `p${i}` ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied === `p${i}` ? 'คัดลอกแล้ว' : 'คัดลอก'}
                     </Button>
-                    {typeof navigator !== 'undefined' && 'share' in navigator && (
-                      <Button type="button" size="sm" variant="outline" onClick={() => void share(personMessage(p))}><Share2 className="h-4 w-4" /> แชร์</Button>
-                    )}
                   </li>
                 ))}
               </ul>
             </div>
           )}
-          <div className="flex gap-2">
-            <input readOnly className="input min-w-0 flex-1 text-xs" value={url} onFocus={(e) => e.target.select()} aria-label="ลิงก์อบรม" />
-            <Button type="button" variant={copied === 'link' ? 'success' : 'outline'} className="shrink-0" onClick={() => void copy('link')}>
-              {copied === 'link' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied === 'link' ? 'Copied' : 'Copy'}
-            </Button>
-          </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" onClick={() => void copy('message')}>{copied === 'message' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied === 'message' ? 'คัดลอกแล้ว' : 'คัดลอกข้อความ + ลิงก์'}</Button>
+            <Button type="button" onClick={() => void copy('message')}>{copied === 'message' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied === 'message' ? 'คัดลอกแล้ว' : 'คัดลอกทุกรายชื่อ'}</Button>
             {typeof navigator !== 'undefined' && 'share' in navigator && (
               <Button type="button" variant="outline" onClick={() => void share()}><Share2 className="h-4 w-4" /> แชร์ลิงก์ (LINE ฯลฯ)</Button>
             )}

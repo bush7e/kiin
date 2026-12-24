@@ -165,20 +165,27 @@ export class DashboardService {
         select: { visitorId: true },
         distinct: ['visitorId'],
       });
-    const [expected, came, left] = await Promise.all([
+    const [expected, came, left, submitted] = await Promise.all([
       this.prisma.requestVisitor.findMany({
         where: {
           request: { AND: [scope], status: { in: ['APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'] }, visitDateFrom: { lte: day }, visitDateTo: { gte: day },
             NOT: { selfSubmitted: true, visitDateFrom: { lt: day } } },
         },
-        select: { id: true },
+        select: { id: true, requestId: true },
       }),
       logs('IN'),
       logs('OUT'),
+      this.submittedOn(scope, start, end),
     ]);
     const cameIds = new Set(came.map((c) => c.visitorId));
     const noShow = expected.filter((v) => !cameIds.has(v.id)).length;
-    return { date, expected: expected.length, came: came.length, left: left.length, noShow };
+    const requests = new Set(expected.map((v) => v.requestId)).size;
+    return { date, expected: expected.length, came: came.length, left: left.length, noShow, requests, submitted };
+  }
+
+  /** Requests sent in (submitted) during [start, end) — shown on the reports hero (user, 24 ธ.ค. 2569). */
+  private submittedOn(scope: Prisma.RequestWhereInput, start: Date, end: Date) {
+    return this.prisma.request.count({ where: { AND: [scope], submittedAt: { gte: start, lt: end }, status: { not: 'DRAFT' } } });
   }
 
   /** People at the gates today: still expected, inside now, already left (ป้อม 1 exits), and the total. */
@@ -188,23 +195,27 @@ export class DashboardService {
     const day = parseDateOnly(today);
     const start = new Date(`${today}T00:00:00+07:00`);
     const end = new Date(start.getTime() + 24 * 3600 * 1000);
-    const [waiting, inside, left] = await Promise.all([
-      this.prisma.requestVisitor.count({
+    const [waiting, inside, left, submitted] = await Promise.all([
+      this.prisma.requestVisitor.findMany({
         where: {
           gateStatus: 'NOT_ARRIVED',
           request: { AND: [scope], status: { in: ['APPROVED', 'IN_PROGRESS'] }, visitDateFrom: { lte: day }, visitDateTo: { gte: day },
             // month cards (ยื่นเอง) are not "expected today" after their first day
             NOT: { selfSubmitted: true, visitDateFrom: { lt: day } } },
         },
+        select: { requestId: true },
       }),
-      this.prisma.requestVisitor.count({ where: { gateStatus: 'INSIDE', request: scope } }),
+      this.prisma.requestVisitor.findMany({ where: { gateStatus: 'INSIDE', request: scope }, select: { requestId: true } }),
       this.prisma.gateLog.findMany({
         where: { direction: 'OUT', loggedAt: { gte: start, lt: end }, NOT: { gate: 'FACTORY' }, visitor: { request: scope } },
-        select: { visitorId: true },
+        select: { visitorId: true, visitor: { select: { requestId: true } } },
         distinct: ['visitorId'],
       }),
+      this.submittedOn(scope, start, end),
     ]);
-    return { waiting, inside, left: left.length, total: waiting + inside + left.length };
+    // requests behind "ทั้งหมดวันนี้": the same people, counted by their request
+    const requests = new Set([...waiting, ...inside, ...left.map((l) => l.visitor)].map((v) => v.requestId)).size;
+    return { waiting: waiting.length, inside: inside.length, left: left.length, total: waiting.length + inside.length + left.length, requests, submitted };
   }
 
   /** Everything the reports page shows besides the two charts: totals, rankings and turnaround time. */

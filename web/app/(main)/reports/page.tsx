@@ -150,12 +150,12 @@ export default function ReportsPage() {
   const breakdown = useApi<Breakdown>('/dashboard/breakdown');
   const monthly = useApi<Month[]>('/dashboard/monthly');
   const byType = useApi<Row[]>('/dashboard/by-type');
-  const gate = useApi<{ waiting: number; inside: number; left: number; total: number }>('/dashboard/gate-today');
+  const gate = useApi<{ waiting: number; inside: number; left: number; total: number; requests: number; submitted: number }>('/dashboard/gate-today');
   // ดูย้อนหลัง: '' = today (live), else a past day at ป้อม 1 (user, 22 ธ.ค. 2569)
   const [day, setDay] = useState('');
   const today = todayIso();
   const past = !!day && day < today;
-  const gateDay = useApi<{ expected: number; came: number; left: number; noShow: number }>(past ? `/dashboard/gate-day?date=${day}` : null);
+  const gateDay = useApi<{ expected: number; came: number; left: number; noShow: number; requests: number; submitted: number }>(past ? `/dashboard/gate-day?date=${day}` : null);
   const reloadGate = gate.reload;
   useEffect(() => {
     const t = setInterval(() => void reloadGate(), 30_000);
@@ -194,6 +194,8 @@ export default function ReportsPage() {
     { label: 'ทั้งหมดวันนี้', n: g?.total, icon: Users, dot: 'bg-white/70', bar: '', inBar: false },
   ];
   const barStats = gateStats.filter((k) => k.inBar);
+  // คำขอของวันนั้น (user, 24 ธ.ค. 2569): ใบที่ครอบวันนั้น (ที่มาของ "คาดว่าจะมา") และใบที่ยื่นเข้ามาในวันนั้น
+  const dayReq = past ? pd : g;
 
   return (
     <div className="space-y-5 sm:space-y-6">
@@ -235,9 +237,15 @@ export default function ReportsPage() {
                   <k.icon className="h-4 w-4 shrink-0" /> <span className="truncate">{k.label}</span>
                 </div>
                 <div className="mt-2 text-4xl font-extrabold leading-none sm:text-5xl">{k.n ?? '–'}<span className="ml-1.5 text-sm font-medium text-blue-200">คน</span></div>
+                {k === gateStats[3] && dayReq && <p className="mt-1.5 text-xs text-blue-100">จาก {dayReq.requests} คำขอ</p>}
               </div>
             ))}
           </div>
+          {dayReq && (
+            <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs text-blue-100 ring-1 ring-white/15">
+              <FileText className="h-3.5 w-3.5 shrink-0" /> คำขอที่ยื่นเข้ามา{past ? 'วันนั้น' : 'วันนี้'} <b className="text-sm text-white">{dayReq.submitted}</b> คำขอ
+            </p>
+          )}
 
           {/* proportion of today's people */}
           <div className="mt-5">
