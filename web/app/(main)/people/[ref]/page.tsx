@@ -18,6 +18,7 @@ import { cardDocName } from '@/lib/idcard';
 import type { CameWith, RequestStatus } from '@/lib/types';
 import { fmtBirth } from '@/lib/person-key';
 import { withBase } from '@/lib/base-path';
+import { validityLabel, type TrainingSetOption } from '@/components/training';
 
 type Kind = keyof typeof KIND_LABEL;
 
@@ -326,6 +327,9 @@ function Verdict({ training }: { training: Standing }) {
 }
 
 const SUGGESTIONS = ['อบรมความปลอดภัยในการทำงาน', 'อบรมก่อนเข้าพื้นที่โรงงาน'];
+const OTHER = '__other__';
+const bkkToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
+const addDays = (d: string, n: number) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 
 function RecordModal({ record, personRef, onClose, onDone }: {
   record: PersonRecord | 'new' | null;
@@ -336,6 +340,17 @@ function RecordModal({ record, personRef, onClose, onDone }: {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const existing = record && record !== 'new' ? record : null;
+  // ชื่อรายการ = เลือกจากชุดอบรม (คนที่มาอบรมกับ จป. โดยตรง) หรือพิมพ์เอง (user, 25 ธ.ค. 2569)
+  const sets = useApi<TrainingSetOption[]>('/training/sets');
+  const [title, setTitle] = useState(existing?.title ?? '');
+  const [custom, setCustom] = useState(false);
+  const [issuedAt, setIssuedAt] = useState(existing ? existing.issuedAt?.slice(0, 10) ?? '' : bkkToday());
+  const [expiresAt, setExpiresAt] = useState(existing?.expiresAt?.slice(0, 10) ?? '');
+  // records saved from a set are stored as "อบรมความปลอดภัย: ชื่อชุด" (same as passes from the quiz)
+  const chosen = sets.data?.find((s) => s.name === title || `อบรมความปลอดภัย: ${s.name}` === title);
+  const typing = custom || (!!title && !chosen && !SUGGESTIONS.includes(title));
+  // ชุดอบรม → วันหมดอายุ = วันที่อบรม + อายุผลผ่านของชุด (validDays) ระบบกำหนดเอง แก้ไม่ได้ (user, 25 ธ.ค. 2569)
+  const autoExpiry = chosen && issuedAt ? addDays(issuedAt, chosen.validDays) : '';
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -365,12 +380,37 @@ function RecordModal({ record, personRef, onClose, onDone }: {
         {/* only อบรม now (ใบเซอร์ hidden) */}
         <input type="hidden" name="kind" value="TRAINING" />
         <Field label="ชื่อรายการ" required>
-          <input name="title" className="input" list="record-titles" defaultValue={existing?.title} placeholder="เช่น อบรมความปลอดภัยในการทำงาน" required maxLength={255} />
-          <datalist id="record-titles">{SUGGESTIONS.map((s) => <option key={s} value={s} />)}</datalist>
+          <select className="input" value={chosen ? chosen.name : typing ? OTHER : title} required={!typing}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === OTHER) { setCustom(true); setTitle(''); return; }
+              setCustom(false); setTitle(v);
+            }}>
+            <option value="" disabled>— เลือกชุดอบรม —</option>
+            {(sets.data ?? []).length > 0 && (
+              <optgroup label="ชุดอบรม">{sets.data!.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}</optgroup>
+            )}
+            <optgroup label="อื่น ๆ">
+              {SUGGESTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
+              <option value={OTHER}>พิมพ์ชื่อเอง…</option>
+            </optgroup>
+          </select>
+          {typing && (
+            <input className="input mt-2" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="พิมพ์ชื่อรายการ" required maxLength={255} autoFocus={custom} />
+          )}
+          <input type="hidden" name="title" value={title} />
+          {chosen && !existing && <p className="mt-1 text-xs text-emerald-700">บันทึกแล้วนับเป็นผ่านอบรมชุดนี้ทันที ป้อม 2 และแบบคำขอเห็นผลเลย</p>}
         </Field>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="วันที่อบรม"><DateInput name="issuedAt" className="input" defaultValue={existing?.issuedAt?.slice(0, 10)} /></Field>
-          <Field label="วันหมดอายุ" hint="เว้นว่างถ้าไม่มีวันหมดอายุ"><DateInput name="expiresAt" className="input" defaultValue={existing?.expiresAt?.slice(0, 10)} /></Field>
+          <Field label="วันที่อบรม"><DateInput name="issuedAt" className="input" value={issuedAt} required={!!chosen} onChange={(e) => setIssuedAt(e.target.value)} /></Field>
+          {chosen ? (
+            <Field label="วันหมดอายุ" hint={`ระบบกำหนดตามชุดอบรม (ใช้ได้ ${validityLabel({ validDays: chosen.validDays })})`}>
+              <div className="input flex items-center bg-slate-50 text-slate-700">{autoExpiry ? fmtDate(autoExpiry) : 'เลือกวันที่อบรมก่อน'}</div>
+              <input type="hidden" name="expiresAt" value={autoExpiry} />
+            </Field>
+          ) : (
+            <Field label="วันหมดอายุ" hint="เว้นว่างถ้าไม่มีวันหมดอายุ"><DateInput name="expiresAt" className="input" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} /></Field>
+          )}
         </div>
         <Field label="หมายเหตุ"><textarea name="note" className="input" rows={2} defaultValue={existing?.note ?? ''} maxLength={1000} /></Field>
         {!existing && (

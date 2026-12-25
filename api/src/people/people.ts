@@ -30,6 +30,7 @@ import { nameOnlyKey, personKeyOf } from '../common/person-key';
 import { cameWith, entranceInPlates } from '../common/plates';
 import { PrismaService } from '../common/prisma.service';
 import { behaviorFor } from './behavior';
+import { TrainingService } from '../training/training';
 
 /** Requests that actually allowed the person in (drafts, rejected and cancelled ones do not count as a visit). */
 const VISIT_STATUSES: RequestStatus[] = ['APPROVED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED'];
@@ -140,7 +141,10 @@ function present(r: PersonRecord, today: string) {
 @Controller('people')
 @Roles('HR', 'SAFETY')
 export class PeopleController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly training: TrainingService,
+  ) {}
 
   /**
    * All keys of the person behind a visitor row (the URL carries the visitor id, never the ID number itself),
@@ -738,21 +742,49 @@ export class PeopleController {
       if (file) await unlink(file.path).catch(() => undefined);
       throw e;
     }
-    const row = await this.prisma.personRecord.create({
-      data: {
-        idCardNo,
-        ...this.fields(dto),
-        createdBy: user.id,
-        ...(file && { fileName: originalName(file), filePath: file.filename, mimeType: file.mimetype }),
-      },
+    // ชื่อรายการ = ชุดอบรม → นับเป็นผลผ่านด้วย เหมือน "บันทึกผลอบรมหน้างาน (จป.)" ป้อม 2 / คำขอเห็นทันที (user, 25 ธ.ค. 2569)
+    const set = await this.setOf(dto);
+    let passKey = '';
+    let passName = '';
+    if (set) {
+      const { keys } = await this.keysForRef(ref);
+      const v = await this.prisma.requestVisitor.findUnique({ where: { id: ref }, select: { fullName: true } });
+      passName = v?.fullName ?? '';
+      const byName = (await this.training.nameOnlySets()).has(set.id);
+      passKey = byName ? nameOnlyKey(v?.fullName ?? '') : ([...keys].find((k) => k.startsWith('P:')) ?? idCardNo);
+      if (!passKey || passKey.startsWith('N:') && !byName) {
+        if (file) await unlink(file.path).catch(() => undefined);
+        throw new BadRequestException('ชุดอบรมนี้ต้องมีวันเกิดหรือเลขบัตรของบุคคลนี้ก่อน');
+      }
+    }
+    const row = await this.prisma.$transaction(async (tx) => {
+      const rec = await tx.personRecord.create({
+        data: {
+          idCardNo,
+          ...this.fields(dto),
+          createdBy: user.id,
+          ...(file && { fileName: originalName(file), filePath: file.filename, mimeType: file.mimetype }),
+        },
+      });
+      if (set) {
+        await tx.trainingAttempt.create({
+          data: {
+            setId: set.id, idCardNo: passKey, fullName: passName, method: 'MANUAL', userId: user.id, passed: true,
+            note: `จป. บันทึกจากหน้าประวัติบุคคล${dto.note ? ': ' + dto.note : ''}`, expiresAt: rec.expiresAt,
+          },
+        });
+      }
+      return rec;
     });
-    await this.audit(user, String(ref), 'ADD_RECORD', { recordId: row.id, kind: row.kind, title: row.title });
+    if (set) await this.training.syncSelfCards({ setId: set.id });
+    await this.audit(user, String(ref), 'ADD_RECORD', { recordId: row.id, kind: row.kind, title: row.title, ...(set && { pass: set.id }) });
     return present(row, todayBkk());
   }
 
   @Put('records/:id')
   @Roles('SAFETY')
   async updateRecord(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: RecordDto) {
+    await this.setOf(dto);
     this.checkDates(dto);
     const before = await this.prisma.personRecord.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('ไม่พบรายการนี้');
@@ -824,6 +856,21 @@ export class PeopleController {
 
   private checkDates(dto: RecordDto) {
     if (dto.issuedAt && dto.expiresAt && dto.expiresAt < dto.issuedAt) throw new BadRequestException('วันหมดอายุต้องไม่ก่อนวันที่ออก/อบรม');
+  }
+
+  /**
+   * The training set a record's title names ("ชื่อชุด" or "อบรมความปลอดภัย: ชื่อชุด"), or null. When found the title takes the
+   * same form as passes recorded elsewhere, and วันหมดอายุ is set by the system: วันที่อบรม (default today) + the set's validDays.
+   */
+  private async setOf(dto: RecordDto) {
+    if (dto.kind !== 'TRAINING') return null;
+    const name = dto.title.trim().replace(/^อบรมความปลอดภัย:\s*/, '');
+    const set = await this.prisma.trainingSet.findFirst({ where: { name }, orderBy: { id: 'asc' } });
+    if (!set) return null;
+    dto.title = `อบรมความปลอดภัย: ${set.name}`;
+    dto.issuedAt ||= todayBkk();
+    dto.expiresAt = dateOnly(new Date(parseDateOnly(dto.issuedAt).getTime() + set.validDays * 86_400_000));
+    return set;
   }
 
   private fields(dto: RecordDto) {
