@@ -784,10 +784,13 @@ export class PeopleController {
   @Put('records/:id')
   @Roles('SAFETY')
   async updateRecord(@CurrentUser() user: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: RecordDto) {
-    await this.setOf(dto);
-    this.checkDates(dto);
     const before = await this.prisma.personRecord.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('ไม่พบรายการนี้');
+    // same set and same วันที่อบรม → keep the stored expiry (a VISITOR pass ends with its visit, not after validDays)
+    const sameSet = dto.title.trim() === before.title && (dto.issuedAt || '') === (before.issuedAt ? dateOnly(before.issuedAt) : '');
+    if (!sameSet) await this.setOf(dto);
+    else if (await this.setOf({ ...dto })) dto.expiresAt = before.expiresAt ? dateOnly(before.expiresAt) : undefined;
+    this.checkDates(dto);
     const row = await this.prisma.personRecord.update({ where: { id }, data: this.fields(dto) });
     await this.audit(user, String(id), 'UPDATE_RECORD', { before: { title: before.title, expiresAt: before.expiresAt?.toISOString() ?? null }, after: { title: row.title, expiresAt: row.expiresAt?.toISOString() ?? null } });
     return present(row, todayBkk());

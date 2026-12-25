@@ -350,7 +350,8 @@ function RecordModal({ record, personRef, onClose, onDone }: {
   const chosen = sets.data?.find((s) => s.name === title || `อบรมความปลอดภัย: ${s.name}` === title);
   const typing = custom || (!!title && !chosen && !SUGGESTIONS.includes(title));
   // ชุดอบรม → วันหมดอายุ = วันที่อบรม + อายุผลผ่านของชุด (validDays) ระบบกำหนดเอง แก้ไม่ได้ (user, 25 ธ.ค. 2569)
-  const autoExpiry = chosen && issuedAt ? addDays(issuedAt, chosen.validDays) : '';
+  const unchanged = !!existing && title === existing.title && issuedAt === (existing.issuedAt?.slice(0, 10) ?? '');
+  const autoExpiry = unchanged ? (existing!.expiresAt?.slice(0, 10) ?? '') : chosen && issuedAt ? addDays(issuedAt, chosen.validDays) : '';
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
