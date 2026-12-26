@@ -1,6 +1,5 @@
 'use client';
 
-import { DateInput } from '@/components/date-input';
 import { IdNumber } from '@/components/id-number';
 import { askConfirm, showMessage } from '@/components/confirm';
 import { AlertTriangle, BadgeCheck, Ban, BookOpen, Briefcase, MoreHorizontal, Package, Camera, Car, CheckCircle2, ClipboardCheck, Clock, CreditCard, IdCard, LogIn, LogOut, Pencil, Phone, ShieldAlert, Users, XCircle } from 'lucide-react';
@@ -651,7 +650,7 @@ function IdCardScanDialog({ v, onClose, onSaved }: { v: Visitor; onClose: () => 
             {birthDiff && <span className="mt-1 block text-xs font-semibold text-red-600">ไม่ตรงกับวันเกิดในคำขอ ({fmtBirth(v.birthDate)})</span>}
           </label>
           <label className="block sm:col-span-2"><span className="mb-1 block text-sm font-medium text-slate-700">วัน{CARD_DOC[doc]}หมดอายุ</span>
-            <DateInput className="input" value={f.idCardExpiry} onChange={(e) => setF({ ...f, idCardExpiry: e.target.value })} />
+            <BirthDateInput expiry value={f.idCardExpiry} onChange={(idCardExpiry) => setF((p) => ({ ...p, idCardExpiry }))} />
             {expired && <span className="mt-1 block text-xs font-semibold text-red-600">{CARD_DOC[doc]}หมดอายุแล้ว{doc === 'driving_licence' && ' — ขอดูเอกสารอื่นที่มีรูปเพิ่ม'}</span>}
           </label>
         </div>

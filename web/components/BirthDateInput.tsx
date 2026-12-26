@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react';
 import { TH_MONTHS } from '@/lib/person-key';
 
-/** วันเกิดแบบ 3 ช่อง (วัน / เดือน / ปี พ.ศ.) — easier than a calendar for dates decades back. Emits YYYY-MM-DD (ค.ศ.) or ''. */
-export function BirthDateInput({ value, onChange }: { value: string; onChange: (iso: string) => void }) {
+/** วันเกิดแบบ 3 ช่อง (วัน / เดือน / ปี พ.ศ.) — easier than a calendar for dates decades back. Emits YYYY-MM-DD (ค.ศ.) or ''.
+ *  `expiry`: same boxes for a card's expiry date (user, 26 ธ.ค. 2569) — years from 10 back to 15 ahead, nearest first. */
+export function BirthDateInput({ value, onChange, expiry }: { value: string; onChange: (iso: string) => void; expiry?: boolean }) {
   const [y0, m0, d0] = value ? value.split('-').map(Number) : [0, 0, 0];
   const [parts, setParts] = useState({ d: d0 || 0, m: m0 || 0, y: y0 ? y0 + 543 : 0 });
   useEffect(() => {
@@ -12,7 +13,8 @@ export function BirthDateInput({ value, onChange }: { value: string; onChange: (
     else setParts((p) => (p.d && p.m && p.y ? { d: 0, m: 0, y: 0 } : p)); // row removed above this one
   }, [value]);
   const thisYearBe = new Date().getFullYear() + 543;
-  const years = Array.from({ length: 90 }, (_, k) => thisYearBe - 15 - k);
+  const years = expiry ? Array.from({ length: 26 }, (_, k) => thisYearBe - 10 + k) : Array.from({ length: 90 }, (_, k) => thisYearBe - 15 - k);
+  if (parts.y && !years.includes(parts.y)) years.push(parts.y); // a read card year outside the list still shows
   const days = parts.m && parts.y ? new Date(parts.y - 543, parts.m, 0).getDate() : 31;
   const update = (p: Partial<typeof parts>) => {
     const n = { ...parts, ...p };
