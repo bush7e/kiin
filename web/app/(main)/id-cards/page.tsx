@@ -12,6 +12,7 @@ import { useRemembered } from '@/lib/remember';
 import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtDateTime } from '@/lib/format';
+import { useNow } from '@/lib/clock';
 import { cardDocName } from '@/lib/idcard';
 import { fmtBirth } from '@/lib/person-key';
 
@@ -32,7 +33,19 @@ interface Row {
   checkedBy: string | null;
   hrRecordedAt: string | null;
   hrBy: string | null;
+  /** still waiting: when the system marks it "บันทึกแล้ว" by itself (3 days after ป้อม 1) */
+  autoAt: string | null;
   request: { id: number; requestNo: string; applicantOrg: string; purpose: string; requester: { fullName: string } };
+}
+
+/** How long until the system marks a waiting card "บันทึกแล้ว" by itself (user, 26 ธ.ค. 2569). The sweep runs every 5 minutes. */
+function AutoLeft({ at, className }: { at: string | null; className?: string }) {
+  const now = useNow();
+  if (!at) return null;
+  const min = Math.ceil((new Date(at).getTime() - now) / 60_000);
+  const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60;
+  const left = min <= 0 ? 'เร็วๆ นี้' : d ? `อีก ${d} วัน${h ? ` ${h} ชม.` : ""}` : h ? `อีก ${h} ชม.${m ? ` ${m} นาที` : ""}` : `อีก ${m} นาที`;
+  return <span className={cx('text-amber-700', className)} title={`ระบบบันทึกให้อัตโนมัติ ${fmtDateTime(at)}`}>ระบบบันทึกให้{min > 0 ? 'ใน' : ''}{left}</span>;
 }
 
 /** Copy button next to a value: HR copies each field into their own system. */
@@ -115,7 +128,7 @@ function CardTable({ rows, busy, mark, offset }: { rows: Row[]; busy: number | n
                     <button type="button" disabled={busy === r.id} onClick={() => mark(r, false)} className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-red-600 hover:underline"><RotateCcw className="h-3 w-3" /> ยกเลิก</button>
                   </div>
                 ) : (
-                  <Button variant="outline" size="sm" className="!px-2.5 !text-xs !bg-brand-50 !text-brand-700 !ring-brand-100 hover:!bg-brand-600 hover:!text-white" loading={busy === r.id} onClick={() => mark(r, true)}>กดเมื่อบันทึกแล้ว</Button>
+                  <div className="flex flex-col items-end gap-1"><Button variant="outline" size="sm" className="!px-2.5 !text-xs !bg-brand-50 !text-brand-700 !ring-brand-100 hover:!bg-brand-600 hover:!text-white" loading={busy === r.id} onClick={() => mark(r, true)}>กดเมื่อบันทึกแล้ว</Button><AutoLeft at={r.autoAt} className="text-[11px]" /></div>
                 )}
               </td>
             </tr>
@@ -185,7 +198,7 @@ export default function IdCardsPage() {
 
   return (
     <>
-      <PageHeader icon={IdCard} title="ข้อมูลบัตรผู้เข้าพื้นที่" subtitle="ข้อมูลบัตรประชาชน / พาสปอร์ตที่ รปภ. บันทึกตอนเข้าที่ป้อม 1 — HR นำไปกรอกเก็บไว้ แล้วกด “กดเมื่อบันทึกแล้ว” ระบบจะลบรูปบัตรให้" />
+      <PageHeader icon={IdCard} title="ข้อมูลบัตรผู้เข้าพื้นที่" subtitle="ข้อมูลบัตรประชาชน / พาสปอร์ตที่ รปภ. บันทึกตอนเข้าที่ป้อม 1 — HR นำไปกรอกเก็บไว้ แล้วกด “กดเมื่อบันทึกแล้ว” ระบบจะลบรูปบัตรให้ · ค้างเกิน 3 วัน ระบบบันทึกให้อัตโนมัติ" />
       {error && <div className="mb-4"><Alert>{error}</Alert></div>}
       <Card>
         <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -253,7 +266,7 @@ export default function IdCardsPage() {
                         <Button variant="ghost" size="sm" loading={busy === r.id} onClick={() => mark(r, false)}><RotateCcw className="h-4 w-4" /> ยกเลิก</Button>
                       </>
                     ) : (
-                      <Button variant="outline" className="!bg-brand-50 !text-brand-700 !ring-brand-100 hover:!bg-brand-600 hover:!text-white" loading={busy === r.id} onClick={() => mark(r, true)}>กดเมื่อบันทึกแล้ว</Button>
+                      <><AutoLeft at={r.autoAt} className="text-xs" /><Button variant="outline" className="!bg-brand-50 !text-brand-700 !ring-brand-100 hover:!bg-brand-600 hover:!text-white" loading={busy === r.id} onClick={() => mark(r, true)}>กดเมื่อบันทึกแล้ว</Button></>
                     )}
                   </div>
                 </div>

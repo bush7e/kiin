@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseIntPipe, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, NotFoundException, OnModuleDestroy, OnModuleInit, Param, ParseIntPipe, Put, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { IsBoolean } from 'class-validator';
 import { AuthUser, CurrentUser, Roles } from '../common/auth';
@@ -17,11 +17,42 @@ class MarkDto {
  * "รอบันทึก" = HR has not ticked it yet (`hrRecordedAt` null). HR only (ADMIN passes); full ID numbers are shown here.
  */
 const ID_CARD_PAGE = 50;
+/** Cards still waiting this many days after the gate recorded them are marked "บันทึกแล้ว" by the system (user, 26 ธ.ค. 2569). */
+export const AUTO_RECORD_DAYS = 3;
 
 @Controller('id-cards')
 @Roles('HR')
-export class IdCardsController {
+export class IdCardsController implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly prisma: PrismaService) {}
+  private timer?: NodeJS.Timeout;
+
+  onModuleInit() {
+    void this.autoRecord();
+    this.timer = setInterval(() => void this.autoRecord(), 5 * 60 * 1000);
+  }
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
+
+  /**
+   * Every 5 minutes: cards on "รอบันทึก" for AUTO_RECORD_DAYS days or more (counted from when ป้อม 1 recorded them) are marked
+   * "บันทึกแล้ว" with no HR name (hrRecordedById null = ระบบบันทึกอัตโนมัติ), and their photos are deleted like HR's own tick.
+   */
+  async autoRecord() {
+    try {
+      const before = new Date(Date.now() - AUTO_RECORD_DAYS * 86_400_000);
+      const rows = await this.prisma.requestVisitor.findMany({
+        where: { ...this.where('pending'), OR: [{ idCardCheckedAt: { lt: before } }, { idCardCheckedAt: null, request: { createdAt: { lt: before } } }] },
+        select: { id: true, idCardCopyId: true },
+      });
+      if (!rows.length) return;
+      await this.prisma.requestVisitor.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { hrRecordedAt: new Date(), hrRecordedById: null, idCardCopyId: null } });
+      for (const c of new Set(rows.map((r) => r.idCardCopyId).filter((x): x is number => !!x))) await dropCopyIfUnused(this.prisma, c);
+      await this.prisma.auditLog.create({ data: { entity: 'id_card', action: 'AUTO_RECORDED', newData: { count: rows.length, days: AUTO_RECORD_DAYS } } }).catch(() => undefined);
+    } catch {
+      /* try again next round */
+    }
+  }
 
   private where(tab?: string, q?: string, from?: string, to?: string): Prisma.RequestVisitorWhereInput {
     const term = q?.trim();
@@ -60,7 +91,7 @@ export class IdCardsController {
       select: {
         id: true, fullName: true, position: true, vehiclePlate: true, idCardNo: true, idCardName: true, idCardExpiry: true, idCardDocType: true, birthDate: true, age: true,
         idCardCopyId: true, idCardCheckedAt: true, idCardCheckedById: true, hrRecordedAt: true, hrRecordedById: true, gateStatus: true,
-        request: { select: { id: true, requestNo: true, applicantOrg: true, purpose: true, visitDateFrom: true, visitDateTo: true, requester: { select: { fullName: true } } } },
+        request: { select: { id: true, requestNo: true, applicantOrg: true, purpose: true, visitDateFrom: true, visitDateTo: true, createdAt: true, requester: { select: { fullName: true } } } },
       },
     });
     const ids = [...new Set(rows.flatMap((r) => [r.idCardCheckedById, r.hrRecordedById]).filter((x): x is number => !!x))];
@@ -68,12 +99,14 @@ export class IdCardsController {
     const today = todayBkk();
     return rows.map(({ idCardCheckedById, hrRecordedById, ...r }) => ({
       ...r,
+      // when the hourly sweep will mark it (still waiting only) — the page counts down to it
+      autoAt: r.hrRecordedAt ? null : new Date((r.idCardCheckedAt ?? r.request.createdAt).getTime() + AUTO_RECORD_DAYS * 86_400_000),
       birthDate: r.birthDate ? dateOnly(r.birthDate) : null,
       age: r.birthDate ? ageFrom(dateOnly(r.birthDate), today) : r.age,
       idCardExpiry: r.idCardExpiry ? dateOnly(r.idCardExpiry) : null,
       expired: !!r.idCardExpiry && dateOnly(r.idCardExpiry) < today,
       checkedBy: idCardCheckedById ? users.get(idCardCheckedById) ?? null : null,
-      hrBy: hrRecordedById ? users.get(hrRecordedById) ?? null : null,
+      hrBy: hrRecordedById ? users.get(hrRecordedById) ?? null : r.hrRecordedAt ? 'ระบบบันทึกอัตโนมัติ' : null,
     }));
   }
 

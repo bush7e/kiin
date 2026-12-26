@@ -34,3 +34,11 @@ API `api/src/people/id-cards.ts`, `@Roles('HR')`): tabs รอบันทึก
 When a guard saves a new or changed number (`setIdCard`) every HR user gets a notification (type `ID_CARD`, no ID number in it) and the row goes back to รอบันทึก.
 `components/IdCardAlert.tsx` (in AppShell, HR/ADMIN) polls `GET /id-cards/latest` every 15 s (names only) and pops up "รปภ. บันทึกบัตรผู้เข้าพื้นที่"
 with "ไปหน้ากรอกข้อมูล" / "ไว้ทีหลัง"; what was shown is remembered per browser (`localStorage` `svp_idcard_seen`). Tested 16/16 with a fake card.
+
+## ข้อมูลบัตรผู้เข้าพื้นที่: บันทึกอัตโนมัติเมื่อค้างเกิน 3 วัน (user, 26 ธ.ค. 2569)
+
+User: "ทุกๆ 3 วัน จะมีการบันทึกเองทั้งหมด" → ทำแบบนับรายใบ: `IdCardsController.autoRecord` (`api/src/people/id-cards.ts`) รันตอน API เริ่ม และทุก 5 นาที —
+ใบที่ "รอบันทึก" ครบ `AUTO_RECORD_DAYS` = 3 วัน นับจาก `idCardCheckedAt` (ไม่มี → `request.createdAt`) ถูกตั้ง `hrRecordedAt` = ตอนนี้, `hrRecordedById` = null และลบรูปบัตร (`dropCopyIfUnused`) เหมือน HR กดเอง; audit `AUTO_RECORDED` {count, days}.
+หน้าเว็บแสดงผู้บันทึกเป็น "ระบบบันทึกอัตโนมัติ" (`hrBy` เมื่อ hrRecordedById null); หัวหน้าเพจบอก "ค้างเกิน 3 วัน ระบบบันทึกให้อัตโนมัติ". HR ยังกด "ยกเลิก" ย้ายกลับไปรอบันทึกได้ (แต่รูปบัตรไม่กลับมา) — แล้วรอบถัดไปจะถูกบันทึกอีกเพราะเกิน 3 วันแล้ว.
+ไม่ได้ทำแบบ "ทุก 3 วันบันทึกทั้งหมดพร้อมกัน" เพราะใบที่เพิ่งบันทึกที่ป้อมจะหายจากรายการก่อน HR เห็น.
+นับถอยหลัง (user, 26 ธ.ค. 2569: บอกด้วยว่าเหลือเวลาเท่าไร): API ส่ง `autoAt` ของใบที่ยังรอ; หน้าเว็บ `AutoLeft` ใต้ปุ่ม "กดเมื่อบันทึกแล้ว" (ตารางและการ์ดมือถือ) "ระบบบันทึกให้ในอีก 2 วัน 23 ชม." / "อีก 5 ชม. 10 นาที" / "อีก 16 นาที" → "เร็วๆ นี้"; hover เห็นวันเวลาเต็ม.
