@@ -3,7 +3,7 @@
 import { BadgeCheck, Camera, Car, CheckCircle2, ClipboardCheck, Clock, LogIn, LogOut, ScanLine, Search, ShieldAlert, Users, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { GuardConsole } from '@/components/GuardConsole';
-import { carOf, GATE_KEY, GATE_NAME, GateButton, GateDetail, HoldTag, OverdueTag, QrScanner, type GateKind, type GateRequest, type InsideRow, type LogRow } from '@/components/gate-shared';
+import { carOf, GATE_KEY, GATE_NAME, GateButton, GateDetail, HoldTag, okToCloseGate, OverdueTag, QrScanner, type GateKind, type GateRequest, type InsideRow, type LogRow } from '@/components/gate-shared';
 import { NewTag } from '@/components/new-tag';
 import { Alert, Button, Card, cx, Empty, Modal, PageHeader, RiskBadge, Spinner, Table, Tabs } from '@/components/ui';
 import { api, useApi } from '@/lib/api';
@@ -185,7 +185,7 @@ function GeneralGate() {
         {scanOpen && <QrScanner onScan={lookup} />}
       </Modal>
 
-      <Modal open={!!selected} title={selected ? `คำขอ ${selected.request.requestNo}` : ''} onClose={() => setSelected(null)} wide>
+      <Modal open={!!selected} title={selected ? `คำขอ ${selected.request.requestNo}` : ''} onClose={async () => { if (!selected || !canRecord || (await okToCloseGate(selected.request, gate, selected.highlight))) setSelected(null); }} wide>
         {selected && (
           <GateDetail key={`${selected.request.id}-${selected.group ? "g" : "p"}`} group={selected.group} r={selected.request} highlight={selected.highlight} canRecord={canRecord} gate={gate}
             method={selected.highlight ? 'QR' : 'MANUAL'} onDone={refreshSelected} />

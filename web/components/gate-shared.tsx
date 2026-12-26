@@ -2,10 +2,10 @@
 
 import { DateInput } from '@/components/date-input';
 import { IdNumber } from '@/components/id-number';
-import { showMessage } from '@/components/confirm';
+import { askConfirm, showMessage } from '@/components/confirm';
 import { AlertTriangle, BadgeCheck, Ban, BookOpen, Briefcase, MoreHorizontal, Package, Camera, Car, CheckCircle2, ClipboardCheck, Clock, CreditCard, IdCard, LogIn, LogOut, Pencil, Phone, ShieldAlert, Users, XCircle } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, cx, Modal, RiskBadge, Spinner, HeroDecor } from '@/components/ui';
 import { TrainingGateInfo } from '@/components/training';
 import { zoneCard, ZoneCardChip } from '@/components/zone-card';
@@ -113,6 +113,29 @@ export function carOf(v: { vehiclePlate: string | null; cameWith?: CameWith }) {
 }
 
 export type GateKind = 'ENTRANCE' | 'FACTORY';
+
+/**
+ * ป้อม 1: people on this pass (the scanned person / car, else everyone) who may come in but were not recorded "เข้า" yet.
+ * Guards saved the ID card and forgot "บันทึกเข้า", so ป้อม 2 said "ต้องผ่านป้อม 1 ก่อน" (user, 26 ธ.ค. 2569).
+ */
+export function notYetIn(r: GateRequest, gate: GateKind | null, highlight?: number, vehicleId?: number | null) {
+  if (gate !== 'ENTRANCE' || r.denyReason) return [];
+  const one = highlight ? r.visitors.find((v) => v.id === highlight) : undefined;
+  const focus = one ? [one] : vehicleId ? r.visitors.filter((v) => v.vehicleId === vehicleId) : r.visitors;
+  return focus.filter((v) => v.gateStatus === 'NOT_ARRIVED');
+}
+
+/** Closing the pass at ป้อม 1 with someone still not recorded "เข้า": ask first. true = close. */
+export async function okToCloseGate(r: GateRequest, gate: GateKind | null, highlight?: number, vehicleId?: number | null) {
+  const left = notYetIn(r, gate, highlight, vehicleId);
+  if (!left.length) return true;
+  const names = left.slice(0, 5).map((v) => `• ${v.fullName}`).join('\n') + (left.length > 5 ? `\nและอีก ${left.length - 5} คน` : '');
+  const back = await askConfirm(
+    `ยังไม่ได้กด “บันทึกเข้า” ${left.length} คน\n${names}\n\nถ้าไม่บันทึกเข้า จะเข้าป้อม 2 ไม่ได้`,
+    { ok: 'กลับไปกดบันทึกเข้า', cancel: 'ปิดไปก่อน' },
+  );
+  return !back;
+}
 export const GATE_KEY = 'svp_gate_kind';
 export const GATE_NAME: Record<GateKind, string> = { ENTRANCE: 'ป้อม 1 (โซนออฟฟิศ)', FACTORY: 'ป้อม 2 (โซนโรงงาน)' };
 
@@ -151,6 +174,25 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
   // ป้อม 1 group entry: the guard confirms the car(s) first (user, 18 ธ.ค. 2569)
   const [groupPlates, setGroupPlates] = useState(false);
   const inCount = r.visitors.filter((v) => sel.includes(v.id) && canIn(v)).length;
+  // ป้อม 1: once the last ID card on the pass is saved, remind the guard to press "บันทึกเข้า" (user, 26 ธ.ค. 2569)
+  const [idsDone, setIdsDone] = useState(0);
+  const savedOn = useRef<GateRequest | null>(null);
+  const idSaved = (message?: string) => { savedOn.current = r; onDone(message); };
+  useEffect(() => {
+    if (!savedOn.current || savedOn.current === r) return;
+    savedOn.current = null;
+    const left = notYetIn(r, gate, highlight, vehicleId);
+    if (left.length && left.every((v) => v.idCardNo)) setIdsDone(left.length);
+  }, [r, gate, highlight, vehicleId]);
+  const goToEntry = () => {
+    setIdsDone(0);
+    setTimeout(() => {
+      const b = document.querySelector<HTMLElement>('[data-gate-in] button');
+      b?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      b?.classList.add('animate-pulse');
+      setTimeout(() => b?.classList.remove('animate-pulse'), 4000);
+    }, 50);
+  };
   const outCount = r.visitors.filter((v) => sel.includes(v.id) && canOut(v)).length;
   // Everyone has left on the last day (or the request was closed): nothing more to record here.
   const closed = ['COMPLETED', 'EXPIRED', 'CANCELLED', 'REJECTED'].includes(r.status) && !r.visitors.some(canOut);
@@ -292,11 +334,11 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
                   {needId && (
                     <div className="basis-full rounded-2xl bg-brand-50/60 p-3 ring-1 ring-brand-100">
                       <div className="flex items-center gap-1 text-xs text-slate-600"><CreditCard className="h-3.5 w-3.5" /> เลขบัตรประชาชน<span className="ml-auto rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">ต้องใส่ก่อนบันทึกเข้า</span></div>
-                      <IdCardCell v={v} canEdit onDone={onDone} />
+                      <IdCardCell v={v} canEdit onDone={idSaved} />
                     </div>
                   )}
                   {!group && canRecord && (
-                    <div className="empty:hidden max-sm:order-last max-sm:basis-full max-sm:[&>button]:min-h-13 max-sm:[&>button]:w-full max-sm:[&>button]:text-base">
+                    <div data-gate-in={gate === 'ENTRANCE' && allowed && v.gateStatus !== 'INSIDE' && !needId ? '' : undefined} className="empty:hidden max-sm:order-last max-sm:basis-full max-sm:[&>button]:min-h-13 max-sm:[&>button]:w-full max-sm:[&>button]:text-base">
                       {gate === 'ENTRANCE' && allowed && v.gateStatus !== 'INSIDE' && !needId && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} onDone={onDone} />}
                       {gate === 'ENTRANCE' && v.gateStatus === 'INSIDE' && <GateButton visitorId={v.id} direction="out" gate={gate} method={mine ? method : 'MANUAL'} who={v.fullName} plate={carOf(v)} hold={v.hold} onDone={onDone} />}
                       {gate === 'FACTORY' && allowed && canIn(v) && <GateButton visitorId={v.id} direction="in" gate={gate} method={mine ? method : 'MANUAL'} plate={v.vehiclePlate} who={v.fullName} handbookAt={v.handbookAt ?? null} onDone={onDone} />}
@@ -315,7 +357,7 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
                     {!needId && (v.idCardNo || canRecord) && (
                       <div className="flex basis-full flex-wrap items-center gap-x-2">
                         <span className="text-slate-500">เลขบัตร</span>
-                        <IdCardCell v={v} canEdit={canRecord} onDone={onDone} />
+                        <IdCardCell v={v} canEdit={canRecord} onDone={gate === 'ENTRANCE' ? idSaved : onDone} />
                         {v.idCardCopyId && (
                           <IdCardCopyLink copyId={v.idCardCopyId} className="inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline">
                             <IdCard className="h-3.5 w-3.5" /> ดูสำเนาบัตร
@@ -408,17 +450,27 @@ export function GateDetail({ r, highlight, canRecord, gate, method, group = fals
             {closed ? null : !gate ? <span className="text-sm font-medium text-amber-700">เลือกป้อมที่ประจำก่อน</span> : (
               <>
                 {(outCount > 0 || !inCount) && <Button className="min-h-12 max-sm:flex-1" variant="success" disabled={!outCount} loading={groupBusy === 'out'} onClick={() => (gate === 'FACTORY' ? recordGroup('out') : setGroupCheck(true))}><LogOut className="h-4 w-4" /> {gate === 'FACTORY' ? 'ออกจากโซนโรงงาน' : 'บันทึกออก'} ({outCount} คน)</Button>}
-                {allowed && (inCount > 0 || !outCount) && <Button className="min-h-12 max-sm:flex-1" disabled={!inCount} loading={groupBusy === 'in'} onClick={() => {
+                {allowed && (inCount > 0 || !outCount) && <span data-gate-in className="contents"><Button className="min-h-12 max-sm:flex-1" disabled={!inCount} loading={groupBusy === 'in'} onClick={() => {
                   const need = r.visitors.filter((v) => sel.includes(v.id) && canIn(v) && !v.handbookAt);
                   if (gate === 'FACTORY' && need.length) setGroupHandbook(need);
                   else if (gate === 'FACTORY') void recordGroup('in');
                   else setGroupPlates(true);
-                }}><LogIn className="h-4 w-4" /> {gate === 'FACTORY' ? 'เข้าโซนโรงงาน' : 'บันทึกเข้า'} ({inCount} คน)</Button>}
+                }}><LogIn className="h-4 w-4" /> {gate === 'FACTORY' ? 'เข้าโซนโรงงาน' : 'บันทึกเข้า'} ({inCount} คน)</Button></span>}
               </>
             )}
           </div>
         </div>
       )}
+      <Modal open={idsDone > 0} title="บันทึกบัตรครบแล้ว" onClose={() => setIdsDone(0)}>
+        <div className="space-y-4 text-center">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-amber-100 text-amber-600"><LogIn className="h-8 w-8" /></div>
+          <div>
+            <div className="text-xl font-bold text-navy-800">อย่าลืมกด “บันทึกเข้า”</div>
+            <p className="mt-1 text-base text-slate-600">บันทึกบัตรครบ {idsDone} คนแล้ว แต่ยังไม่ได้บันทึกว่าเข้ามา<br />ถ้าไม่กดบันทึกเข้า จะเข้าป้อม 2 ไม่ได้</p>
+          </div>
+          <Button className="min-h-13 w-full text-base" onClick={goToEntry}><LogIn className="h-5 w-5" /> ไปกดบันทึกเข้า</Button>
+        </div>
+      </Modal>
     </div>
   );
 }

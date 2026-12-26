@@ -67,3 +67,9 @@ people search/Excel plates (only cars that really came) and the reports Excel ("
 ## เลขตรวจสอบแยกใบ (18 ธ.ค. 2569, user)
 
 Each pass shows its own number: `2569/0029-1`, `-2`, … ("ใบที่ 2 จาก 6"); a request with one pass shows the plain request number. The order is `passOrder()` — **identical copies** in `api/src/common/pass-order.ts` and `web/lib/pass-order.ts`: car passes then people without a car, each by `seq`; anything added after approval (`addedLateAt`) goes to the end, and an original person moved into a late car (e.g. `rideActualCar` at ป้อม 1) keeps their own pass — so numbers already sent out never shift. At the gate `typedRequestNo` accepts `2569/0044-2`, `44-2`, `44.2` (`.` for phone number pads; year must be 25xx/26xx so `0044-2` is not read as a year) and answers exactly like scanning that pass's QR (car → riders ticked, person → that person); without the suffix the whole request opens as before; a number past the last pass → 404 "มีบัตร N ใบ". Gate inputs use `inputMode="decimal"` and the hint "เช่น 44-2".
+
+## ป้อม 1: เตือนอย่าลืมกด "บันทึกเข้า" (user, 26 ธ.ค. 2569)
+
+เคสจริง: รปภ. สแกน/บันทึกบัตรแล้วไม่กด "บันทึกเข้า" → ป้อม 2 ขึ้น "ต้องผ่านป้อม 1 ก่อน" (บันทึกบัตร `PUT /gate/visitors/:id/id-card` ไม่ได้บันทึกเข้า และปุ่ม HR "กดเมื่อบันทึกแล้ว" ไม่เกี่ยวกับป้อม). รปภ. ไม่ค่อยทันเว็บ → ทำทั้ง 2 แบบ (เฉพาะป้อม 1 และคำขอที่เข้าได้ `!denyReason`):
+- **บันทึกบัตรครบ**: `GateDetail` (`gate-shared.tsx`) — หลังบันทึกเลขบัตร (พิมพ์หรือถ่ายรูป) ถ้าคนที่ยัง `NOT_ARRIVED` ในขอบเขต (คนที่สแกน / คนในรถที่สแกน / ทั้งใบ — `notYetIn`) มีเลขบัตรครบทุกคน → หน้าต่าง "อย่าลืมกด “บันทึกเข้า”" ปุ่ม "ไปกดบันทึกเข้า" เลื่อนไปที่ปุ่มบันทึกเข้า (`[data-gate-in]`) และกะพริบ 4 วินาที.
+- **กดปิดหน้าต่างคำขอ**: `okToCloseGate` ใน onClose ของ Modal (GuardConsole + `/gate` แบบทั่วไป เมื่อ canRecord) — ยังมีคน `NOT_ARRIVED` → ถาม "ยังไม่ได้กด “บันทึกเข้า” N คน" (รายชื่อ ≤5) ปุ่ม "กลับไปกดบันทึกเข้า" / "ปิดไปก่อน". คนที่ LEFT ไม่นับ.

@@ -6,7 +6,7 @@ import { api, useApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fmtTime } from '@/lib/format';
 import type { Visitor } from '@/lib/types';
-import { carOf, GATE_KEY, GATE_NAME, GateButton, GateDetail, HoldTag, OverdueTag, QrScanner, type GateKind, type GateRequest, type InsideRow, type LogRow } from './gate-shared';
+import { carOf, GATE_KEY, GATE_NAME, GateButton, GateDetail, HoldTag, okToCloseGate, OverdueTag, QrScanner, type GateKind, type GateRequest, type InsideRow, type LogRow } from './gate-shared';
 import { Alert, Avatar, Button, cx, Empty, Modal, Spinner, HeroDecor, Tabs } from './ui';
 import { ZoneCardChip } from './zone-card';
 import { NewTag } from './new-tag';
@@ -511,7 +511,7 @@ export function GuardConsole() {
         {scanOpen && <QrScanner onScan={lookup} />}
       </Modal>
 
-      <Modal open={!!selected} title={selected ? `คำขอ ${selected.request.requestNo}` : ''} onClose={() => setSelected(null)} wide>
+      <Modal open={!!selected} title={selected ? `คำขอ ${selected.request.requestNo}` : ''} onClose={async () => { if (!selected || (await okToCloseGate(selected.request, gate, selected.highlight, selected.vehicleId))) setSelected(null); }} wide>
         {selected && (
           <GateDetail key={`${selected.request.id}-${selected.group ? 'g' : 'p'}-${selected.vehicleId ?? ''}`} group={selected.group} vehicleId={selected.vehicleId ?? null} r={selected.request} highlight={selected.highlight} canRecord gate={gate} method={selected.scanned ? 'QR' : 'MANUAL'} onDone={refreshAll} />
         )}
